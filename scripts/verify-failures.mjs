@@ -1,7 +1,7 @@
 // Run the public interfaces in throwaway projects. A rejected call must identify the problem
 // and its recovery route on the documented stream, and preserve every existing file and directory.
 import assert from 'node:assert/strict';
-import { runCLI as run, rejectedPreview } from './check-cli.mjs';
+import { runCLI as run, rejectedPreview, mcpRequest } from './check-cli.mjs';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -76,21 +76,6 @@ async function cliFailure(args, cwd, ...details) {
   const reply = JSON.parse(stderr);
   assert.equal(reply.ok, false);
   for (const pattern of details) assert.match(reply.error, pattern);
-  return reply;
-}
-
-function mcpRequest(method, params, cwd) {
-  const messages = [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'failure-check', version: '1' } } },
-    { jsonrpc: '2.0', id: 2, method, params }
-  ];
-  const child = run(['mcp', '--root', cwd, '--out', path.join(cwd, 'output')], cwd, messages.map(line => JSON.stringify(line)).join('\n') + '\n');
-  assert.equal(child.status, 0, child.stderr);
-  assert.equal(child.stderr, '');
-  const replies = child.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
-  assert.equal(replies.find(reply => reply.id === 1)?.result?.protocolVersion, '2025-11-25');
-  const reply = replies.find(reply => reply.id === 2);
-  assert.ok(reply, method + ' must get a response');
   return reply;
 }
 

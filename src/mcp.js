@@ -202,7 +202,6 @@ export function createToolRunner({ directory, root, version }) {
   const planSaves = async (saveAs, overwrite, bundle, gifs, animation, sequence, inputs) => {
     if (saveAs === undefined) return [];
     if (saveAs === null || typeof saveAs !== 'object' || Array.isArray(saveAs) || !Object.keys(saveAs).length) throw new PixelError('saveAs', 'expected an object such as { "sheet": "assets/hero.png", "gif": "assets/hero.gif" }');
-    if (overwrite !== undefined && typeof overwrite !== 'boolean') throw new PixelError('overwrite', 'expected a boolean');
     const { project } = bundle, base = path.resolve(root), realBase = await realpath(base), store = await canonical(path.join(path.resolve(directory), '.revisions')), exportDirectory = await canonical(path.resolve(directory));
     // A source that can't be resolved any more (a disconnected drive, a dangling link) is compared as written.
     const own = await Promise.all(inputs.map(file => canonical(path.resolve(root, file)).catch(() => path.resolve(root, file))));
@@ -373,6 +372,10 @@ export function createToolRunner({ directory, root, version }) {
   };
   return async function runTool(name, args, ui = false) {
     try {
+      const properties = tools.find(tool => tool.name === name)?.inputSchema.properties;
+      for (const [key, value] of Object.entries(args)) {
+        if (properties?.[key]?.type === 'boolean' && typeof value !== 'boolean') throw new PixelError(key, 'expected a boolean; send true or false');
+      }
       // Keep PNG encoding and the viewer modules out of ordinary calls, including clients without MCP Apps.
       const preview = ui && pictureTools.has(name) ? (await import('./mcp-preview.js')).previewMeta : null;
       const { project: spec, revision, changes, ...options } = args;
@@ -383,7 +386,6 @@ export function createToolRunner({ directory, root, version }) {
         // Markdown topics come back as written (the guide and workflow with their sections listed first); JSON ones without the files' indentation.
         if (args.topic !== undefined && !TOPICS.includes(args.topic)) throw new PixelError('topic', `expected one of ${TOPICS.join(', ')}`);
         if (args.name !== undefined && args.topic !== 'preset' && !SECTIONED.has(args.topic) && !isSchema(args.topic)) throw new PixelError('name', 'name goes with topic "preset" (the preset whose source to return), "guide", "workflow" and "craft" (the section to return) or a schema topic (the part to return, such as "effects")');
-        if (args.full !== undefined && typeof args.full !== 'boolean') throw new PixelError('full', 'expected a boolean');
         if (args.full !== undefined && args.topic !== 'presets') throw new PixelError('full', 'full goes with topic "presets" (every preset\'s file and animations)');
         if (args.find !== undefined && (args.topic !== 'presets' || args.full)) throw new PixelError('find', 'find goes with topic "presets", without full (the presets a few words match)');
         if (args.topic === 'presets') {
@@ -492,7 +494,6 @@ export function createToolRunner({ directory, root, version }) {
         return { content: [textContent(withResolved(summary, resolved)), ...(image ? [imageContent(image.sheet)] : [])], ...(preview && preview(after)) };
       } else if (name === 'pixel_render') {
         const { animation, listFiles, sequence, share, embedRecipe, saveAs, overwrite } = options;
-        for (const key of ['share', 'embedRecipe']) if (options[key] !== undefined && typeof options[key] !== 'boolean') throw new PixelError(key, 'expected a boolean');
         if (options.scale !== undefined && (!Number.isInteger(options.scale) || options.scale < 1 || options.scale > 16)) throw new PixelError('scale', 'expected a whole number from 1 to 16: how many times to enlarge every exported pixel');
         // columns: sheet.columns for this export the same way (a one-row strip), from 1 to the frame count.
         if (options.columns !== undefined && (!Number.isInteger(options.columns) || options.columns < 1 || options.columns > 256)) throw new PixelError('columns', 'expected a whole number from 1 to the frame count: how many frames across the sheet');
@@ -715,9 +716,7 @@ function createToolHost({ directory, root, version, timeLimit, memoryLimit }) {
   return { run, close };
 }
 
-export async function startMCP({ directory = 'output', root = process.cwd(), input = process.stdin, output = process.stdout, timeLimit = TOOL_TIME_LIMIT, memoryLimit = TOOL_MEMORY_LIMIT, skill = true, skillFolder } = {}) {
-  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-  let skillLoad;
+function toolDefinitions() {
   // The recipe's full JSON Schema is about 30 KB; repeated in four tool listings it cost every client about 30,000
   // tokens before the first call. The server checks recipes itself and names the path of any mistake, so the tools
   // describe the recipe briefly and pixel_help's schema topic carries the full schema. Option descriptions stay short
@@ -813,7 +812,7 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
       overlay: { type: 'object', description: 'A saved pixelforge-overlay to apply instead of changes.' }
     }
   };
-  const tools = [
+  return [
     { name: 'pixel_help', description: 'Start here before drawing pixel art, sprites, tiles, icons, effects or animations. Returns a short quick start: the recipe format, the operations, the tools and the workflow. Pass a topic only when you need more: presets (ready-made fire, smoke, explosions, spells, characters and more to compile instead of drawing, a line each, or with find: "fire" only the ones those words match; full: true adds their animations), preset with name (one preset\'s source), guide (the full authoring reference and every tool option), workflow (art workflow: poses, scenes, particles, fluids, lighting), craft (short checklists: characters, effects, tiles and scenes, delivery, limits; all three list their sections, and name returns one or what mentions a word), schema (the recipe JSON Schema), example (a complete recipe), or stack, poses, scenes, autotile, fx, fluid, wave, crystal, powder, bodies or normals for those source formats\' schemas.', inputSchema: { type: 'object', properties: { topic: { enum: TOPICS }, name: { type: 'string', description: 'With topic preset: which one; with guide, workflow or craft: a section heading, or a word to find; with a schema: a path such as effects.bodies, or all.' }, full: { type: 'boolean', description: 'With topic presets: each preset\'s file and animations too.' }, find: { type: 'string', description: 'With topic presets: only the presets these words match.' } }, additionalProperties: false }, annotations: { title: 'Pixelbolt guide and schema', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
     { name: 'pixel_validate', description: 'Check a pixel art recipe for mistakes before inspecting or exporting it. Returns its revision id, size, frame timing, animations and clipping, without images or files.', inputSchema: validateInput, annotations: { title: 'Validate a pixel art recipe', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
     { name: 'pixel_inspect', description: 'Look at pixel art, a sprite or an animation frame by frame to check how it looks, without exporting. Returns a PNG contact sheet of every frame (or the chosen frames, or one animation in playback order) with each cell\'s name and duration. grid: true adds palette-key text grids for exact pixels, region zooms in, and view: walks locates moving seams and crossings across all facings of a cutout character. Use this while iterating; call pixel_render to export.', inputSchema: inspectInput, annotations: { title: 'Inspect pixel art frames', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
@@ -823,6 +822,12 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
     { name: 'pixel_scene', description: 'Compose a pixel art scene or room from sprites, tilemaps and lighting. Renders a pixelforge-scene manifest (placements, autotiled tilemaps, cues, motion, ground sorting, camera and parallax, haze, lights and shadows; pixel_help topic scenes) at a time in milliseconds and returns the image, placements, lights and warnings. Assets may be inline recipes, files under the server root or {"revision": id}. view: depth shows who covers whom; export: true writes a replayable scene bundle; gif: {} the whole scene as one looping GIF.', inputSchema: { type: 'object', properties: { scene: { type: 'object' }, time: { type: 'integer', minimum: 0, maximum: 60000 }, lit: { type: 'boolean' }, density: { type: 'boolean' }, view: { enum: ['color', 'grayscale', 'depth'] }, guides, scale: { type: 'integer', minimum: 1, maximum: 16 }, export: { type: 'boolean' }, gif: { type: 'object', properties: { scale: { type: 'integer', minimum: 1, maximum: 16 }, fps: { type: ['number', 'string'], description: 'Default 25.' }, background: { type: 'string', description: 'Opaque hex to blend onto. Default: 1-bit transparency.' } }, additionalProperties: false, description: 'Also write the whole scene as one looping GIF, through its duration once ({} for defaults).' }, sequence: { type: 'object', required: ['fps'], description: 'Also write numbered PNG frames for a video editor: pixel_render\'s sequence options, without animation and step.' } }, required: ['scene'], additionalProperties: false }, annotations: { title: 'Compose a pixel art scene', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
     { name: 'pixel_import', description: 'Turn existing pixel art or a sprite sheet PNG into an editable recipe. Import a native-resolution PNG (RGB, RGBA, greyscale or indexed, up to 8 bits per channel; a sprite sheet sliced by its unscaled atlas, an Aseprite or TexturePacker JSON array or hash, or by frame, the size of one frame) as an editable recipe without changing any pixel. Pass data (base64 PNG) or path (inside the server root). Returns a recipe revision. With cutout, also saves the pose source and returns its sourceRevision for pixel_inspect motion reviews.', inputSchema: { type: 'object', properties: { data: { type: 'string', description: 'Base64 PNG bytes.' }, path: { type: 'string', description: 'PNG file path relative to the server root.' }, name: { type: 'string' }, atlas: { type: 'object' }, frame: { type: 'string', description: 'A sheet with no atlas: the size of one frame, such as "24x24".' }, padding: { type: 'integer', minimum: 0, maximum: 64, description: 'With frame: the empty border round each frame; found when left out.' }, frames: { type: 'integer', minimum: 1, maximum: 256, description: 'With frame: keep the first N cells, including empty frames.' }, cutout: { type: 'object', description: 'Optional source-pixel pivot and margin, plus views keyed by direction. Each view selects two feet and optional arms as [x,y,w,h] rectangles. Name the frame on a sheet. Mirror a profile only with mirror: true. See pixel_help topic guide, name cutout.' } }, additionalProperties: false }, annotations: { title: 'Import a PNG as a recipe', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }
   ];
+}
+const tools = toolDefinitions();
+
+export async function startMCP({ directory = 'output', root = process.cwd(), input = process.stdin, output = process.stdout, timeLimit = TOOL_TIME_LIMIT, memoryLimit = TOOL_MEMORY_LIMIT, skill = true, skillFolder } = {}) {
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  let skillLoad;
   const host = createToolHost({ directory: path.resolve(directory), root: path.resolve(root), version, timeLimit, memoryLimit });
   const send = value => output.write(JSON.stringify(value) + '\n');
   let initialized = false, ui = false, protocol = versions[0];
