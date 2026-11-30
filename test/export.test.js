@@ -94,6 +94,25 @@ test('export refuses overwrite before changing any existing files', async t => {
   assert.deepEqual(before, bundle.files.get('sample.png'));
   await writeBundle(bundle, dir, { force: true }); await access(path.join(dir, 'preview.html'));
 });
+test('a failed frame producer leaves forced files, stale frames and fresh directories intact', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-bundle-rollback-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, 'index.json'), '{}');
+  await writeFile(path.join(dir, 'old.png'), 'previous frame');
+  const bundle = {
+    files: new Map([['index.json', 'new manifest'], ['nested/frames/new.png', 'new frame'],
+      ['last.png', () => { throw new Error('could not produce last frame'); }]]),
+    owns: { marker: 'index.json', folders: ['.'], match: /\.png$/ }
+  };
+  await assert.rejects(writeBundle(bundle, dir, { force: true }), /could not produce last frame/);
+  assert.deepEqual((await readdir(dir)).sort(), ['index.json', 'old.png']);
+  assert.equal(await readFile(path.join(dir, 'index.json'), 'utf8'), '{}');
+  assert.equal(await readFile(path.join(dir, 'old.png'), 'utf8'), 'previous frame');
+  const fresh = path.join(dir, 'new', 'nested');
+  await assert.rejects(writeBundle(bundle, fresh), /could not produce last frame/);
+  assert.deepEqual((await readdir(dir)).sort(), ['index.json', 'old.png']);
+});
+
 test('a forced export replaces an earlier export of the recipe without leaving its old frames, and touches nothing else', async t => {
   const root = path.resolve(os.tmpdir()), dir = await mkdtemp(path.join(root, 'pixelbolt-test-'));
   t.after(async () => { assert.ok(dir.startsWith(root + path.sep)); await rm(dir, { recursive: true, force: true }); });

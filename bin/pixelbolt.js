@@ -3,7 +3,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { prepareStack } from '../src/stack.js';
 import { build } from '../src/build.js';
-import { writeFileGroup } from '../src/write-group.js';
+import { writeFailure, writeFileGroup } from '../src/write-group.js';
 import { linkPalette, LINKED_SOURCES } from '../src/resolve.js';
 import { expandPoses } from '../src/authoring.js';
 import { PixelError, isObject, meant, frameTotalProblem } from '../src/core.js';
@@ -372,9 +372,6 @@ function folderOut(command, out, instead) {
 }
 // The named files a command reads (stdin aside), so its outputs can be kept off them.
 const filesRead = (...files) => files.filter(file => file !== undefined && file !== '-').map(file => path.resolve(file));
-// Why a file could not be written, in a few words.
-const WRITE_FAILURES = { EACCES: 'permission was denied', EPERM: 'permission was denied', EROFS: 'the disk is read-only', ENOSPC: 'the disk is full', EISDIR: 'a folder has that name', ENOTDIR: 'a folder in its path is a file', EEXIST: 'something of that name appeared while this ran', ENAMETOOLONG: 'the name is too long', ENOENT: 'this system cannot make that path (a name too long, a character it does not allow or a drive that is not there)', EINVAL: 'the name has a character this system does not allow', EBUSY: 'the file is in use by another program' };
-const writeFailure = error => WRITE_FAILURES[error.code] ?? error.code ?? error.message;
 // A target that already exists or has a file where one of its parent folders should be.
 async function outputPath(target) {
   const own = await stat(target).catch(() => null);

@@ -4,6 +4,9 @@ import { constants } from 'node:fs';
 import { chmod, copyFile, link, lstat, mkdir, mkdtemp, open, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+const WRITE_FAILURES = { EACCES: 'permission was denied', EPERM: 'permission was denied', EROFS: 'the disk is read-only', ENOSPC: 'the disk is full', EISDIR: 'a folder has that name', ENOTDIR: 'a folder in its path is a file', EEXIST: 'something of that name appeared while this ran', ENAMETOOLONG: 'the name is too long', ENOENT: 'this system cannot make that path (a name too long, a character it does not allow or a drive that is not there)', EINVAL: 'the name has a character this system does not allow', EBUSY: 'the file is in use by another program' };
+export const writeFailure = error => WRITE_FAILURES[error.code] ?? error.code ?? error.message;
+
 const readEntry = file => lstat(file, { bigint: true }).catch(error => {
   if (error.code === 'ENOENT') return null;
   throw error;
@@ -46,9 +49,16 @@ export async function writeFileGroup(entries, force) {
   try {
     for (const entry of entries) {
       current = entry.file;
-      const named = await readEntry(current);
-      const disk = named?.isSymbolicLink() ? await realpath(current) : current;
-      const before = disk === current ? named : await readEntry(disk);
+      const original = entry.previous ?? current, named = await readEntry(original);
+      if (entry.remove) {
+        if (!named) continue;
+        if (!named.isFile() && !named.isSymbolicLink()) throw new Error('expected a file to remove');
+        const folder = await temporaryFolder(path.dirname(original));
+        staged.push({ file: current, disk: original, before: named, backup: path.join(folder, staged.length + '.old'), remove: true });
+        continue;
+      }
+      const disk = named?.isSymbolicLink() ? await realpath(original) : original;
+      const before = disk === original ? named : await readEntry(disk);
       if (before) {
         if (!force) throw Object.assign(new Error('output already exists'), { code: 'EEXIST' });
         if (!before.isFile()) throw Object.assign(new Error('expected a regular output file'), { code: 'EISDIR' });
@@ -60,26 +70,34 @@ export async function writeFileGroup(entries, force) {
       const bytes = typeof entry.data === 'function' ? await entry.data() : entry.data;
       await writeFile(temp, bytes, { flag: 'wx' });
       if (before) await chmod(temp, Number(before.mode & 0o777n));
-      staged.push({ file: current, disk, temp, backup, before });
+      staged.push({ file: current, disk, temp, backup, before, respell: original !== current && !named?.isSymbolicLink() });
     }
 
     for (const item of staged) {
       current = item.file;
-      let written = await stat(item.temp, { bigint: true });
-      if (item.before) {
-        if (!same(item.before, await readEntry(item.disk))) throw new Error('the output changed while preparing the files');
-        await linkOrCopy(item.disk, item.backup);
-        await rename(item.temp, item.disk);
-      } else if (!await linkOrCopy(item.temp, item.disk)) {
-        written = await stat(item.disk, { bigint: true });
+      if (item.before && !same(item.before, await readEntry(item.disk))) throw new Error('the output changed while preparing the files');
+      // Move the old spelling aside on case-insensitive volumes so the new entry gets the requested name.
+      if (item.remove || item.respell) {
+        await rename(item.disk, item.backup);
+        placed.push({ disk: item.disk, file: item.file, backup: item.backup, written: null });
+        if (item.remove) continue;
       }
-      placed.push({ ...item, written });
+      const disk = item.respell ? item.file : item.disk;
+      let written = await stat(item.temp, { bigint: true });
+      if (item.before && !item.respell) {
+        await linkOrCopy(disk, item.backup);
+        await rename(item.temp, disk);
+      } else if (!await linkOrCopy(item.temp, disk)) {
+        written = await stat(disk, { bigint: true });
+      }
+      placed.push({ disk, file: item.file, backup: item.respell ? null : item.backup, written });
     }
   } catch (error) {
     const recovery = [];
     for (const item of placed.reverse()) {
       try {
-        if (!same(item.written, await readEntry(item.disk))) throw new Error('the file changed again');
+        const now = await readEntry(item.disk);
+        if (item.written ? !same(item.written, now) : now !== null) throw new Error('the file changed again');
         if (item.backup) await rename(item.backup, item.disk);
         else await rm(item.disk);
       } catch (undo) {

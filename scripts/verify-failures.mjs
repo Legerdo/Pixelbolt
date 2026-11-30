@@ -51,11 +51,25 @@ async function check(label, attempt, prepare) {
   }
 }
 
+// An elevated account can write a POSIX file marked 0444. It still exercises a refused destination.
+async function withReadOnly(file, denied, elevated) {
+  await chmod(file, 0o444);
+  try {
+    try { await (await open(file, 'r+')).close(); }
+    catch (error) {
+      if (!['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw error;
+      return await denied();
+    }
+    return await elevated();
+  } finally { await chmod(file, 0o644); }
+}
+
 async function preparePatch(cwd) {
   const sprite = { version: 1, name: 'dot', width: 2, height: 2, palette: { a: '#abcdef' }, frames: [{ name: 'on', ops: [{ op: 'fill', color: 'a' }] }] };
   await writeFile(path.join(cwd, 'sprite.json'), JSON.stringify(sprite));
   await writeFile(path.join(cwd, 'edits.json'), JSON.stringify([{ paint: 'frames[on]', value: [{ x: 0, y: 0, color: 'transparent' }] }]));
   await writeFile(path.join(cwd, 'diff.png'), 'previous diff');
+  await mkdir(path.join(cwd, 'diff-folder.png'));
 }
 
 function cliFailure(args, cwd, ...details) {
@@ -147,22 +161,36 @@ try {
 
   await check('read-only image for a forced in-place patch', async cwd => {
     const image = path.join(cwd, 'diff.png');
-    await chmod(image, 0o444);
-    try {
-      try { await (await open(image, 'r+')).close(); }
-      catch (error) {
-        if (!['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw error;
-        cliFailure(['patch', 'sprite.json', '--changes', 'edits.json', '--out', 'sprite.json', '--image', 'diff.png', '--force'], cwd,
-          /--image/, /diff\.png/, /permission|read-only/, /writable|choose/i);
+    const args = ['patch', 'sprite.json', '--changes', 'edits.json', '--out', 'sprite.json', '--force', '--image'];
+    await withReadOnly(image,
+      () => cliFailure([...args, 'diff.png'], cwd, /--image/, /diff\.png/, /permission|read-only/, /writable|choose/i),
+      () => cliFailure([...args, 'diff-folder.png'], cwd, /--image/, /folder/));
+  }, preparePatch);
+
+  for (const target of ['readonly', 'directory']) {
+    await check('failed replacement of sequence manifest (' + target + ')', async cwd => {
+      const manifest = path.join(cwd, 'frames', 'sequence.json');
+      const args = ['sequence', 'sprite.json', '--fps', '10', '--out', 'frames', '--force'];
+      if (target === 'directory') {
+        cliFailure(args, cwd, /sequence\.json/, /folder/, /choose|writable/i);
         return;
       }
-      // An elevated account can write mode 0444. Exercise the equivalent refused target using a directory.
-      await mkdir(path.join(cwd, 'diff-folder.png'));
-      try {
-        cliFailure(['patch', 'sprite.json', '--changes', 'edits.json', '--out', 'sprite.json', '--image', 'diff-folder.png', '--force'], cwd, /--image/, /folder/);
-      } finally { await rm(path.join(cwd, 'diff-folder.png'), { recursive: true }); }
-    } finally { await chmod(image, 0o644); }
-  }, preparePatch);
+      await withReadOnly(manifest, () => cliFailure(args, cwd, /sequence\.json/, /permission|read-only/i, /choose|writable/i),
+        () => cliFailure([...args.slice(0, -2), 'assets/original.bin/frames', '--force'], cwd, /original\.bin/, /choose|folder/i));
+    }, async cwd => {
+      await preparePatch(cwd);
+      const initial = run(['sequence', 'sprite.json', '--fps', '10', '--out', 'frames'], cwd);
+      assert.equal(initial.status, 0, initial.stderr);
+      const source = path.join(cwd, 'sprite.json'), recipe = JSON.parse(await readFile(source, 'utf8'));
+      recipe.frames.push({ name: 'off', duration: 100 });
+      await writeFile(source, JSON.stringify(recipe));
+      if (target === 'directory') {
+        const manifest = path.join(cwd, 'frames', 'sequence.json');
+        await rm(manifest);
+        await mkdir(manifest);
+      }
+    });
+  }
 
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));

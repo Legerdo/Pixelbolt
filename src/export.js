@@ -1,7 +1,8 @@
 import { renderProject, buildAtlas, scalePixels, PixelError, isObject, animationFps, namesAnimations, exportsStill, exportAtlas, stillTileSet, largestScale } from './core.js';
 import { encodePNG, encodeAPNG, crc32 } from './png.js';
-import { readFile, readdir, mkdir, writeFile, access, rm, rmdir, stat, realpath } from 'node:fs/promises';
+import { readFile, readdir, mkdir, access, rmdir, stat, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { writeFailure, writeFileGroup } from './write-group.js';
 import { embedRecipe, recipeKind } from './share.js';
 import { spriteFrames, tileSets, canvasTexture, normalsYUp } from './godot.js';
 import { tiledTileset } from './tiled.js';
@@ -474,24 +475,17 @@ export async function writeBundle(bundle, directory, { force = false, inputs = [
     throw new Error(`Output already exists: ${path.join(root, filename)}. Nothing was written, so that folder holds an earlier export, not this one. Choose a new folder or pass --force.`);
   }
   const stale = force ? await leftovers(bundle, root) : [];
-  if (force) for (const filename of await respelled(bundle, root)) await rm(path.join(root, filename), { force: true });
-  await mkdir(root, { recursive: true });
-  // A file's bytes may be a function that makes them, called as the file is written, in order, so a long sequence is
-  // made a frame at a time. If one fails, the files this export has written so far are removed again (with force they
-  // replaced earlier files, so they stay), and nothing of a half-made export is left in a new folder.
-  const made = [];
+  const previous = new Map((force ? await respelled(bundle, root) : []).map(name => [fileKey(name), path.join(root, name)]));
+  const writes = [...bundle.files].map(([name, data]) => ({ file: path.join(root, name), previous: previous.get(fileKey(name)), data }));
+  for (const name of stale) writes.push({ file: path.join(root, name), remove: true });
+  if (!writes.length) await mkdir(root, { recursive: true });
   try {
-    for (const [filename, data] of bundle.files) {
-      const target = path.join(root, filename);
-      await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, typeof data === 'function' ? await data() : data, { flag: force ? 'w' : 'wx' });
-      made.push(target);
-    }
+    await writeFileGroup(writes, force);
   } catch (error) {
-    if (!force) for (const target of made) await rm(target, { force: true });
-    throw error;
+    if (!error.output) throw error;
+    const result = error.recovery?.length ? error.recovery.join('. ') : 'No export files were changed.';
+    throw Object.assign(new Error(`Could not write ${error.output}: ${writeFailure(error)}. ${result} Choose a writable export folder.`), { path: error.output });
   }
-  for (const filename of stale) await rm(path.join(root, filename), { force: true });
   // A folder that held only leftovers (an earlier scene's assets/2/haze-0.7/) goes with them, deepest first, and so do
   // the folders above it that it leaves empty; rmdir removes only an empty folder, so one holding anything else stays.
   const emptied = new Set();

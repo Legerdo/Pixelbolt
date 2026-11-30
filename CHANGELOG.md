@@ -17,6 +17,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Missing CLI inputs now identify the file and working directory and explain how to supply an existing file, including for PNG imports.
 - Malformed JSON in `patch --changes` and `overlay --changes` now identifies the edits file and the format each command accepts.
 - A failed `patch --force` keeps the original recipe and diff, including when the recipe is also the input. Other CLI commands that write several named files use the same rollback.
+- A failed forced sequence, scene or sprite bundle restores its previous files and manifest. Numbered frame data is still generated one frame at a time.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
