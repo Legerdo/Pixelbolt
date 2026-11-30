@@ -77,6 +77,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # macOS's default temporary directory has a symlink in its path.
+          mkdir -p "$RUNNER_TEMP/physical/addon-work"
+          ln -s "$RUNNER_TEMP/physical/addon-work" "$RUNNER_TEMP/linked-addon-work"
+          export TMPDIR="$RUNNER_TEMP/linked-addon-work"
           node scripts/verify-godot-addon.mjs --godot "$GODOT"
       - name: Build the release zip as the release job does, and again to compare
         shell: bash

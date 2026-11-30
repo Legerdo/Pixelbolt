@@ -6,7 +6,7 @@
 // The second form installs a built release zip in a fresh project and imports the shipped hero with it.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { readFile, writeFile, mkdir, mkdtemp, rm, cp, readdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, mkdtemp, realpath, rm, cp, readdir } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -205,6 +205,13 @@ export function addonZipEntries(bytes, dir) {
   return entries;
 }
 
+// Godot resolves res:// to the physical project directory. Generate its relative CLI path
+// from the same directory even when the OS temporary folder is reached through a link.
+async function temporaryProject(work, prefix) {
+  await mkdir(work, { recursive: true });
+  return mkdtemp(path.join(await realpath(work), prefix));
+}
+
 // The release zip as a user installs it: unzipped into a fresh project, which then holds only addons/pixelbolt/ from
 // the zip, the project file that enables it and one recipe, the shipped hero. Godot must import it with no error or
 // warning, as a SpriteFrames equal to the CLI's own, field by field and pixel by pixel.
@@ -214,8 +221,7 @@ export async function verifyAddonZip({ godot = findGodot(), zip, work = os.tmpdi
   if (godot.includes('/') || godot.includes('\\')) godot = path.resolve(godot);
   const version = await godotVersion(godot), ext = supportsMultipart(version) ? '.pixel.json' : '.pixelbolt';
   const packageVersion = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8')).version;
-  await mkdir(path.resolve(work), { recursive: true });
-  const root = await mkdtemp(path.join(path.resolve(work), 'pixelbolt-addon-zip-'));
+  const root = await temporaryProject(work, 'pixelbolt-addon-zip-');
   const dir = path.join(root, 'zip project');
   try {
     godot = await isolatedGodot(godot, root, version);
@@ -249,8 +255,7 @@ export async function verifyGodotAddon({ godot = findGodot(), work = os.tmpdir()
   const probe = await runProcess(godot, ['--version']);
   assert.equal(probe.status, 0, probe.output);
   const version = probe.output.trim().split(/\r?\n/)[0], multipart = supportsMultipart(version);
-  await mkdir(path.resolve(work), { recursive: true });
-  const root = await mkdtemp(path.join(path.resolve(work), 'pixelbolt-addon-'));
+  const root = await temporaryProject(work, 'pixelbolt-addon-');
   const dir = path.join(root, 'project with spaces');
   const summaries = [];
   const say = text => { const line = version + ': ' + text; summaries.push(line); log(line); };
