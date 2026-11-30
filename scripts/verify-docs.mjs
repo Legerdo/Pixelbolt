@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBundle } from '../src/export.js';
 import { BLOB_MASKS } from '../src/autotile.js';
+import { readShareLink } from '../src/share.js';
 import { decodePNG } from '../src/import.js';
 import { HELP_TOPICS, isSchema } from '../src/help.js';
 
@@ -104,6 +105,46 @@ function readmeValidation(line) {
   } };
 }
 
+// Find CLI code spans that none of the walkthroughs claimed. A command name in prose is
+// a reference. Complete option examples run on a suitable input; option names without a
+// value have their own exclusion. An unrecognised command with arguments fails the walk.
+function remainingCli(page, text, found) {
+  const commands = /^(?:autotile|build|compile|gif|gif-frames|help|import|init|inspect|mcp|overlay|patch|presets|preview|render|scene|schema|sequence|share|skill|validate)(?:\s|$)/;
+  const attachments = [
+    [/^render --(?:scale \d+|columns \d+ --expect .+|expect '.+'|gif)$/, 'sample-for-options.json', '--out rendered'],
+    [/^compile --(?:expand|metadata \S+)$/, 'examples/hero.poses.json', ''],
+    [/^compile --frames \d+$/, 'examples/campfire.fluid.json', '--out compiled.json'],
+    [/^compile --slices$/, 'examples/copper-rally.stack.json', '--out compiled.json'],
+    [/^inspect --layers <owner> --frames <stand> --grid$/, 'hero.poses.json', ''],
+    [/^inspect --view tile$/, 'examples/iso-tiles.json', ''],
+    [/^inspect --view parts --animation <name>$/, 'examples/hero.poses.json', ''],
+    [/^inspect --(?:scale \d+|diagnostics)$/, 'sample-for-options.json', '']
+  ];
+  const incomplete = /^(?:inspect --(?:pin|rotate|region|reference|motion)|compile --(?:size|preset|draft-views)|import --cutout|gif --sheet|patch --(?:image|out)|scene --(?:out|image)|sequence --size|presets --find)$/;
+  let fenced = false;
+  for (const [i, line] of text.split('\n').entries()) {
+    if (line.startsWith('\x60\x60\x60')) { fenced = !fenced; continue; }
+    if (fenced) continue;
+    for (const [, span] of line.matchAll(/\x60([^\x60]+)\x60/g)) {
+      if (found.some(item => item.line === i + 1 && item.command === span)) continue;
+      const launcher = /^(?:node bin\/pixelbolt\.js|pixelbolt|npx (?:-y )?pixelbolt@(?:<[^>]+>|\S+))(?= |$)\s*/.exec(span);
+      const cmd = launcher ? span.slice(launcher[0].length) : span;
+      if (!launcher && !commands.test(cmd)) continue;
+      const item = { line: i + 1, block: 'option-' + i + '-' + found.length, command: span, inline: true };
+      const attached = attachments.find(([pattern]) => pattern.test(cmd));
+      if (attached) {
+        const [, input, end] = attached, split = cmd.indexOf(' ');
+        item.attached = cmd.slice(0, split) + ' ' + input + cmd.slice(split) + (end ? ' ' + end : '');
+        if (cmd.startsWith('compile --metadata ')) item.attached += ' --out compiled.json';
+      } else if (cmd === '<command>' || !cmd) item.skip = 'launcher or version pin without a subcommand';
+      else if (!cmd.includes(' ')) item.skip = 'command name used as a reference, without an example invocation';
+      else if (incomplete.test(cmd)) item.skip = 'option name only, without its value or input';
+      else assert.fail(page + ':' + (i + 1) + ' unhandled documented CLI example: ' + span);
+      found.push(item);
+    }
+  }
+}
+
 function examples(page, text) {
   const found = [];
   let fence = null, start = 0, section;
@@ -127,6 +168,22 @@ function examples(page, text) {
           assert.ok(line.includes('\x60"all"\x60 for the full guide'));
           found.push({ line: i + 1, tool: 'pixel_help', command: 'pixel_help topic ' + topic + ' with name all',
             args: { topic, name: 'all' }, check(_parts, answer) { assert.match(answer, /^# /); assert.ok(answer.includes('\n### ')); } });
+        }
+      }
+      if (page === 'docs/agent-quick-start.md' && section === 'The tools' && /^\d+\. /.test(line)) {
+        for (const match of line.matchAll(/\*\*\x60(pixel_\w+)\x60\*\*(?: \x60(\{[^\x60]+\})\x60)?/g)) {
+          const [, tool, shorthand] = match;
+          const item = { line: i + 1, tool, command: match[0], quickStep: true, keys: shorthand?.slice(1, -1).split(', ') ?? [] };
+          found.push(item);
+          if (tool === 'pixel_compile') {
+            const preset = /\x60\{preset: "([^"]+)"\}\x60/.exec(line);
+            assert.ok(preset, 'compile gives a preset example');
+            found.push({ ...item, keys: ['preset'], preset: preset[1] });
+          }
+          if (tool === 'pixel_render') {
+            for (const gif of line.matchAll(/\x60gif: \{(?:scale: (\d+))?\}\x60/g))
+              found.push({ ...item, gif: gif[1] ? { scale: Number(gif[1]) } : {} });
+          }
         }
       }
       if (page === 'README.md' && line.startsWith('- **`pixel_validate`**')) {
@@ -170,6 +227,9 @@ function examples(page, text) {
           found.push({ line: i + 1, command: span, build: true });
           continue;
         }
+        const workflowCall = page === 'docs/art-workflow.md' && /^(?:pixelbolt )?(?:compile|inspect|render|autotile|sequence|scene|presets|validate|import|preview) (?!--)/.test(span);
+        const craftCall = page === 'docs/agent-craft.md' && /^(?:pixelbolt )?(?:compile|inspect|gif|gif-frames|render|autotile|sequence|presets|validate|import|preview) (?!--)/.test(span);
+        const craftPresetGIF = page === 'docs/agent-craft.md' && /^(?:pixelbolt )?gif --preset /.test(span);
         const guideCall = page === 'docs/agent-guide.md' && /^(?:(?:pixelbolt |node bin\/pixelbolt\.js )?(?:presets|inspect|patch|render|gif|gif-frames|compile|sequence|validate|preview)) (?!--)/.test(span);
         const presetCompile = /^(?:pixelbolt )?compile --preset /.test(span);
         const presetLookup = /^(?:pixelbolt )?presets --(?:find \S+|full$)/.test(span);
@@ -191,6 +251,34 @@ function examples(page, text) {
         const skillVideo = page === 'skills/pixelbolt-pixel-art/SKILL.md' && span.startsWith('sequence <recipe>');
         const skillWalk = page === 'skills/pixelbolt-pixel-art/SKILL.md' && span.startsWith('inspect actor.poses.json --view walks');
         const gameSlices = page === 'docs/game-integration.md' && span.startsWith('pixelbolt compile ');
+        if (span.startsWith('pixelbolt share ') && span.includes('<recipe.json|->')) {
+          for (const fixture of ['coin.json', 'portal.wave.json', 'snowflakes.crystal.json', 'stilt-hut.powder.json', 'bouncing-pixel.bodies.json']) {
+            for (const stdin of [false, true]) found.push({ line: i + 1, command: span, share: true, fixture, stdin });
+          }
+          continue;
+        }
+        if (span.startsWith('import ') && span.includes(' --embedded ')) {
+          const embedFlag = line.match(/`(--embed-recipe)`/);
+          assert.ok(embedFlag, 'name the option that embeds the recipe');
+          for (const exporter of ['render', 'scene']) {
+            assert.ok(line.includes('`' + exporter + '`'), 'name the exporter ' + exporter);
+            found.push({ line: i + 1, command: span, share: true, fixture: 'coin.json', exporter, embedFlag: embedFlag[1] });
+          }
+          continue;
+        }
+        const readmeCall = page === 'README.md' && /^(?:preview hero\.pixel\.json|(?:validate|gif) hero\.pixel\.json |node bin\/pixelbolt\.js sequence examples\/caption\.json )/.test(span);
+        const skillInstall = /^(?:npx -y pixelbolt@latest |pixelbolt )skill install(?: |$)/.test(span);
+        if (readmeCall || skillInstall) {
+          found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span,
+            ...(span.includes('sequence examples/caption.json') && { captionFrames: Number(line.match(/into (\d+) frames/)[1]) }) });
+          continue;
+        }
+        if (/^mcp --no-skill --root /.test(span)) {
+          found.push({ line: i + 1, command: span, pluginLaunch: true });
+          continue;
+        }
+        const simple = /^(?:node bin\/pixelbolt\.js |pixelbolt )(?:schema|init|presets|preview(?: --open)?)$/.test(span)
+          || /^npx -y pixelbolt@X\.Y\.Z --help$/.test(span);
         const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
         const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
         const quick = page === 'docs/agent-quick-start.md' && /^(?:pixelbolt presets$|<command> --help|(?:pixelbolt |node bin\/pixelbolt\.js )?(?:validate|inspect|patch|render|gif|sequence|compile|autotile|scene|import|presets) )/.test(span);
@@ -210,7 +298,7 @@ function examples(page, text) {
           found.push({ line: i + 1, block: section, command: span });
         } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]),
           fullSchema: tool[1] === 'pixel_help' && line.includes('\x60' + span + '\x60 returns the complete recipe JSON Schema') });
-        else if (quick || help || skillVideo || skillWalk || gameSlices || guideCall || presetCompile || presetLookup || craftScene || skillStart || skillLoop || publicIndex || patchGuide || sweep) {
+        else if (simple || quick || help || skillVideo || skillWalk || gameSlices || guideCall || workflowCall || craftCall || craftPresetGIF || presetCompile || presetLookup || craftScene || skillStart || skillLoop || publicIndex || patchGuide || sweep) {
           found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span,
             ...(patchGuide && { patchGuide: line.slice(line.indexOf(span) + span.length) }),
             ...(skillWalk && { walkPreset: line.match(/\x60presets ([\w-]+) --out actor\.poses\.json\x60/)[1] }) });
@@ -225,7 +313,8 @@ function examples(page, text) {
     }
   }
   if (page === 'docs/art-workflow.md') found.push(workflowTilemap(text));
-  return found;
+  remainingCli(page, text, found);
+  return found.sort((a, b) => a.line - b.line);
 }
 
 // Shell examples use whole quoted arguments, including colours beginning with #. No shell is
@@ -320,15 +409,35 @@ async function userInputs(page, text, dir) {
       await copyFile(path.join(root, 'examples', name), path.join(dir, name === 'forest-spirit-lit.scene.json' ? 'room.scene.json' : name));
     }
   }
-  if (['docs/agent-craft.md', 'docs/agent-guide.md'].includes(page)) {
+  if (['docs/agent-craft.md', 'docs/agent-guide.md', 'docs/art-workflow.md'].includes(page)) {
     // Both simulation formats stream a source directly. Short clips keep the all-guides walk small.
     for (const [kind, example] of [['bodies', 'bouncing-pixel'], ['powder', 'quarry-blast']]) {
       const source = await jsonFile(path.join(root, 'examples', example + '.' + kind + '.json'));
       (source.effects ?? source.clips)[example].frames = 4;
-      saved.set('clip.' + kind + '.json', JSON.stringify(source));
+      const name = page === 'docs/art-workflow.md' ? (kind === 'bodies' ? 'match' : 'sand') : 'clip';
+      saved.set(name + '.' + kind + '.json', JSON.stringify(source));
     }
   }
   if (page === 'docs/agent-craft.md') {
+    const writeCompiled = (example, filename) => execFileSync(process.execPath, [cli, 'compile',
+      path.join(root, 'examples', example), '--out', inside(dir, filename)], { cwd: dir });
+    writeCompiled('hero.poses.json', 'sample.json');
+    await copyFile(path.join(root, 'examples/hero.poses.json'), path.join(dir, 'actor.poses.json'));
+    const sample = await jsonFile(path.join(dir, 'sample.json'));
+    for (const [name, color] of [['variant.json', '#331100'], ['other.json', '#001133']]) {
+      const variant = structuredClone(sample);
+      variant.palette[Object.keys(sample.palette)[0]] = color;
+      saved.set(name, JSON.stringify(variant));
+    }
+    const parts = { version: 1, name: 'parts', width: 3, height: 1, palette: { k: '#fff' },
+      frames: ['body', 'plate', 'fin'].map((name, x) => ({ name, ops: [{ op: 'pixel', x, y: 0, color: 'k' }] })) };
+    saved.set('stack-parts.json', JSON.stringify(parts));
+    writeCompiled('iso-barrel.stack.json', 'barrel.json');
+    const barrel = await jsonFile(path.join(dir, 'barrel.json'));
+    await writeFile(path.join(dir, 'barrel.json'), JSON.stringify({ ...barrel, name: 'barrel' }));
+    saved.set('barrel.normals.json', text.match(/\x60(\{ "format": "pixelforge-normals", "version": 1, "recipe": "barrel.json" \})\x60/)[1]);
+    await mkdir(path.join(dir, 'shots/prism'), { recursive: true });
+    for (const index of ['0001', '0002']) await copyFile(path.join(root, 'examples/sprite-walk.png'), path.join(dir, 'shots/prism/prism_' + index + '.png'));
     const camera = JSON.parse(text.match(/`"camera": (\[[^`]+\])`/)[1]);
     saved.set('room.scene.json', JSON.stringify({ format: 'pixelforge-scene', version: 1, name: 'hills',
       width: 48, height: 32, duration: 1200, camera,
@@ -347,6 +456,11 @@ async function userInputs(page, text, dir) {
   }
   if (page === 'docs/art-workflow.md') {
     await copyFile(path.join(root, 'examples/hero.poses.json'), path.join(dir, 'actor.poses.json'));
+    await copyFile(path.join(root, 'examples/hero.poses.json'), path.join(dir, 'character.poses.json'));
+    await copyFile(path.join(root, 'examples/forest-spirit-lit.scene.json'), path.join(dir, 'room.scene.json'));
+    for (const pass of ['forest-spirit.json', 'forest-spirit-normal.json']) await copyFile(path.join(root, 'examples', pass), path.join(dir, pass));
+    await copyFile(path.join(root, 'examples/forest-spirit.json'), path.join(dir, 'lamp.json'));
+    saved.set('lamp.normals.json', text.match(/\x60(\{ "format": "pixelforge-normals", "version": 1, "recipe": "lamp.json" \})\x60/)[1]);
     for (const name of ['base.json', 'rebuilt-base.json']) await copyFile(path.join(root, 'examples/forest-spirit.json'), path.join(dir, name));
     saved.set('edits.json', JSON.stringify([{ paint: 'frames[rest]', value: [{ x: 0, y: 0, color: 'k' }] }]));
     saved.set('regions.json', JSON.stringify({ 'fern-tip': { space: 'canvas', x: 0, y: 0, w: 1, h: 1 } }));
@@ -378,14 +492,17 @@ async function checkOutput(dest) {
 // Instantiate the documentation's metavariables. Preserve every literal argument and output name.
 function inlineCommand(command) {
   const bindings = {
+    '<variant.json>': 'variant.json', '<other.json>': 'other.json', '<compare.png>': 'compare.png',
+    '<look.png>': 'look.png', '<drafts.png>': 'drafts.png', '<new.scene.json>': 'new.scene.json',
+    '<it>': 'patched.json', '<source or --preset name>': 'actor.poses.json',
     '<dir>': 'bundle', '<folder>': 'shots/prism', '<recipe|source|scene>': 'sample.json',
-    '<recipe>': 'sample.json', '<new recipe>': 'patched.json', '<directory>': 'assets', '<frames.png>': 'frames.png',
+    '<recipe>': command.includes('--stack ') ? 'stack-parts.json' : 'sample.json', '<new recipe>': 'patched.json', '<directory>': 'assets', '<frames.png>': 'frames.png',
     '<command>': 'validate', '<recipe.json>': 'sample.json', '<new-recipe.json>': 'patched.json', '<changes.json>': 'changes.json',
     '<sheet.png>': 'contact.png', '<new.json>': 'patched.json', '<diff.png>': 'diff.png', '<new.gif>': 'sprite.gif',
     '<new folder>': 'assets', '<fresh-directory>': 'assets', '<source.json>': command.startsWith('autotile ') ? 'examples/meadow.autotile.json' : 'actor.poses.json',
     '<map.png>': 'map.png', '<scene.json>': 'room.scene.json', '<start.png>': 'start.png', '<end.png>': 'end.png', '<view.png>': 'view.png', '<image.png>': 'examples/sprite-walk.png',
     '<source.poses.json>': 'examples/hero.poses.json', '<template.json>': 'examples/meadow.autotile.json',
-    '<source>': command.includes('--draft-views') ? 'actor.poses.json' : 'examples/forest-spirit.normals.json', '<name>': 'smoke-puff',
+    '<source>': (command.includes('--draft-views') || command.includes('--motion')) ? 'actor.poses.json' : 'examples/forest-spirit.normals.json', '<name>': command.includes('--animation <name>') ? 'run' : 'smoke-puff',
     '<topic>': 'craft', '<heading>': 'Operations', '<word>': command.startsWith('presets ') ? 'smoke' : 'text',
     '<section>': command.includes('workflow') ? 'Fluid effects' : 'Rules'
   };
@@ -405,7 +522,7 @@ async function runTool(item, cwd, products) {
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'docs', version: '1' } } },
     { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: item.tool, arguments: args } }
   ];
-  const wire = execFileSync(process.execPath, [cli, 'mcp', '--root', cwd, '--out', 'exports'], {
+  const wire = execFileSync(process.execPath, [cli, ...(item.launchArgs ?? ['mcp', '--root', cwd, '--out', 'exports'])], {
     cwd, encoding: 'utf8', input: messages.map(m => JSON.stringify(m)).join('\n') + '\n', maxBuffer: 16 * 1024 * 1024
   });
   const reply = wire.trim().split('\n').map(line => JSON.parse(line)).find(message => message.id === 2);
@@ -447,6 +564,7 @@ async function checkReply(argv, reply, cwd, command) {
   }
   if (argv[0] === 'skill') {
     assert.equal(reply.status, 'installed');
+    if (argv.includes('--dir')) assert.equal(path.dirname(reply.skill), atFlag(argv, '--dir'));
     const installed = inside(cwd, path.relative(cwd, path.join(reply.skill, 'SKILL.md')));
     assert.match(await readFile(installed, 'utf8'), /pixelbolt-pixel-art/);
   }
@@ -463,6 +581,10 @@ async function checkReply(argv, reply, cwd, command) {
       assert.ok(reply.files.includes(name), name);
       await checkOutput(inside(folder, name));
     }
+  }
+  if (argv[0] === 'validate' && argv.includes('--fps')) {
+    assert.equal(reply.frameGrid.fps, atFlag(argv, '--fps'));
+    assert.ok(Array.isArray(reply.frameGrid.offGrid));
   }
   if (argv[0] === 'sequence') {
     const folder = inside(cwd, atFlag(argv, '--out'));
@@ -495,10 +617,20 @@ async function executeCommand(page, item, cwd, argv, script) {
   const stdout = execFileSync(process.execPath, [script, ...argv], {
     cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024, windowsHide: true
   });
-  if (argv[0] === 'help' || argv.includes('--help') || argv[0] === 'presets') {
+  if (argv[0] === 'schema') {
+    assert.deepEqual(JSON.parse(stdout), await jsonFile(path.join(root, 'schema.json')));
+  } else if (argv[0] === 'presets') {
+    assert.ok(Object.keys(JSON.parse(stdout)).length, 'expected a preset reply');
+  } else if (argv[0] === 'help' || argv.includes('--help')) {
     assert.ok(stdout.trim(), 'expected help or preset text');
   } else if (script === cli) {
     const reply = JSON.parse(stdout);
+    if (argv[0] === 'compile' && argv.includes('--expand') && !argv.includes('--out')) {
+      assert.equal(reply.format, 'pixelforge-poses');
+      assert.ok(reply.poses.length);
+      assert.equal(reply.motions, undefined);
+      return reply;
+    }
     await checkReply(argv, reply, cwd, item.command);
     if (page === 'docs/agent-craft.md' && argv[0] === 'scene' && argv.includes('--out')) {
       const folder = inside(cwd, atFlag(argv, '--out'));
@@ -529,10 +661,16 @@ async function executeCommand(page, item, cwd, argv, script) {
         await checkOutput(inside(folder, reply.name + suffix));
       assert.ok((await readFile(path.join(folder, reply.name + '.tres'), 'utf8')).includes(reply.name + '.canvas.tres'));
     }
+    if (page === 'docs/art-workflow.md' && argv[0] === 'scene' && atFlag(argv, '--view') === 'depth') assert.ok(reply.depth);
     if (item.simulation) {
       const manifest = await jsonFile(inside(cwd, atFlag(argv, '--out') + '/sequence.json'));
       assert.equal(manifest.source, item.simulation);
       assert.ok(manifest.frames > 1);
+    }
+    if (item.captionFrames) {
+      const manifest = await jsonFile(inside(cwd, atFlag(argv, '--out') + '/sequence.json'));
+      assert.deepEqual([manifest.frames, manifest.width, manifest.height], [item.captionFrames, 1920, 1080]);
+      assert.equal(manifest.placement.y + manifest.placement.height, manifest.height - 64);
     }
     if (item.patchGuide) {
       const changed = reply.frames.changed;
@@ -569,9 +707,28 @@ async function executeCommand(page, item, cwd, argv, script) {
 async function runShell(page, item, cwd, supplied, saved, products) {
   // Copy auxiliary files as a group, since, e.g., the scene reads its diffuse and normal assets.
   await cp(supplied, cwd, { recursive: true });
+  let attached = item.attached;
+  if (attached?.includes('sample-for-options.json')) {
+    const frames = Array.from({ length: 12 }, (_, index) => ({ name: 'f' + index, ops: [{ op: 'pixel', x: index % 4, y: 0, color: '#fff' }] }));
+    await writeFile(inside(cwd, 'sample-for-options.json'), JSON.stringify({ version: 1, name: 'sample', width: 4, height: 4, frames }));
+    if (attached.includes('<json or file>')) {
+      await writeFile(inside(cwd, 'expect.json'), JSON.stringify({ width: 4, height: 4 }));
+      attached = attached.replace('<json or file>', 'expect.json');
+    }
+  }
+  if (attached?.includes('<owner>')) {
+    const source = await jsonFile(products.get('hero.poses.json').file);
+    const pose = source.poses.find(pose => pose.name.startsWith('stand-'));
+    attached = attached.replace('<owner>', pose.parts[0].name).replace('<stand>', pose.name);
+  }
   const command = item.simulation ? item.command.replace('<source>', 'clip.' + item.simulation + '.json')
-    : item.normalFile ? item.command.replace('<normal recipe or pixelforge-normals source>', item.normalFile) : item.command;
-  const argv = words(item.inline ? inlineCommand(command) : command);
+    : item.normalFile ? item.command.replace('<normal recipe or pixelforge-normals source>', item.normalFile) : attached ?? item.command;
+  const argv = words(item.inline ? inlineCommand(command) : command).map(
+    arg => arg.startsWith('$HOME/') ? inside(cwd, arg.slice(6)) : arg);
+  if (page === 'README.md' && item.command === 'preview hero.pixel.json') {
+    // The reader previews their own existing recipe before the separate init walkthrough.
+    await copyFile(path.join(root, 'examples/forest-spirit.json'), inside(cwd, 'hero.pixel.json'));
+  }
   const region = argv.indexOf('x,y,w,h');
   if (region >= 0 && argv[region - 1] === '--region') {
     const box = argv.map(name => products.get(name)?.box).find(Boolean);
@@ -579,7 +736,10 @@ async function runShell(page, item, cwd, supplied, saved, products) {
   }
   const launcher = argv.shift();
   const script = launcher === 'node' ? argv.shift() : undefined;
-  if (launcher === 'npx') assert.deepEqual(argv.splice(0, 2), ['-y', 'pixelbolt@latest']);
+  if (launcher === 'npx') {
+    assert.equal(argv.shift(), '-y');
+    assert.ok(['pixelbolt@latest', 'pixelbolt@X.Y.Z'].includes(argv.shift()), 'expected a Pixelbolt package pin');
+  }
   else assert.ok(launcher === 'pixelbolt' || launcher === 'node', 'unknown launcher ' + launcher);
   if (script && script !== 'bin/pixelbolt.js') assert.ok(saved.has(script) && script.endsWith('.mjs'), 'undocumented script ' + script);
 
@@ -587,7 +747,7 @@ async function runShell(page, item, cwd, supplied, saved, products) {
   const names = helper ? [...helper.matchAll(/fs\.readFileSync\('([^']+)'/g)].map(m => m[1]) : argv;
   const outputs = helper ? [...helper.matchAll(/fs\.writeFileSync\('([^']+)'/g)].map(m => m[1])
     : outputFlags.map(flag => atFlag(argv, flag)).filter(Boolean);
-  if (argv[0] === 'init') outputs.push(argv[1]);
+  if (argv[0] === 'init') outputs.push(argv[1] ?? 'sprite.pixel.json');
   for (const name of outputs) inside(cwd, name);
   for (const name of new Set(names)) {
     if (name.startsWith('examples/') || name.startsWith('showcase/diorama/art/')) await copy(inside(root, path.dirname(name)), inside(cwd, path.dirname(name)));
@@ -667,6 +827,95 @@ async function runDocumentedBuild(item, cwd, products) {
   }
 }
 
+// Exercise both input forms advertised for share, and import the actual PNG produced by
+// each exporter named alongside --embed-recipe. Each source is complete in its fresh folder.
+async function runShareExample(item, cwd) {
+  const recipe = await jsonFile(path.join(root, 'examples', item.fixture));
+  const source = item.exporter === 'scene' ? { format: 'pixelforge-scene', version: 1, name: 'room',
+    width: 48, height: 32, assets: { actor: recipe }, instances: [{ name: 'actor', asset: 'actor', at: [0, 0] }] } : recipe;
+  const text = JSON.stringify(source);
+  await writeFile(path.join(cwd, 'source.json'), text);
+  const run = (args, input) => JSON.parse(execFileSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8', input }));
+  if (item.exporter) {
+    const bundle = run([item.exporter, 'source.json', '--out', 'bundle', item.embedFlag]);
+    const args = words(item.command);
+    const inputs = args.slice(args[0] === 'pixelbolt' ? 1 : 0);
+    await copyFile(inside(cwd, 'bundle/' + (bundle.sheet ?? 'scene.png')), inside(cwd, inputs[1]));
+    const restored = run(inputs);
+    assert.deepEqual(await jsonFile(inside(cwd, atFlag(inputs, '--out'))), source);
+    assert.equal(restored.embedded.kind, item.exporter === 'render' ? 'project' : 'scene');
+  } else {
+    const input = item.stdin ? '-' : 'source.json';
+    const args = words(item.command.replace('<recipe.json|->', input));
+    const reply = run(args.slice(1), item.stdin ? text : undefined);
+    const recovered = await readShareLink(reply.link);
+    assert.deepEqual(recovered.recipe, source);
+    assert.equal(recovered.kind, reply.kind);
+    assert.equal(recovered.version, reply.version);
+    assert.equal(reply.characters, reply.link.length);
+  }
+}
+
+// Play the quick start with its own recipe and paint operation. Each call opens a fresh server
+// and receives only the earlier revision file and, for PNG import, the exported first frame.
+async function runQuickStep(item, cwd, supplied, products) {
+  const project = await jsonFile(inside(supplied, 'sample.json')), prior = products.get('quick-revision');
+  const args = {};
+  for (const key of item.keys) {
+    if (key === 'project') args.project = project;
+    else if (key === 'revision') args.revision = prior.id;
+    else if (key === 'changes') args.changes = await jsonFile(inside(supplied, 'changes.json'));
+    else if (key === 'expect') args.expect = { width: project.width, height: project.height };
+    else if (key === 'source') args.source = await jsonFile(path.join(root, 'examples/hero.poses.json'));
+    else if (key === 'preset') args.preset = item.preset;
+    else assert.fail('unknown quick-start argument ' + key);
+  }
+  if (prior) await copy(prior.file, inside(cwd, 'exports/.revisions/' + prior.id + '.json'));
+  if (item.gif) {
+    args.gif = item.gif;
+    if (item.gif.scale) args.expect.gifScale = item.gif.scale;
+  }
+  if (item.tool === 'pixel_scene') args.scene = { format: 'pixelforge-scene', version: 1, name: 'room', width: project.width, height: project.height,
+    assets: { actor: { revision: prior.id } }, instances: [{ name: 'actor', asset: 'actor', at: [0, 0] }] };
+  if (item.tool === 'pixel_import') {
+    args.path = 'rest.png';
+    await copyFile(products.get('quick-frame'), inside(cwd, args.path));
+  }
+  let png;
+  const reply = JSON.parse(await runTool({ ...item, args, check(parts) { png = parts.find(part => part.type === 'image'); } }, cwd));
+  assert.equal(reply.ok, true, item.command);
+  if (item.tool === 'pixel_validate' || item.tool === 'pixel_patch') {
+    const file = inside(cwd, 'exports/.revisions/' + reply.revision + '.json');
+    if (item.tool === 'pixel_validate') assert.deepEqual(await jsonFile(file), project);
+    else {
+      assert.notEqual(reply.revision, prior.id);
+      assert.ok(png && reply.frames.changed.length, 'the painted pixel should be visible in the comparison');
+    }
+    products.set('quick-revision', { id: reply.revision, file });
+  }
+  if (item.tool === 'pixel_inspect' || item.tool === 'pixel_scene') assert.equal(png?.mimeType, 'image/png');
+  if (item.tool === 'pixel_render') {
+    assert.equal(reply.check.ok, true, JSON.stringify(reply.check));
+    const frame = path.join(reply.directory, 'frames', project.frames[0].name + '.png');
+    await checkOutput(frame);
+    products.set('quick-frame', frame);
+    if (args.gif) {
+      const folder = path.join(reply.directory, 'gifs');
+      const files = (await readdir(folder)).sort();
+      assert.deepEqual(files, Object.keys(project.animations).map(name => name + '.gif').sort());
+      for (const name of files) {
+        const gif = await readFile(inside(folder, name)), scale = args.gif.scale ?? 1;
+        assert.match(gif.toString('ascii', 0, 6), /^GIF8[79]a$/);
+        assert.deepEqual([gif.readUInt16LE(6), gif.readUInt16LE(8)], [project.width * scale, project.height * scale]);
+      }
+    }
+  }
+  if (item.tool === 'pixel_import') {
+    const imported = await jsonFile(inside(cwd, 'exports/.revisions/' + reply.revision + '.json'));
+    assert.deepEqual([imported.width, imported.height, imported.frames.length], [project.width, project.height, 1]);
+  }
+}
+
 async function runPage(page, text, tmp, skipsSeen) {
   const cases = examples(page, text);
   if (!cases.length) return 0;
@@ -676,12 +925,36 @@ async function runPage(page, text, tmp, skipsSeen) {
   let count = 0;
   for (const item of cases) {
     const where = page + ':' + item.line;
-    const skip = skips.find(([pattern]) => pattern.test(item.command));
-    if (skip) { skipsSeen.push(where + ' ' + item.command + ' — ' + skip[1]); continue; }
+    const skip = item.skip ?? skips.find(([pattern]) => pattern.test(item.command))?.[1];
+    if (skip) { skipsSeen.push(where + ' ' + item.command + ' — ' + skip); continue; }
     try {
       const cwd = await mkdtemp(path.join(tmp, 'call-'));
       if (item.build) {
         await runDocumentedBuild(item, cwd, products);
+        count++;
+        continue;
+      }
+      if (item.share) {
+        await runShareExample(item, cwd);
+        count++;
+        continue;
+      }
+      if (item.pluginLaunch) {
+        const data = inside(cwd, 'plugin-data');
+        await mkdir(data);
+        const launchArgs = words(item.command).map(word => word.replace('${PLUGIN_DATA}', data));
+        const args = { project: { version: 1, name: 'icon', width: 1, height: 1, frames: [{ name: 'one', ops: [{ op: 'fill', color: '#fff' }] }] },
+          saveAs: { sheet: 'copy.png' } };
+        const report = JSON.parse(await runTool({ ...item, tool: 'pixel_render', launchArgs, args }, cwd));
+        const expected = inside(data, 'output/' + path.basename(report.directory) + '/icon.png');
+        assert.deepEqual(await readFile(expected), await readFile(inside(data, 'copy.png')));
+        assert.equal(report.saved.length, 1);
+        assert.ok(path.isAbsolute(report.saved[0].path) && path.isAbsolute(report.directory));
+        count++;
+        continue;
+      }
+      if (item.quickStep) {
+        await runQuickStep(item, cwd, supplied, products);
         count++;
         continue;
       }
