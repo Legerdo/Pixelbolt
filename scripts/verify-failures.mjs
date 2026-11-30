@@ -1,0 +1,110 @@
+// Run the public interfaces in throwaway projects. A rejected call must identify the problem
+// and its recovery route on the documented stream, and preserve every existing file and directory.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const cli = fileURLToPath(new URL('../bin/pixelbolt.js', import.meta.url));
+const root = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-failures-'));
+const failures = [];
+let cases = 0;
+
+function run(args, cwd, input = '') {
+  const child = spawnSync(process.execPath, [cli, ...args], { cwd, input, encoding: 'utf8', windowsHide: true });
+  if (child.error) throw child.error;
+  assert.equal(child.signal, null, 'the CLI must exit normally');
+  return child;
+}
+
+async function snapshot(dir, prefix = '') {
+  const result = [];
+  const entries = await readdir(path.join(dir, prefix), { withFileTypes: true });
+  for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+    const relative = prefix ? prefix + '/' + entry.name : entry.name, file = path.join(dir, relative);
+    if (entry.isDirectory()) {
+      result.push([relative, 'directory'], ...await snapshot(dir, relative));
+    } else if (entry.isSymbolicLink()) {
+      result.push([relative, 'link', await readlink(file)]);
+    } else {
+      result.push([relative, 'file', createHash('sha256').update(await readFile(file)).digest('hex')]);
+    }
+  }
+  return result;
+}
+
+async function check(label, attempt, prepare) {
+  const cwd = await mkdtemp(path.join(root, 'project-'));
+  await mkdir(path.join(cwd, 'assets', 'empty'), { recursive: true });
+  await writeFile(path.join(cwd, 'assets', 'original.bin'), Buffer.from([0, 255, 13, 10, 0]));
+  if (prepare) await prepare(cwd);
+  const before = await snapshot(cwd);
+  cases++;
+  try {
+    try { await attempt(cwd); }
+    finally { assert.deepEqual(await snapshot(cwd), before, label + ' changed the project'); }
+  } catch (error) {
+    failures.push(label + '\n' + error.message);
+  }
+}
+
+function cliFailure(args, cwd, ...details) {
+  const { status, stdout, stderr } = run(args, cwd);
+  assert.equal(status, 1, args.join(' ') + ' should fail');
+  assert.equal(stdout, '', 'failure belongs on stderr');
+  const reply = JSON.parse(stderr);
+  assert.equal(reply.ok, false);
+  for (const pattern of details) assert.match(reply.error, pattern);
+  return reply;
+}
+
+function mcpRequest(method, params, cwd) {
+  const messages = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'failure-check', version: '1' } } },
+    { jsonrpc: '2.0', id: 2, method, params }
+  ];
+  const child = run(['mcp', '--root', cwd, '--out', path.join(cwd, 'output')], cwd, messages.map(line => JSON.stringify(line)).join('\n') + '\n');
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stderr, '');
+  const replies = child.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
+  assert.equal(replies.find(reply => reply.id === 1)?.result?.protocolVersion, '2025-11-25');
+  const reply = replies.find(reply => reply.id === 2);
+  assert.ok(reply, method + ' must get a response');
+  return reply;
+}
+
+try {
+  const help = run(['help'], root);
+  assert.equal(help.status, 0, help.stderr);
+  const commands = new Set([...help.stdout.matchAll(/^  pixelbolt ([a-z][a-z-]*)\b/gm)].map(match => match[1]));
+  assert.ok(commands.has('help') && commands.has('render') && commands.has('mcp'));
+  for (const command of commands) {
+    await check('unknown option on ' + command, cwd => {
+      const reply = cliFailure([command, '--unknown-option'], cwd, /--unknown-option/);
+      if (command === 'help') assert.match(reply.error, /topics:/);
+      else assert.ok(reply.error.includes('pixelbolt ' + command + ' --help'), reply.error);
+    });
+  }
+  await check('missing value for --out', cwd => cliFailure(['render', 'input.json', '--out'], cwd, /--out requires a value/, /pixelbolt render --help/));
+  await check('unquoted input name', cwd => cliFailure(['render', 'my', 'art.json', '--out', 'sprites'], cwd,
+    /art\.json/, /quote/i, /pixelbolt render --help/));
+
+  const tools = mcpRequest('tools/list', {}, root).result.tools;
+  assert.ok(tools.some(tool => tool.name === 'pixel_render'));
+  for (const { name } of tools) {
+    await check('unknown argument on ' + name, cwd => {
+      const { error } = mcpRequest('tools/call', { name, arguments: { unwantedField: true } }, cwd);
+      assert.equal(error?.code, -32602);
+      assert.ok(error.message.includes(name), error.message);
+      assert.match(error.message, /unwantedField/);
+      assert.match(error.message, /its options are/);
+    });
+  }
+  if (failures.length) throw new Error(failures.length + ' of ' + cases + ' failure checks failed:\n' + failures.join('\n\n'));
+  console.log('Passed ' + cases + ' failure checks across ' + commands.size + ' CLI commands and ' + tools.length + ' MCP tools.');
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

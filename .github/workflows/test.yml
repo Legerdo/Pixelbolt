@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   documentation:
-    name: Documented commands
+    name: Documented commands and failure safety
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -24,6 +24,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: node scripts/verify-docs.mjs
+      - run: node scripts/verify-failures.mjs
 
   test:
     name: Node ${{ matrix.node }} / ${{ matrix.os }}

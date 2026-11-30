@@ -254,6 +254,7 @@ function commandHelp(command) {
   return [lines[0], '', ...usage, '', ...notes, 'pixelbolt help lists every command.', ''].join('\n');
 }
 // An option a command does not take, with the one of its own it most likely meant (--frame for --frames).
+const usageFor = command => Object.hasOwn(OPTIONS, command) ? `Run pixelbolt ${command} --help for its usage.` : 'Run pixelbolt help to list commands.';
 const optionMiss = (key, command) => { const guess = meant(key, Object.hasOwn(OPTIONS, command ?? '') ? OPTIONS[command] : [...KNOWN]); return guess === undefined ? '' : `; did you mean --${guess}?`; };
 function parseArgs(args, command) {
   const positional = [], options = {};
@@ -263,9 +264,9 @@ function parseArgs(args, command) {
     // A flag given twice says the same thing once more, so it is taken; a value given twice is refused, since keeping
     // either one would drop the other without a word.
     else if (FLAGS.has(key)) options[key] = true;
-    else if (!KNOWN.has(key)) throw new Error(`Unknown option: ${args[i]}${optionMiss(key, command)}`);
+    else if (!KNOWN.has(key)) throw new Error(`Unknown option: ${args[i]}${optionMiss(key, command) || `. ${usageFor(command)}`}`);
     else {
-      if (!valueFollows(args, i)) throw new Error(`--${key} requires a value`);
+      if (!valueFollows(args, i)) throw new Error(`--${key} requires a value. ${usageFor(command)}`);
       const value = args[++i];
       if (Object.hasOwn(options, key)) throw new Error(`--${key} is given twice (${options[key]} and ${value}); give it once${takesList(key, command) ? `, with the whole list in one value: --${key} ${options[key]},${value}` : ''}`);
       options[key] = value;
@@ -514,7 +515,7 @@ try {
     const { positional, options } = parseArgs(rest, command);
     // presets --find water splash: the words after the first belong to the search, quoted or not.
     if (command === 'presets' && typeof options.find === 'string' && positional.length) options.find = [options.find, ...positional.splice(0)].join(' ');
-    if (positional.length > 1 && command !== 'validate') throw new Error('Too many positional arguments');
+    if (positional.length > 1 && command !== 'validate') throw new Error(`Too many positional arguments for ${command}: ${positional.map(value => JSON.stringify(value)).join(' ')}. Quote a path that contains spaces. ${usageFor(command)}`);
     if (!Object.hasOwn(OPTIONS, command)) throw new Error(`Unknown command: ${command}. Run pixelbolt help.`);
     for (const key of Object.keys(options)) if (!OPTIONS[command].includes(key)) throw new Error(`--${key} is not supported by ${command}${optionMiss(key, command)}`);
     if (['schema', 'mcp'].includes(command) && positional.length) throw new Error(`${command} does not accept a filename`);

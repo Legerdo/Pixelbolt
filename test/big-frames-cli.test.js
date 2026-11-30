@@ -282,7 +282,7 @@ test('an option a command does not take names its nearest one, and following it 
   assert.equal(refused.error, '--frame is not supported by inspect; did you mean --frames?');
   assert.equal(pixelbolt(['inspect', 'a.json', '--frames', 'f1', '--out', 'a.png'], dir).ok, true);
   assert.equal(pixelbolt(['render', 'a.json', '--out', 'o', '--scal', '2'], dir).error, 'Unknown option: --scal; did you mean --scale?');
-  assert.equal(pixelbolt(['render', 'a.json', '--out', 'o', '--colour', 'k'], dir).error, 'Unknown option: --colour');
+  assert.equal(pixelbolt(['render', 'a.json', '--out', 'o', '--colour', 'k'], dir).error, 'Unknown option: --colour. Run pixelbolt render --help for its usage.');
 });
 
 test('inspect, render and validate say a source compiles first and a scene goes to scene or gif', async t => {

@@ -103,7 +103,7 @@ test('an option given twice is refused by name; a flag given twice is taken', as
   assert.equal(refused(cli('compile', '--preset', 'fire-spells', '--frames', '4', '--frames', '6', '--out', at('a.json'))).error, '--frames is given twice (4 and 6); give it once');
   assert.equal(refused(cli('compile', '--preset', 'fire-spells', '--animation', 'impact', '--animation', 'area', '--out', at('a.json'))).error, '--animation is given twice (impact and area); give it once, with the whole list in one value: --animation impact,area');
   // A command named like something every object has is no command (it answered "names.find is not a function").
-  assert.equal(refused(cli('constructor', '--bogus')).error, 'Unknown option: --bogus');
+  assert.equal(refused(cli('constructor', '--bogus')).error, 'Unknown option: --bogus. Run pixelbolt help to list commands.');
   assert.equal(refused(cli('toString')).error, 'Unknown command: toString. Run pixelbolt help.');
   const listed = cli('inspect', 'examples/coin.json', '--frames', 'turn-0,turn-1', '--grid', '--grid');
   assert.equal(listed.status, 0, listed.stderr);
