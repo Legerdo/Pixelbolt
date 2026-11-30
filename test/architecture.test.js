@@ -1,12 +1,13 @@
 // Architectural invariants enforced statically across the toolkit's modules:
 //   1. No circular static imports/re-exports across src/ (keeps module initialization order deterministic and TDZ-free).
-//   2. No node:* imports in any browser-compatible module reachable from studio/ or exported scene player/ folders.
+//   2. Modules reached through Studio and scene-player imports can run in a browser. Only share.js has a lazy Node 20 fallback.
 //   3. Exported scene player/ bundles contain the exact transitive JS modules of src/scene.js and studio/scene-player.js.
 //   4. Every relative static named import/re-export across src/, bin/, studio/ and scripts/ resolves to an existing file
 //      that actually exports that symbol (catches missing exports and typos in milliseconds before tests run).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSceneBundle } from '../src/scene-export.js';
@@ -100,16 +101,16 @@ function exportedNames(relFile, cache = new Map(), visiting = new Set()) {
   return names;
 }
 
-function walkGraph(seeds, resolveEdge) {
+const readModule = file => readFileSync(path.join(root, file), 'utf8');
+
+function walkGraph(seeds, resolveEdge, linksFor = file => parseModuleLinks(readModule(file))) {
   const reached = new Set(), queue = [...seeds];
   while (queue.length) {
     const file = queue.shift();
     if (reached.has(file)) continue;
     reached.add(file);
-    const full = path.join(root, file);
-    if (!existsSync(full)) continue;
-    for (const link of parseModuleLinks(readFileSync(full, 'utf8'))) {
-      const next = resolveEdge(file, link.specifier);
+    for (const link of linksFor(file)) {
+      const next = resolveEdge(file, link.specifier, link.kind);
       if (next && !reached.has(next)) queue.push(next);
     }
   }
@@ -140,33 +141,63 @@ test('src/ has no circular static imports or re-exports', () => {
   assert.deepEqual(cycles, []);
 });
 
+test('the browser audit follows Studio routes and reports static and lazy Node imports', () => {
+  const sources = {
+    'studio/studio.js': "import '/stack.js';",
+    'src/stack.js': "const next = import('./craft.js');\nexport { readFile } from 'fs/promises';",
+    'src/craft.js': "const later = import('node:path');\nimport 'fs';"
+  };
+  assert.deepEqual(browserViolations(['studio/studio.js'], file => sources[file]), [
+    'src/craft.js imports fs', 'src/craft.js imports node:path', 'src/stack.js imports fs/promises'
+  ]);
+  assert.deepEqual(browserViolations(['src/share.js'], () => "import 'node:zlib';"), ['src/share.js imports node:zlib']);
+});
+
+// Studio serves src/ and studio/ side by side at the root. A file on disk also resolves
+// ordinary relative imports, including those in the exported scene player.
+function studioModule(file, specifier) {
+  if (!specifier.startsWith('.') && !specifier.startsWith('/')) return null;
+  const direct = resolveRelative(file, specifier);
+  if (direct && existsSync(path.join(root, direct))) return direct;
+  const route = path.posix.resolve('/', specifier);
+  if (!/^\/[^/]+\.js$/.test(route)) return null;
+  for (const folder of ['src', 'studio']) {
+    const target = folder + route;
+    if (existsSync(path.join(root, target))) return target;
+  }
+  return null;
+}
+
+function browserViolations(seeds, read = readModule) {
+  const violations = [];
+  walkGraph(seeds, (file, specifier, kind) => {
+    // Node 20.0–20.11 uses this fallback when deflate-raw streams are unavailable.
+    const fallback = file === 'src/share.js' && kind === 'dynamic' && specifier === 'node:zlib';
+    if (!fallback && (isBuiltin(specifier) || specifier.startsWith('node:'))) violations.push(file + ' imports ' + specifier);
+    return studioModule(file, specifier);
+  }, file => {
+    const source = read(file);
+    const links = parseModuleLinks(source);
+    for (const match of stripComments(source).matchAll(/\bimport\s*\(\s*(['"`])([^'"`$\\]+)\1\s*[,)]/g)) {
+      links.push({ kind: 'dynamic', specifier: match[2] });
+    }
+    return links;
+  });
+  return violations.sort();
+}
+
 test('browser-compatible modules reachable from studio/ or scene player/ import no Node APIs', () => {
   const studioPages = readdirSync(path.join(root, 'studio')).filter(f => f.endsWith('.html'));
   const seeds = ['src/scene.js', 'src/share.js', 'src/runtime.js', 'src/crystal.js', 'src/patch.js', 'src/resize.js', 'src/godot.js', 'src/tiled.js'];
   for (const page of studioPages) {
     const html = readFileSync(path.join(root, 'studio', page), 'utf8');
     for (const m of html.matchAll(/<script\b[^>]*\bsrc="([^"]+\.js)"/g)) {
-      const name = path.posix.basename(m[1]);
-      seeds.push(existsSync(path.join(root, 'src', name)) ? `src/${name}` : `studio/${name}`);
+      const file = studioModule('studio/' + page, m[1]);
+      assert.ok(file, page + ' loads ' + m[1]);
+      seeds.push(file);
     }
   }
-  // Studio serves src/ and studio/ side by side at '/', so './foo.js' resolves into src/ or studio/.
-  const studioResolve = (fromFile, specifier) => {
-    if (!specifier.startsWith('.')) return null;
-    const direct = resolveRelative(fromFile, specifier);
-    if (direct && existsSync(path.join(root, direct))) return direct;
-    const base = path.posix.basename(specifier);
-    if (existsSync(path.join(root, 'src', base))) return `src/${base}`;
-    if (existsSync(path.join(root, 'studio', base))) return `studio/${base}`;
-    return null;
-  };
-  const reached = walkGraph(seeds, studioResolve);
-  const violations = [];
-  for (const file of [...reached].sort()) {
-    const links = parseModuleLinks(readFileSync(path.join(root, file), 'utf8'));
-    for (const link of links) if (link.specifier.startsWith('node:')) violations.push(`${file} imports ${link.specifier}`);
-  }
-  assert.deepEqual(violations, []);
+  assert.deepEqual(browserViolations(seeds), []);
 });
 
 test('exported scene player/ folder matches the exact transitive modules of scene.js and scene-player.js', async () => {
