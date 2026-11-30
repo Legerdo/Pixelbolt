@@ -113,6 +113,9 @@ function examples(page, text) {
       start = i;
     } else if (['sh', 'bash', 'shell', 'console'].includes(fence) && line.trim() && !line.trimStart().startsWith('#')) {
       found.push({ line: i + 1, block: start, command: line.trim() });
+    } else if (fence === 'yaml' && /^- run: npx pixelbolt@<version> build\b/.test(line.trim())) {
+      found.push({ line: i + 1, command: line.trim().slice(7), build: true,
+        ...(page === 'docs/game-integration.md' && { checkGuide: text.match(/^`--check` exits .*$/m)[0] }) });
     } else if (fence === null) {
       if (line.startsWith('## ')) section = line.slice(3).trim();
       if (page === 'README.md' && line.startsWith('- **`pixel_validate`**')) {
@@ -132,7 +135,16 @@ function examples(page, text) {
           found.push({ line: i + 1, tool: 'pixel_help', command: 'pixel_help topic ' + args.topic, args: { topic: args.topic }, outline: true });
         }
       }
+      if (page === 'llms.txt' && line.startsWith('Project builds:')) {
+        for (const match of line.matchAll(/node bin\/pixelbolt\.js build\b|\bbuild --[\w-]+/g)) {
+          found.push({ line: i + 1, command: match[0], build: true });
+        }
+      }
       for (const [, span] of line.matchAll(/`([^`]+)`/g)) {
+        if (/^(?:pixelbolt |node bin\/pixelbolt\.js )build\b/.test(span)) {
+          found.push({ line: i + 1, command: span, build: true });
+          continue;
+        }
         const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
         const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
         const quick = page === 'docs/agent-quick-start.md' && /^(?:pixelbolt presets$|<command> --help|(?:pixelbolt |node bin\/pixelbolt\.js )?(?:validate|inspect|patch|render|gif|sequence|compile|autotile|scene|import|presets) )/.test(span);
@@ -483,6 +495,69 @@ async function runShell(page, item, cwd, supplied, saved, products) {
   }
 }
 
+// Each build starts in its own project. The game-integration guide supplies the manifest and
+// the reader supplies three art files. A successful build provides the record for subsequent checks.
+async function runDocumentedBuild(item, cwd, products) {
+  const args = item.command.replace(/^(?:pixelbolt |node bin\/pixelbolt\.js |npx pixelbolt@<version> )/, '').split(/\s+/);
+  const run = argv => JSON.parse(execFileSync(process.execPath, [cli, ...argv], { cwd, encoding: 'utf8' }));
+  const manifest = 'pixelbolt.build.json';
+  const logo = { version: 1, name: 'logo', width: 32, height: 32, palette: { k: '#000' },
+    frames: [{ name: 'on', ops: [{ op: 'fill', color: 'k' }] }] };
+  await mkdir(path.join(cwd, 'art'));
+  await writeFile(path.join(cwd, 'art/logo.pixel.json'), JSON.stringify(logo));
+  if (args.includes('--init')) {
+    const result = run(args);
+    assert.ok(result.ok);
+    const source = await jsonFile(inside(cwd, result.manifest));
+    assert.deepEqual(source.entries.map(entry => entry.file), ['art/logo.pixel.json']);
+    assert.equal(source.pixelbolt, (await jsonFile(path.join(root, 'package.json'))).version);
+    return;
+  }
+  const built = products.get('built-manifest');
+  if (built) {
+    await cp(built, cwd, { recursive: true });
+  } else {
+    const guide = await readFile(path.join(root, 'docs/game-integration.md'), 'utf8');
+    const sample = guide.split('## Build every asset from a manifest')[1].match(/```json\s*([\s\S]*?)\s*```/);
+    await writeFile(path.join(cwd, manifest), sample[1]);
+    await copyFile(path.join(root, 'examples/forest-spirit.json'), path.join(cwd, 'art/hero.pixel.json'));
+    await copyFile(path.join(root, 'examples/smoke-puff.fluid.json'), path.join(cwd, 'art/smoke.fluid.json'));
+    if (args.includes('--check')) assert.ok(run(['build']).ok);
+  }
+  const result = run(args);
+  assert.ok(result.ok);
+  assert.deepEqual(Object.keys((await jsonFile(inside(cwd, result.record))).entries).sort(), ['hero', 'logo', 'smoke', 'torch']);
+  for (const name of ['docs/hero.gif', 'public/sprites/forest-spirit.png', 'public/sprites/forest-spirit.atlas.json',
+    'public/fx/campfire.png', 'public/fx/campfire.atlas.json', 'build/smoke/preview.html']) await checkOutput(inside(cwd, name));
+  for (const size of [32, 192]) {
+    const image = decodePNG(await readFile(path.join(cwd, 'public/icon-' + size + '.png')));
+    assert.deepEqual([image.width, image.height], [size, size]);
+  }
+  if (built || args.includes('--check')) assert.equal(result.written?.length ?? 0, 0);
+  else assert.ok(result.written.length);
+  if (!built) products.set('built-manifest', cwd);
+  if (item.checkGuide !== undefined) {
+    const hero = path.join(cwd, 'art/hero.pixel.json');
+    const source = await jsonFile(hero);
+    source.palette.k = '#123456';
+    await writeFile(hero, JSON.stringify(source));
+    const stale = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' });
+    assert.equal(stale.status, 1);
+    assert.equal(stale.stdout, '');
+    const report = JSON.parse(stale.stderr);
+    const sheet = report.problems.find(problem => problem.reason === 'stale' && problem.entry === 'hero' && problem.output?.startsWith('sheet '));
+    assert.equal(sheet?.output, 'sheet public/sprites');
+    assert.equal(sheet.file, undefined);
+    assert.match(item.checkGuide, /output group/i, 'explain which output group the stale-input check identifies');
+    const atlas = path.join(cwd, 'public/sprites/forest-spirit.atlas.json');
+    const image = path.join(cwd, 'public/sprites/forest-spirit.png');
+    const originalImage = await readFile(image), originalAtlas = await readFile(atlas);
+    assert.ok(run(['build']).ok);
+    assert.deepEqual(await readFile(atlas), originalAtlas);
+    assert.notDeepEqual(await readFile(image), originalImage);
+  }
+}
+
 async function runPage(page, text, tmp, skipsSeen) {
   const cases = examples(page, text);
   if (!cases.length) return 0;
@@ -496,6 +571,11 @@ async function runPage(page, text, tmp, skipsSeen) {
     if (skip) { skipsSeen.push(where + ' ' + item.command + ' — ' + skip[1]); continue; }
     try {
       const cwd = await mkdtemp(path.join(tmp, 'call-'));
+      if (item.build) {
+        await runDocumentedBuild(item, cwd, products);
+        count++;
+        continue;
+      }
       if (item.tool) {
         await runTool(item, cwd, products);
         count++;

@@ -18,6 +18,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - MCP connection instructions and the craft guide now explain how to reuse a recipe revision in a scene manifest.
 - Failed builds and `build --check` now send their complete JSON diagnostics to stderr. Successful builds keep their reports on stdout.
 - Validating several files now sends the complete report to stderr when any recipe fails. It still reports every file in the supplied order.
+- The build guide now explains how to read a stale output group. The documentation check runs its complete sample manifest and verifies which files change after a palette edit.
 - The skill and craft guide now pass the scene file when exporting a bundle. Their examples check the previews, GIF, Godot parallax planes and Tiled map.
 - The skill and authoring guide now use Lodekeeper’s shipped axle for their socket sweep. The CLI and MCP examples produce the same four-angle contact sheet.
 - The colour and normal passes of a shipped scene can now be retrieved by their filenames with `pixel_compile` or `pixelbolt presets`. The lit forest-spirit scene renders identically through either route.
