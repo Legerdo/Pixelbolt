@@ -279,6 +279,51 @@ try {
     }));
   });
 
+  const writeCalls = [
+    [['init'], 'example.json'],
+    [['presets', 'coin', '--out'], 'preset.json'],
+    [['inspect', 'sprite.json', '--out'], 'sheet.png'],
+    [['patch', 'sprite.json', '--changes', 'edits.json', '--out'], 'fixed.json'],
+    [['overlay', 'sprite.json', '--changes', 'edits.json', '--out'], 'overlay.json'],
+    [['compile', 'pose.json', '--out'], 'compiled.json'],
+    [['autotile', 'tiles.json', '--out'], 'tileset.json'],
+    [['gif', 'sprite.json', '--out'], 'animation.gif'],
+    [['gif-frames', 'pictures', '--fps', '10', '--out'], 'movie.gif'],
+    [['import', 'pictures/one_0001.png', '--out'], 'imported.json'],
+    [['scene', 'room.json', '--image'], 'view.png'],
+    [['render', 'sprite.json', '--out'], 'bundle', 'dot.png'],
+    [['sequence', 'sprite.json', '--fps', '10', '--out'], 'frames', 'sequence.json'],
+    [['scene', 'room.json', '--out'], 'room', 'scene.png']
+  ];
+  async function prepareOutputs(cwd) {
+    await preparePatch(cwd);
+    await writeFile(path.join(cwd, 'pose.json'), await readFile(new URL('../examples/slime-idle.poses.json', import.meta.url)));
+    await writeFile(path.join(cwd, 'tiles.json'), await readFile(new URL('../examples/ground.autotile.json', import.meta.url)));
+    await writeFile(path.join(cwd, 'room.json'), JSON.stringify(scene));
+    await mkdir(path.join(cwd, 'pictures'));
+    await writeFile(path.join(cwd, 'pictures', 'one_0001.png'), png);
+  }
+  const blocked = 'assets/original.bin/';
+  for (const [args, output, member] of writeCalls) {
+    const label = args.join(' '), target = member ? path.join(output, member) : output;
+    const existing = async cwd => {
+      await prepareOutputs(cwd);
+      await mkdir(path.dirname(path.join(cwd, target)), { recursive: true });
+      await writeFile(path.join(cwd, target), 'bytes from before');
+    };
+    await check('unwritable parent for ' + label, cwd =>
+      cliFailure([...args, blocked + output], cwd, /original\.bin/, /choose|writable/i), prepareOutputs);
+    await check('refused overwrite for ' + label, cwd => {
+      const reply = cliFailure([...args, output], cwd, /already exists/i, /new (?:file|folder)|--force/i);
+      assert.ok(reply.error.includes(path.basename(target)), reply.error);
+    }, existing);
+    await check('unwritable forced output for ' + label, cwd => withReadOnly(path.join(cwd, target),
+      () => cliFailure([...args, output, '--force'], cwd, /permission|read-only/i, /choose|writable/i),
+      () => cliFailure([...args, blocked + output, '--force'], cwd, /original\.bin/, /choose|writable/i)), existing);
+  }
+  await check('unwritable skill installation directory', cwd =>
+    cliFailure(['skill', 'install', '--dir', blocked + 'skills'], cwd, /original\.bin/, /--dir/, /writable/i));
+
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
   for (const { name } of tools) {

@@ -2,6 +2,7 @@
 // ~/.claude/skills, or a project's .claude/skills) gets SKILL.md with every command run through npx at this
 // package's version, and the guides, schemas and examples it names copied beside it. No checkout, no MCP server.
 import { createHash, randomBytes } from 'node:crypto';
+import { writeFailure } from './write-group.js';
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -153,7 +154,15 @@ export function skillsFolder({ dir, project, cwd = process.cwd(), home = os.home
 }
 
 export async function installSkill({ version, force = false, ...where }) {
-  const folder = path.join(skillsFolder(where), SKILL_NAME), files = await skillFiles(version), list = [...files.keys()].sort();
+  const folder = path.join(skillsFolder(where), SKILL_NAME), files = await skillFiles(version);
+  try { return await installFiles(folder, files, version, force); }
+  catch (error) {
+    if (!error.code) throw error;
+    throw Object.assign(new Error(`Cannot install the skill in ${folder}: ${writeFailure(error)}. Choose a writable skills folder with --dir.`), { path: error.path ?? folder });
+  }
+}
+async function installFiles(folder, files, version, force) {
+  const list = [...files.keys()].sort();
   const usage = 'Pass --force to replace it, or --dir to install somewhere else; nothing was written.';
   const stats = await lstatOrNull(folder);
   // lstat: a link is never a folder here, whatever it points at.

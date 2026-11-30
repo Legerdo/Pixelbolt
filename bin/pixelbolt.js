@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { prepareStack } from '../src/stack.js';
 import { build } from '../src/build.js';
@@ -404,7 +404,7 @@ async function writeOutputs(targets, force, inputs = []) {
   const paths = new Map();
   for (const [, target, , option] of entries) {
     const found = await outputPath(target);
-    if (found.blocked) throw new Error(`${option} cannot be written to ${target}: ${found.blocked}. No files were written.`);
+    if (found.blocked) throw new Error(`${option} cannot be written to ${target}: ${found.blocked}. No files were written. Choose another path in a writable folder.`);
     paths.set(target, found);
   }
   // Said outright, since an agent that misses the refusal opens the old file and takes it for this run's.
@@ -543,11 +543,11 @@ try {
       if (!result.ok) process.exitCode = 1;
     } else if (command === 'init') {
       const file = positional[0] ?? 'sprite.pixel.json';
-      try {
-        await writeFile(file, await readFile(new URL('../examples/forest-spirit.json', import.meta.url)), { flag: options.force ? 'w' : 'wx' });
-      } catch (error) {
-        if (error.code === 'EEXIST') throw new Error(`Output already exists: ${path.resolve(file)}. Choose a new file or pass --force.`);
-        throw error;
+      const target = path.resolve(file), data = await readFile(new URL('../examples/forest-spirit.json', import.meta.url));
+      try { await writeFileGroup([{ file: target, data }], options.force); }
+      catch (error) {
+        if (error.code === 'EEXIST') throw new Error(`Output already exists: ${target}. Choose a new file or pass --force.`);
+        throw Object.assign(new Error(`Cannot create the example at ${target}: ${writeFailure(error)}. Choose a writable folder.`), { path: target });
       }
       print({ ok: true, file });
     } else if (command === 'schema') process.stdout.write(await readFile(new URL('../schema.json', import.meta.url), 'utf8'));

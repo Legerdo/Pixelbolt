@@ -131,7 +131,7 @@ test('a call whose output cannot be written leaves none of its outputs, and says
   assert.equal(corrected.status, 0, corrected.stderr);
   // A folder under the output's own name is said as that, with or without --force.
   await mkdir(at('folder.gif'));
-  for (const force of [[], ['--force']]) assert.match(refused(cli('gif', 'examples/coin.json', '--out', at('folder.gif'), ...force)).error, /^--out cannot be written to .*folder\.gif: a folder has that name\. No files were written\.$/);
+  for (const force of [[], ['--force']]) assert.match(refused(cli('gif', 'examples/coin.json', '--out', at('folder.gif'), ...force)).error, /^--out cannot be written to .*folder\.gif: a folder has that name\. No files were written\. Choose another path in a writable folder\.$/);
 
   // A late failure on a filename that exceeds the filesystem limit must leave every other output as it was.
   const fresh = at('fresh'), long = path.join(fresh, 'new', 'deep', `${'x'.repeat(300)}.png`);

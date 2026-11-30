@@ -460,6 +460,11 @@ export function outputSummary(out, files, listFiles) {
   };
 }
 
+function bundleWriteError(error, target) {
+  const result = error.recovery?.length ? error.recovery.join('. ') : 'No export files were changed.';
+  return Object.assign(new Error(`Could not write ${target}: ${writeFailure(error)}. ${result} Choose a writable export folder.`), { path: target });
+}
+
 // Writes a bundle into `directory`. Without `force`, any existing file stops the export before anything is written.
 // With `force`, existing files are replaced and the earlier export's leftovers are removed after the new files are in
 // place; the returned list of written paths then carries `removed`, the paths it deleted. `inputs` are never written.
@@ -471,7 +476,9 @@ export async function writeBundle(bundle, directory, { force = false, inputs = [
   if (same.length) throw new Error(`The export would replace its own input ${same[0]}. Choose another folder.`);
   // Preflight all output collisions before writing any artifact.
   if (!force) for (const filename of bundle.files.keys()) {
-    try { await access(path.join(root, filename)); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    const target = path.join(root, filename);
+    try { await access(target); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw bundleWriteError(error, target); }
     throw new Error(`Output already exists: ${path.join(root, filename)}. Nothing was written, so that folder holds an earlier export, not this one. Choose a new folder or pass --force.`);
   }
   const stale = force ? await leftovers(bundle, root) : [];
@@ -483,8 +490,7 @@ export async function writeBundle(bundle, directory, { force = false, inputs = [
     await writeFileGroup(writes, force);
   } catch (error) {
     if (!error.output) throw error;
-    const result = error.recovery?.length ? error.recovery.join('. ') : 'No export files were changed.';
-    throw Object.assign(new Error(`Could not write ${error.output}: ${writeFailure(error)}. ${result} Choose a writable export folder.`), { path: error.output });
+    throw bundleWriteError(error, error.output);
   }
   // A folder that held only leftovers (an earlier scene's assets/2/haze-0.7/) goes with them, deepest first, and so do
   // the folders above it that it leaves empty; rmdir removes only an empty folder, so one holding anything else stays.
