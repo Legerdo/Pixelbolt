@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { mkdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { prepareStack } from '../src/stack.js';
 import { build } from '../src/build.js';
+import { writeFileGroup } from '../src/write-group.js';
 import { linkPalette, LINKED_SOURCES } from '../src/resolve.js';
 import { expandPoses } from '../src/authoring.js';
 import { PixelError, isObject, meant, frameTotalProblem } from '../src/core.js';
@@ -374,23 +375,22 @@ const filesRead = (...files) => files.filter(file => file !== undefined && file 
 // Why a file could not be written, in a few words.
 const WRITE_FAILURES = { EACCES: 'permission was denied', EPERM: 'permission was denied', EROFS: 'the disk is read-only', ENOSPC: 'the disk is full', EISDIR: 'a folder has that name', ENOTDIR: 'a folder in its path is a file', EEXIST: 'something of that name appeared while this ran', ENAMETOOLONG: 'the name is too long', ENOENT: 'this system cannot make that path (a name too long, a character it does not allow or a drive that is not there)', EINVAL: 'the name has a character this system does not allow', EBUSY: 'the file is in use by another program' };
 const writeFailure = error => WRITE_FAILURES[error.code] ?? error.code ?? error.message;
-// What stands in the way of writing `target`, in words, and the folders that would be made for it (deepest first).
+// A target that already exists or has a file where one of its parent folders should be.
 async function outputPath(target) {
-  const own = await stat(target).catch(() => null), folders = [];
-  if (own?.isDirectory()) return { blocked: 'a folder has that name', folders };
+  const own = await stat(target).catch(() => null);
+  if (own?.isDirectory()) return { blocked: 'a folder has that name' };
   for (let folder = path.dirname(target); ; folder = path.dirname(folder)) {
     const found = await stat(folder).catch(error => (error.code === 'ENOENT' || error.code === 'ENOTDIR' ? null : error));
-    if (found === null && path.dirname(folder) !== folder) { folders.push(folder); continue; }
+    if (found === null && path.dirname(folder) !== folder) continue;
     // A folder that can't be looked at (no permission) is left for the write to report.
-    return { exists: own !== null, was: own, folders, ...(found?.isDirectory?.() === false && { blocked: `${folder} is a file, not a folder` }) };
+    return { exists: own !== null, ...(found?.isDirectory?.() === false && { blocked: `${folder} is a file, not a folder` }) };
   }
 }
 // Checks every target before writing any, so a refused overwrite leaves nothing half-written: no two outputs are one
 // file, none is a file the command read, each one's folder can be made (nothing in its path is a file) and, without
 // --force, none exists. `inputs` are the files the command read: even --force never writes over one, however the path
-// is spelled (links, short names, letter case). Each target is [file, bytes, the option that names it]. If a write still
-// fails, the files and folders this call made are removed again, as writeBundle removes a failed export's; a file
-// replaced under --force can't be put back, so the error says which ones now hold this run's bytes.
+// is spelled (links, short names, letter case). Each target is [file, bytes, the option that names it].
+// Stage and publish the outputs as one group so a failed replacement preserves the earlier files.
 async function writeOutputs(targets, force, inputs = []) {
   const entries = Object.entries(targets).map(([label, [file, data, option]]) => [label, path.resolve(file), data, option]);
   // Windows and macOS file systems ignore case by default, so Hero.json and hero.json are one file there.
@@ -412,22 +412,12 @@ async function writeOutputs(targets, force, inputs = []) {
   }
   // Said outright, since an agent that misses the refusal opens the old file and takes it for this run's.
   if (!force) for (const [, target] of entries) if (paths.get(target).exists) throw new Error(`Output already exists: ${target}. Nothing was written, so that file is an earlier run's, not this one's. Choose a new file or pass --force.`);
-  const made = [], replaced = [];
-  for (const [, target, data, option] of entries) {
-    try {
-      await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, data, { flag: force ? 'w' : 'wx' });
-      (paths.get(target).exists ? replaced : made).push(target);
-    } catch (error) {
-      // The failed file may be half-written: it goes too, unless it was there before this call or is someone else's.
-      const { exists, was } = paths.get(target), undone = [...made, ...(exists || error.code === 'EEXIST' ? [] : [target])];
-      for (const file of undone) await rm(file, { force: true }).catch(() => { });
-      // rmdir removes only an empty folder, so a folder that already held something, or now does, stays.
-      for (const folder of [...new Set(entries.flatMap(([, file]) => paths.get(file)?.folders ?? []))].sort((a, b) => b.length - a.length)) await rmdir(folder).catch(() => { });
-      // An earlier file under this name that the failed write got as far as changing.
-      const cut = exists && await stat(target).then(now => now.size !== was.size || now.mtimeMs !== was.mtimeMs, () => true);
-      throw new Error(`${option} could not be written to ${target}: ${writeFailure(error)}. ${made.length ? `The ${made.length === 1 ? 'file' : 'files'} this call had written before it (${made.join(', ')}) ${made.length === 1 ? 'was' : 'were'} removed again` : 'No new files were written'}${replaced.length ? `; ${replaced.join(', ')} had already been replaced under --force and now ${replaced.length === 1 ? 'holds' : 'hold'} this run's bytes` : ''}${cut ? `; ${target} was there before and is left incomplete` : ''}.${replaced.length || cut ? '' : ' Nothing of this call is left on disk.'}`);
-    }
+  try {
+    await writeFileGroup(entries.map(([, file, data]) => ({ file, data })), force);
+  } catch (error) {
+    const target = error.output, option = entries.find(([, file]) => file === target)?.[3] ?? 'Output';
+    const result = error.recovery?.length ? error.recovery.join('. ') : 'No output files were changed.';
+    throw new Error(`${option} could not be written to ${target}: ${writeFailure(error)}. ${result} Choose a writable destination with a valid filename.`);
   }
   return Object.fromEntries(entries.map(([label, target]) => [label, shown(target)]));
 }

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +49,13 @@ async function check(label, attempt, prepare) {
   } catch (error) {
     failures.push(label + '\n' + error.message);
   }
+}
+
+async function preparePatch(cwd) {
+  const sprite = { version: 1, name: 'dot', width: 2, height: 2, palette: { a: '#abcdef' }, frames: [{ name: 'on', ops: [{ op: 'fill', color: 'a' }] }] };
+  await writeFile(path.join(cwd, 'sprite.json'), JSON.stringify(sprite));
+  await writeFile(path.join(cwd, 'edits.json'), JSON.stringify([{ paint: 'frames[on]', value: [{ x: 0, y: 0, color: 'transparent' }] }]));
+  await writeFile(path.join(cwd, 'diff.png'), 'previous diff');
 }
 
 function cliFailure(args, cwd, ...details) {
@@ -131,6 +138,31 @@ try {
       await writeFile(path.join(cwd, 'edits.json'), '[?]');
     });
   }
+
+  await check('failed forced in-place patch', cwd => {
+    const longImage = path.join('new', 'diffs', 'x'.repeat(280) + '.png');
+    cliFailure(['patch', 'sprite.json', '--changes', 'edits.json', '--out', 'sprite.json', '--image', longImage, '--force'], cwd,
+      /--image/, /too long/, /shorter|choose/i);
+  }, preparePatch);
+
+  await check('read-only image for a forced in-place patch', async cwd => {
+    const image = path.join(cwd, 'diff.png');
+    await chmod(image, 0o444);
+    try {
+      try { await (await open(image, 'r+')).close(); }
+      catch (error) {
+        if (!['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw error;
+        cliFailure(['patch', 'sprite.json', '--changes', 'edits.json', '--out', 'sprite.json', '--image', 'diff.png', '--force'], cwd,
+          /--image/, /diff\.png/, /permission|read-only/, /writable|choose/i);
+        return;
+      }
+      // An elevated account can write mode 0444. Exercise the equivalent refused target using a directory.
+      await mkdir(path.join(cwd, 'diff-folder.png'));
+      try {
+        cliFailure(['patch', 'sprite.json', '--changes', 'edits.json', '--out', 'sprite.json', '--image', 'diff-folder.png', '--force'], cwd, /--image/, /folder/);
+      } finally { await rm(path.join(cwd, 'diff-folder.png'), { recursive: true }); }
+    } finally { await chmod(image, 0o644); }
+  }, preparePatch);
 
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));

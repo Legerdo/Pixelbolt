@@ -1,0 +1,96 @@
+// Publish a set of CLI output files together. Keep each old file until every new file is
+// in place. Temporary siblings let the final rename stay on the destination's filesystem.
+import { constants } from 'node:fs';
+import { chmod, copyFile, link, lstat, mkdir, mkdtemp, open, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+const readEntry = file => lstat(file, { bigint: true }).catch(error => {
+  if (error.code === 'ENOENT') return null;
+  throw error;
+});
+const same = (a, b) => a && b && a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs;
+
+// Keep exclusive creation on volumes that do not support hard links.
+async function linkOrCopy(source, target) {
+  try { await link(source, target); return true; }
+  catch (error) {
+    if (!['EPERM', 'EACCES', 'ENOTSUP', 'ENOSYS', 'EMLINK', 'EXDEV'].includes(error.code)) throw error;
+    await copyFile(source, target, constants.COPYFILE_EXCL);
+    return false;
+  }
+}
+
+export async function writeFileGroup(entries, force) {
+  const scratch = new Map(), folders = new Set(), staged = [], placed = [], retain = new Set();
+  let current;
+  async function temporaryFolder(folder) {
+    if (scratch.has(folder)) return scratch.get(folder);
+    // Record each successful mkdir, so even a failure halfway through a new path leaves no empty parents.
+    const missing = [];
+    for (let dir = folder; ; dir = path.dirname(dir)) {
+      try { await stat(dir); break; }
+      catch (error) {
+        if (error.code !== 'ENOENT' || path.dirname(dir) === dir) throw error;
+        missing.push(dir);
+      }
+    }
+    for (const dir of missing.reverse()) {
+      try { await mkdir(dir); folders.add(dir); }
+      catch (error) { if (error.code !== 'EEXIST' || !(await stat(dir)).isDirectory()) throw error; }
+    }
+    const temp = await mkdtemp(path.join(folder, '.pixelbolt-'));
+    scratch.set(folder, temp);
+    return temp;
+  }
+
+  try {
+    for (const entry of entries) {
+      current = entry.file;
+      const named = await readEntry(current);
+      const disk = named?.isSymbolicLink() ? await realpath(current) : current;
+      const before = disk === current ? named : await readEntry(disk);
+      if (before) {
+        if (!force) throw Object.assign(new Error('output already exists'), { code: 'EEXIST' });
+        if (!before.isFile()) throw Object.assign(new Error('expected a regular output file'), { code: 'EISDIR' });
+        // Renaming into a writable folder could bypass the read-only attribute of the file itself.
+        await (await open(disk, constants.O_WRONLY)).close();
+      }
+      const folder = await temporaryFolder(path.dirname(disk));
+      const temp = path.join(folder, String(staged.length)), backup = before && temp + '.old';
+      const bytes = typeof entry.data === 'function' ? await entry.data() : entry.data;
+      await writeFile(temp, bytes, { flag: 'wx' });
+      if (before) await chmod(temp, Number(before.mode & 0o777n));
+      staged.push({ file: current, disk, temp, backup, before });
+    }
+
+    for (const item of staged) {
+      current = item.file;
+      let written = await stat(item.temp, { bigint: true });
+      if (item.before) {
+        if (!same(item.before, await readEntry(item.disk))) throw new Error('the output changed while preparing the files');
+        await linkOrCopy(item.disk, item.backup);
+        await rename(item.temp, item.disk);
+      } else if (!await linkOrCopy(item.temp, item.disk)) {
+        written = await stat(item.disk, { bigint: true });
+      }
+      placed.push({ ...item, written });
+    }
+  } catch (error) {
+    const recovery = [];
+    for (const item of placed.reverse()) {
+      try {
+        if (!same(item.written, await readEntry(item.disk))) throw new Error('the file changed again');
+        if (item.backup) await rename(item.backup, item.disk);
+        else await rm(item.disk);
+      } catch (undo) {
+        if (item.backup) retain.add(path.dirname(item.backup));
+        recovery.push(`${item.file}: ${undo.message}${item.backup ? '. Original kept at ' + item.backup : ''}`);
+      }
+    }
+    throw Object.assign(error, { output: current, recovery });
+  } finally {
+    for (const dir of scratch.values()) if (!retain.has(dir)) await rm(dir, { recursive: true, force: true });
+    // A successful write keeps its folders. Only empty folders created by this call can be removed.
+    for (const dir of [...folders].sort((a, b) => b.length - a.length)) await rmdir(dir).catch(() => {});
+  }
+}

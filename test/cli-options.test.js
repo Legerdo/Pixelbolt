@@ -133,23 +133,37 @@ test('a call whose output cannot be written leaves none of its outputs, and says
   await mkdir(at('folder.gif'));
   for (const force of [[], ['--force']]) assert.match(refused(cli('gif', 'examples/coin.json', '--out', at('folder.gif'), ...force)).error, /^--out cannot be written to .*folder\.gif: a folder has that name\. No files were written\.$/);
 
-  // Found only while writing: a name too long for any file system. The GIF written before it and the folders made for
-  // the sheet are removed again.
+  // A late failure on a filename that exceeds the filesystem limit must leave every other output as it was.
   const fresh = at('fresh'), long = path.join(fresh, 'new', 'deep', `${'x'.repeat(300)}.png`);
   await mkdir(fresh);
   const failed = refused(cli('gif', 'examples/coin.json', '--out', path.join(fresh, 'made.gif'), '--sheet', long)).error;
   const start = `--sheet could not be written to ${long}: `;
   assert.ok(failed.startsWith(start), failed);
-  assert.match(failed.slice(start.length), /^[^.]*too long[^.]*\. The file /);
-  assert.ok(failed.endsWith(`The file this call had written before it (${path.join(fresh, 'made.gif')}) was removed again. Nothing of this call is left on disk.`), failed);
+  assert.match(failed.slice(start.length), /too long/);
+  assert.match(failed, /No output files were changed.*Choose a writable destination/);
   assert.doesNotMatch(failed, /ENAMETOOLONG|ENOENT|, open /);
   assert.deepEqual(await readdir(fresh), []);
-  // Under --force a replaced file can't be put back: it holds the new bytes, and the error says so.
+  // The earlier GIF must survive the same failure under --force.
   await writeFile(path.join(fresh, 'made.gif'), 'an earlier run');
   const forced = refused(cli('gif', 'examples/coin.json', '--out', path.join(fresh, 'made.gif'), '--sheet', long, '--force')).error;
-  assert.ok(forced.endsWith(`No new files were written; ${path.join(fresh, 'made.gif')} had already been replaced under --force and now holds this run's bytes.`), forced);
+  assert.match(forced, /No output files were changed/);
   assert.deepEqual(await readdir(fresh), ['made.gif']);
-  assert.equal((await readFile(path.join(fresh, 'made.gif'))).subarray(0, 6).toString('latin1'), 'GIF89a');
+  assert.equal(await readFile(path.join(fresh, 'made.gif'), 'utf8'), 'an earlier run');
+});
+
+test('a failed group restores the earlier replacement and keeps a file created during staging', async t => {
+  const { writeFileGroup } = await import('../src/write-group.js');
+  const dir = await temp(t, 'group-race'), first = path.join(dir, 'first.json'), second = path.join(dir, 'second.json');
+  await writeFile(first, 'old bytes');
+  // The second destination is free when checked. Another writer claims it before this group publishes.
+  const writes = [{ file: first, data: 'replacement' }, { file: second, data: async () => {
+    await writeFile(second, 'independent bytes', { flag: 'wx' });
+    return 'from this group';
+  } }];
+  await assert.rejects(writeFileGroup(writes, true), { code: 'EEXIST', output: second });
+  assert.equal(await readFile(first, 'utf8'), 'old bytes');
+  assert.equal(await readFile(second, 'utf8'), 'independent bytes');
+  assert.deepEqual((await readdir(dir)).sort(), ['first.json', 'second.json']);
 });
 
 test('every source that can link a shared palette compiles to a recipe that keeps the link', async t => {
