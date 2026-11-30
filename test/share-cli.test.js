@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, readdir, realpath } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,7 +24,8 @@ const hash = text => createHash('sha256').update(text).digest('hex');
 // Unused, valid symbol data makes a long link without making rendering expensive.
 const oversized = { ...blink, palette: { ...blink.palette, ...Object.fromEntries([...'0123456789abcdef'].map(key => [key, '#123'])) }, symbols: { noise: Array.from({ length: 192 }, (_, y) => [0, 1, 2].map(x => hash(`${x},${y}`)).join('')) } };
 const temp = async t => {
-  const base = path.resolve(os.tmpdir()), dir = await mkdtemp(path.join(base, 'pixelbolt-share-'));
+  // Use the same physical path the CLI sees as its working directory.
+  const base = await realpath(os.tmpdir()), dir = await mkdtemp(path.join(base, 'pixelbolt-share-'));
   t.after(async () => { assert.ok(dir.startsWith(base + path.sep)); await rm(dir, { recursive: true, force: true }); });
   return dir;
 };

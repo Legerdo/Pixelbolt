@@ -54,7 +54,8 @@ jobs:
         if: runner.os == 'Linux' && matrix.node == 22
         run: |
           mkdir -p output/test-tmp
-          TMPDIR="$PWD/output/test-tmp" npm test
+          ln -s test-tmp output/test-tmp-link
+          TMPDIR="$PWD/output/test-tmp-link" npm test
       - run: npm test
         if: runner.os != 'Linux' || matrix.node != 22
       - name: Check for undeclared identifiers (no-undef)

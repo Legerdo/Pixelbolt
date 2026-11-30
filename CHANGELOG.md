@@ -10,6 +10,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Fixes
 
+- Four CLI tests now resolve the temporary directory the same way as the child process. They failed on macOS when the system exposed that directory through a symlink.
 - The quick start, craft notes and skill now explain how to fix the first structural validation error and how to read grouped errors from drawing operations.
 - The frame-editing tutorial now points to the ten protected pixel corrections in the saved recipe and shows how to inspect their result on the complete frame.
 - The four-direction knight tutorial now reviews and exports the pose file its preset command saved. The walkthrough checks all four walks in the Godot resource.

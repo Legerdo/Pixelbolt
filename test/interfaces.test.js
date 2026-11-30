@@ -391,7 +391,8 @@ test('MCP exports a maximum-length animation with a bounded, explicit sampled pr
   assert.equal(atlas.animations.hold.frames.length, 1024); await access(info.playback);
 });
 test('CLI inspect prints cells and grids, and writes a PNG only when asked', async t => {
-  const tempRoot = path.resolve(os.tmpdir()), dir = await mkdtemp(path.join(tempRoot, 'pixelbolt-inspect-'));
+  // A child process resolves symlinks in its working directory (including /var on macOS).
+  const tempRoot = await realpath(os.tmpdir()), dir = await mkdtemp(path.join(tempRoot, 'pixelbolt-inspect-'));
   t.after(async () => { assert.ok(dir.startsWith(tempRoot + path.sep)); await rm(dir, { recursive: true, force: true }); });
   const cwd = path.join(dir, 'work');
   await mkdir(cwd);
