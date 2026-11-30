@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, open, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
+import { encodePNG } from '../src/png.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -95,6 +96,18 @@ function mcpRequest(method, params, cwd) {
   const reply = replies.find(reply => reply.id === 2);
   assert.ok(reply, method + ' must get a response');
   return reply;
+}
+
+function toolFailure(name, args, cwd, ...details) {
+  const reply = mcpRequest('tools/call', { name, arguments: args }, cwd);
+  assert.equal(reply.error, undefined, JSON.stringify(reply.error));
+  assert.equal(reply.result?.isError, true, name + ' should return a tool error');
+  const content = reply.result.content;
+  assert.equal(content.length, 1);
+  assert.equal(content[0].type, 'text');
+  const problem = JSON.parse(content[0].text);
+  for (const pattern of details) assert.match(problem.error, pattern);
+  return problem;
 }
 
 try {
@@ -190,6 +203,23 @@ try {
         await mkdir(manifest);
       }
     });
+  }
+
+  const project = JSON.parse(await readFile(new URL('../examples/coin.json', import.meta.url), 'utf8'));
+  const png = encodePNG(new Uint8Array([16, 32, 64, 255]), 1, 1);
+  const scene = { format: 'pixelforge-scene', version: 1, name: 'room', width: 16, height: 16,
+    assets: { coin: project }, instances: [{ asset: 'coin', at: [0, 0] }] };
+  const storageCalls = {
+    pixel_validate: { project }, pixel_inspect: { project }, pixel_render: { project },
+    pixel_patch: { project, changes: [{ set: 'frames[turn-0].duration', value: 200 }] },
+    pixel_compile: { preset: 'coin' }, pixel_scene: { scene, export: true },
+    pixel_import: { data: Buffer.from(png).toString('base64') }
+  };
+  for (const [name, args] of Object.entries(storageCalls)) {
+    await check('MCP output storage for ' + name, cwd => {
+      const problem = toolFailure(name, args, cwd, /--out/, /writable (?:output )?(?:folder|directory)/i);
+      assert.ok(problem.error.includes(path.join(cwd, 'output')), problem.error);
+    }, cwd => writeFile(path.join(cwd, 'output'), 'an existing file'));
   }
 
   const tools = mcpRequest('tools/list', {}, root).result.tools;

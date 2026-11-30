@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { PixelError, MAX_REQUEST_BYTES, CANVAS_SIDE, errorReply, isObject, renderProject, inspectProject, briefCells, briefComparison } from './core.js';
 import { createRevisionStore } from './revisions.js';
+import { writeFailure } from './write-group.js';
 import { prepareStack } from './stack.js';
 import { encodePNG } from './png.js';
 import { writeBundle, embedBundleRecipe, outputSummary, describeAnimations, formatJSON } from './export.js';
@@ -101,23 +102,29 @@ const withResolved = (summary, resolved) => resolved.length ? { ...summary, reso
 // worker thread (mcp-worker.js), so a call that takes too long or runs out of memory can be stopped without stopping
 // the server. Nothing is kept between calls except the revisions and output folders on disk.
 export function createToolRunner({ directory, root, version }) {
-  const { remember, read } = createRevisionStore(directory);
+  const output = path.resolve(directory), store = createRevisionStore(output);
+  function storageFailure(error) {
+    if (!error.code) throw error;
+    const reason = ['ENOTDIR', 'EEXIST'].includes(error.code) ? 'a file occupies part of the directory path' : writeFailure(error);
+    throw new PixelError('--out', `MCP storage at ${output} could not be used: ${reason}. Restart the server with --out set to a writable directory for revisions and exports.`);
+  }
+  const read = id => store.read(id).catch(storageFailure);
   // The files a revision's recipe references (palettes and assets) are kept beside it as absolute paths, so saveAs
   // never writes over them, even when the recipe comes back as a revision through a server with another root. One
   // JSON string per line, only ever appended to, so servers sharing an export directory never drop each other's
   // entries; a damaged line is skipped.
-  const sourcesFile = id => path.join(path.resolve(directory), '.revisions', `${id}.sources`);
+  const sourcesFile = id => path.join(output, '.revisions', `${id}.sources`);
   const sourcesOf = async id => {
     let text;
-    try { text = await readFile(sourcesFile(id), 'utf8'); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+    try { text = await readFile(sourcesFile(id), 'utf8'); } catch (error) { if (error.code === 'ENOENT') return []; storageFailure(error); }
     return [...new Set(text.split('\n').flatMap(line => { try { const item = JSON.parse(line); return typeof item === 'string' ? [item] : []; } catch { return []; } }))];
   };
   const keep = async (recipe, sources) => {
     // Each file as named and as resolved, so a link that is later removed or moved still leaves the real file named.
     const named = sources.map(file => path.resolve(root, file)), resolved = await Promise.all(named.map(file => canonical(file).catch(() => file)));
-    const id = await remember(recipe), known = new Set(await sourcesOf(id)), added = [...new Set([...named, ...resolved])].filter(item => !known.has(item));
+    const id = await store.remember(recipe).catch(storageFailure), known = new Set(await sourcesOf(id)), added = [...new Set([...named, ...resolved])].filter(item => !known.has(item));
     // Each append starts on a new line, so one cut short by a crash spoils only itself.
-    if (added.length) await appendFile(sourcesFile(id), '\n' + added.map(item => JSON.stringify(item)).join('\n') + '\n');
+    if (added.length) await appendFile(sourcesFile(id), '\n' + added.map(item => JSON.stringify(item)).join('\n') + '\n').catch(storageFailure);
     return id;
   };
   const relativeToRoot = files => files.map(file => path.relative(root, file).split(path.sep).join('/'));
@@ -134,7 +141,10 @@ export function createToolRunner({ directory, root, version }) {
     const { document, files } = await resolveReferences(project, { baseDir: root, root }), resolved = relativeToRoot(files);
     return { recipe: drawn(document), resolved, sources: resolved };
   };
-  const newFolder = async name => { await mkdir(path.resolve(directory), { recursive: true }); return mkdtemp(path.join(path.resolve(directory), `${name}-`)); };
+  const newFolder = async name => {
+    await mkdir(output, { recursive: true }).catch(storageFailure);
+    return mkdtemp(path.join(output, `${name}-`)).catch(storageFailure);
+  };
   // saveAs: copies of chosen export files at the paths the user named, inside the server root. Everything is checked
   // before anything is written, on real paths (symbolic links and junctions resolved): a file this export lacks, a
   // changed file type, a path outside the root or inside the revision store, the palette and asset files the recipe
