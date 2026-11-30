@@ -112,6 +112,9 @@ function examples(page, text) {
         const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
         const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
         const quick = page === 'docs/agent-quick-start.md' && /^(?:pixelbolt presets$|<command> --help|(?:pixelbolt |node bin\/pixelbolt\.js )?(?:validate|inspect|patch|render|gif|sequence|compile|autotile|scene|import|presets) )/.test(span);
+        const patchGuide = ['README.md', 'docs/agent-quick-start.md', 'llms.txt'].includes(page)
+          && /^(?:node bin\/pixelbolt\.js )?patch \S+ --changes /.test(span);
+        const publicIndex = page === 'llms.txt' && span.startsWith('node bin/pixelbolt.js ');
         const skillLoop = page === 'skills/pixelbolt-pixel-art/SKILL.md' && section === 'The loop'
           && /^(?:node bin\/pixelbolt\.js (?:validate|inspect|patch|render|gif) |inspect <recipe> )/.test(span);
         const tutorial = page === 'docs/animate-your-sprite.md' || page === 'docs/fix-one-frame.md'
@@ -119,7 +122,10 @@ function examples(page, text) {
         if (tutorial && span.startsWith('pixelbolt ')) {
           found.push({ line: i + 1, block: section, command: span });
         } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
-        else if (quick || help || skillLoop) found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span });
+        else if (quick || help || skillLoop || publicIndex || patchGuide) {
+          found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span,
+            ...(patchGuide && { patchGuide: line.slice(line.indexOf(span) + span.length) }) });
+        }
       }
     }
   }
@@ -163,6 +169,16 @@ function savedExamples(text) {
 // an earlier step must fail. Only the pages that introduce these particular inputs get a fixture.
 async function userInputs(page, text, dir) {
   const saved = savedExamples(text);
+  if (page === 'README.md') {
+    // The CLI walkthrough creates hero.pixel.json with init. Supply the reader's edit to its palette.
+    saved.set('fix.json', JSON.stringify([{ set: 'palette.k', value: '#112233' }]));
+  }
+  if (page === 'llms.txt') {
+    const tile = { version: 1, name: 'tile', width: 8, height: 8, palette: { k: '#000000' },
+      frames: [{ name: 'full', ops: [{ op: 'rect', w: 8, h: 8, color: 'k' }] }] };
+    saved.set('sample.json', JSON.stringify(tile));
+    saved.set('changes.json', JSON.stringify([{ set: 'palette.k', value: '#112233' }]));
+  }
   if (page === 'skills/pixelbolt-pixel-art/SKILL.md') {
     // Its example delivery asks for 24 × 24 and six playback frames. Use the shipped
     // spirit's six distinct frames as one animation so that the promised check can pass.
@@ -230,14 +246,14 @@ async function checkOutput(dest) {
 function inlineCommand(command) {
   const bindings = {
     '<recipe>': 'sample.json', '<new recipe>': 'patched.json', '<directory>': 'assets', '<frames.png>': 'frames.png',
-    '<command>': 'validate', '<recipe.json>': 'sample.json', '<changes.json>': 'changes.json',
+    '<command>': 'validate', '<recipe.json>': 'sample.json', '<new-recipe.json>': 'patched.json', '<changes.json>': 'changes.json',
     '<sheet.png>': 'contact.png', '<new.json>': 'patched.json', '<diff.png>': 'diff.png', '<new.gif>': 'sprite.gif',
-    '<new folder>': 'assets', '<source.json>': command.startsWith('autotile ') ? 'examples/meadow.autotile.json' : 'actor.poses.json',
+    '<new folder>': 'assets', '<fresh-directory>': 'assets', '<source.json>': command.startsWith('autotile ') ? 'examples/meadow.autotile.json' : 'actor.poses.json',
     '<map.png>': 'map.png', '<scene.json>': 'room.scene.json', '<view.png>': 'view.png', '<image.png>': 'examples/sprite-walk.png',
     '<topic>': 'craft', '<heading>': 'Operations', '<word>': 'text',
     '<section>': command.includes('workflow') ? 'Fluid effects' : 'Rules'
   };
-  const bound = command.replace('--out <recipe.json>', '--out result.json').replace('--region x,y,w,h', '--region 0,0,2,2')
+  const bound = command.replace('--out <recipe.json>', '--out result.json')
     .replace(/\["?<section>"?\]|\[section\]/g, '"<section>"')
     .replace(/<[^>]+>/g, key => { assert.ok(Object.hasOwn(bindings, key), 'unbound placeholder ' + key); return bindings[key]; });
   return /^(?:node |npx |pixelbolt )/.test(bound) ? bound : 'pixelbolt ' + bound;
@@ -325,6 +341,20 @@ async function executeCommand(page, item, cwd, argv, script) {
   } else if (script === cli) {
     const reply = JSON.parse(stdout);
     await checkReply(argv, reply, cwd, item.command);
+    if (item.patchGuide) {
+      const changed = reply.frames.changed;
+      const entries = Array.isArray(changed) ? changed : [changed];
+      assert.ok(entries.length && entries.every(entry => entry.pixels > 0 && entry.box), 'patch must show the affected area');
+      if (page === 'llms.txt') {
+        const [tile] = entries;
+        assert.deepEqual(tile.box, { x: 0, y: 0, w: 8, h: 8 });
+        assert.equal(tile.pixels, 64);
+        assert.equal(tile.changes, undefined);
+        assert.deepEqual(tile.transitions, [{ from: '#000000', to: '#112233 (k)', pixels: 64 }]);
+      }
+      assert.match(item.patchGuide, /\bbox\b/i, 'show readers where to find the affected pixels');
+      assert.match(item.patchGuide, /--region\b/, 'explain how to inspect the reported box');
+    }
     if (page === 'docs/animate-your-sprite.md' && atFlag(argv, '--view') === 'walks') {
       const directions = reply.walkReview.clips.map(clip => clip.direction).sort();
       assert.deepEqual(directions, ['down', 'left', 'right', 'up']);
@@ -334,6 +364,12 @@ async function executeCommand(page, item, cwd, argv, script) {
       const resource = await readFile(inside(folder, reply.name + '.tres'), 'utf8');
       for (const name of ['walk-down', 'walk-left', 'walk-right', 'walk-up']) assert.ok(resource.includes('"' + name + '"'), name);
     }
+    if (page === 'llms.txt' && argv[0] === 'inspect' && argv.includes('--region')) {
+      assert.deepEqual(reply.grids, [{ frame: 'full', rows: Array(8).fill('kkkkkkkk') }]);
+      const saved = await jsonFile(inside(cwd, argv[1]));
+      assert.equal(saved.palette.k, '#112233');
+    }
+    return reply;
   }
 }
 
@@ -341,6 +377,11 @@ async function runShell(page, item, cwd, supplied, saved, products) {
   // Copy auxiliary files as a group, since, e.g., the scene reads its diffuse and normal assets.
   await cp(supplied, cwd, { recursive: true });
   const argv = words(item.inline ? inlineCommand(item.command) : item.command);
+  const region = argv.indexOf('x,y,w,h');
+  if (region >= 0 && argv[region - 1] === '--region') {
+    const box = argv.map(name => products.get(name)?.box).find(Boolean);
+    argv[region] = box ? [box.x, box.y, box.w, box.h].join(',') : '0,0,2,2';
+  }
   const launcher = argv.shift();
   const script = launcher === 'node' ? argv.shift() : undefined;
   if (launcher === 'npx') assert.deepEqual(argv.splice(0, 2), ['-y', 'pixelbolt@latest']);
@@ -358,11 +399,13 @@ async function runShell(page, item, cwd, supplied, saved, products) {
     const prior = products.get(name);
     if (prior && (!outputs.includes(name) || prior.block === item.block)) await copy(prior.file, inside(cwd, name));
   }
-  await executeCommand(page, item, cwd, argv, helper ? inside(cwd, script) : cli);
+  const reply = await executeCommand(page, item, cwd, argv, helper ? inside(cwd, script) : cli);
   for (const name of outputs) {
     const file = inside(cwd, name);
     await checkOutput(file);
-    products.set(name, { file, block: item.block });
+    const changed = argv[0] === 'patch' && name === atFlag(argv, '--out') && reply?.frames.changed;
+    const box = (Array.isArray(changed) ? changed[0] : changed)?.box;
+    products.set(name, { file, block: item.block, box });
   }
 }
 
