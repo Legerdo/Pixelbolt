@@ -253,10 +253,10 @@ A **tilemap** placement draws a whole character map as one declaration:
 
 ```json
 { "name": "ground", "asset": "shore", "at": [0, 0], "tilemap": {
-  "rows": ["~~..", "~...", "~~.."],
+  "rows": ["~~ss", "~sss", "~~ss"],
   "legend": {
     "~": { "frames": ["water-a0", "water-b0"] },
-    ".": { "animation": "shore-{mask}", "autotile": "blob", "match": ".g" }
+    "s": { "animation": "shore-{mask}", "autotile": "blob", "match": "sg" }
   }
 } }
 ```

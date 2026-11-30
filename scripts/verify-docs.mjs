@@ -10,6 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBundle } from '../src/export.js';
+import { BLOB_MASKS } from '../src/autotile.js';
+import { decodePNG } from '../src/import.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cli = path.join(root, 'bin/pixelbolt.js');
@@ -47,6 +49,39 @@ const skips = [
   [/^(?:node bin\/pixelbolt\.js|pixelbolt) preview\b.* --open\b/, 'opens the user’s default browser; Studio QA exercises the browser separately']
 ];
 
+// Supply the shore asset named by the workflow's tilemap placement. A one-pixel tile
+// makes the rendered image readable cell by cell. Pink exposes a disconnected shore.
+function workflowTilemap(text) {
+  const sample = /^### Tilemaps\n[\s\S]*?^```json\n([\s\S]+?)\n```/m.exec(text);
+  assert.ok(sample, 'missing workflow tilemap placement');
+  const placement = JSON.parse(sample[1]);
+  const palette = { w: '#0000ff', s: '#ffff00', x: '#ff00ff' };
+  const frames = [['water-a0', 'w'], ['water-b0', 'w'], ['sand', 's'], ['isolated', 'x']].map(([name, color]) => ({
+    name, ops: [{ op: 'pixel', x: 0, y: 0, color }]
+  }));
+  const animations = Object.fromEntries(BLOB_MASKS.map(mask => ['shore-' + mask, { frames: [mask ? 'sand' : 'isolated'] }]));
+  const shore = { version: 1, name: 'shore', width: 1, height: 1, palette, frames, animations };
+  const scene = { format: 'pixelforge-scene', version: 1, name: 'shore-map', width: 4, height: 3, assets: { shore }, instances: [placement] };
+  return { line: text.slice(0, sample.index).split('\n').length, tool: 'pixel_scene', command: 'pixel_scene (Tilemaps placement)',
+    args: { scene, scale: 1 }, check: checkTilemap };
+}
+
+function checkTilemap(parts, answer) {
+  assert.deepEqual(JSON.parse(answer).tilemaps, [{ name: 'ground', tiles: 12 }]);
+  const png = parts.find(part => part.type === 'image');
+  assert.ok(png, 'the scene must return its preview');
+  const { width, height, data } = decodePNG(Buffer.from(png.data, 'base64'));
+  assert.deepEqual([width, height], [4, 3]);
+  const rows = ['wwss', 'wsss', 'wwss'];
+  for (const [y, row] of rows.entries()) {
+    for (let x = 0; x < width; x++) {
+      const offset = 4 * (y * width + x);
+      const expected = row[x] === 'w' ? [0, 0, 255, 255] : [255, 255, 0, 255];
+      assert.deepEqual([...data.subarray(offset, offset + 4)], expected, 'shore map at ' + [x, y]);
+    }
+  }
+}
+
 function examples(page, text) {
   const found = [];
   let fence = null, start = 0, section;
@@ -69,6 +104,7 @@ function examples(page, text) {
       }
     }
   }
+  if (page === 'docs/art-workflow.md') found.push(workflowTilemap(text));
   return found;
 }
 
@@ -190,6 +226,7 @@ async function runTool(item, cwd) {
   assert.ok(reply?.result && !reply.result.isError, item.command + ': ' + String(JSON.stringify(reply)).slice(0, 500));
   const answer = reply.result.content.find(part => part.type === 'text')?.text;
   assert.ok(answer?.trim(), item.command);
+  if (item.check) item.check(reply.result.content, answer);
   if (item.tool === 'pixel_compile') {
     const info = JSON.parse(answer);
     assert.equal(info.ok, true);
