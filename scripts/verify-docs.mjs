@@ -139,6 +139,7 @@ function examples(page, text) {
         const patchGuide = ['README.md', 'docs/agent-quick-start.md', 'llms.txt'].includes(page)
           && /^(?:node bin\/pixelbolt\.js )?patch \S+ --changes /.test(span);
         const publicIndex = page === 'llms.txt' && span.startsWith('node bin/pixelbolt.js ');
+        const sweep = /^(?:pixelbolt )?inspect (\S+) --rotate /.exec(span);
         const skillLoop = page === 'skills/pixelbolt-pixel-art/SKILL.md' && section === 'The loop'
           && /^(?:node bin\/pixelbolt\.js (?:validate|inspect|patch|render|gif) |inspect <recipe> )/.test(span);
         const tutorial = page === 'docs/animate-your-sprite.md' || page === 'docs/fix-one-frame.md'
@@ -146,9 +147,15 @@ function examples(page, text) {
         if (tutorial && span.startsWith('pixelbolt ')) {
           found.push({ line: i + 1, block: section, command: span });
         } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
-        else if (quick || help || skillLoop || publicIndex || patchGuide) {
+        else if (quick || help || skillLoop || publicIndex || patchGuide || sweep) {
           found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span,
             ...(patchGuide && { patchGuide: line.slice(line.indexOf(span) + span.length) }) });
+          if (sweep) {
+            const rotation = /`(?:"rotate":|rotate:\s*)(\{[^`]+\})`/.exec(line);
+            if (rotation) found.push({ line: i + 1, command: 'pixel_inspect ' + rotation[0],
+              tool: 'pixel_inspect', args: { rotate: JSON.parse(rotation[1]) }, sourceFile: sweep[1],
+              compareImage: atFlag(words(inlineCommand(span)), '--out') });
+          }
         }
       }
     }
@@ -283,10 +290,11 @@ function inlineCommand(command) {
   return /^(?:node |npx |pixelbolt )/.test(bound) ? bound : 'pixelbolt ' + bound;
 }
 
-async function runTool(item, cwd) {
+async function runTool(item, cwd, products) {
+  const args = item.sourceFile ? { ...item.args, source: await jsonFile(inside(root, item.sourceFile)) } : item.args;
   const messages = [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'docs', version: '1' } } },
-    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: item.tool, arguments: item.args } }
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: item.tool, arguments: args } }
   ];
   const wire = execFileSync(process.execPath, [cli, 'mcp', '--root', cwd, '--out', 'exports'], {
     cwd, encoding: 'utf8', input: messages.map(m => JSON.stringify(m)).join('\n') + '\n', maxBuffer: 16 * 1024 * 1024
@@ -302,6 +310,13 @@ async function runTool(item, cwd) {
   }
   if (item.outline) assert.match(answer, /^# [^\n]+\n\n> A schema .*outlined\./);
   if (item.check) item.check(reply.result.content, answer);
+  if (item.compareImage) {
+    const info = JSON.parse(answer), image = reply.result.content.find(part => part.type === 'image');
+    assert.equal(info.frames, args.rotate.degrees.length);
+    assert.match(info.sourceRevision, /^[0-9a-f]{12}$/);
+    assert.ok(image && products.has(item.compareImage), 'expected both contact sheets');
+    assert.deepEqual(Buffer.from(image.data, 'base64'), await readFile(products.get(item.compareImage).file));
+  }
   if (item.tool === 'pixel_compile') {
     const info = JSON.parse(answer);
     assert.equal(info.ok, true);
@@ -316,6 +331,9 @@ async function checkReply(argv, reply, cwd, command) {
   if (argv[0] === 'inspect' && argv.includes('--motion')) {
     assert.equal(reply.motion.animation, atFlag(argv, '--motion'));
     if (argv.includes('--track')) assert.ok(reply.motion.cutout.track, 'missing pixel tracking results');
+  }
+  if (argv[0] === 'inspect' && argv.includes('--rotate')) {
+    assert.equal(reply.frames, atFlag(argv, '--rotate').split(',').length - 2);
   }
   if (argv[0] === 'skill') {
     assert.equal(reply.status, 'installed');
@@ -447,7 +465,7 @@ async function runPage(page, text, tmp, skipsSeen) {
     try {
       const cwd = await mkdtemp(path.join(tmp, 'call-'));
       if (item.tool) {
-        await runTool(item, cwd);
+        await runTool(item, cwd, products);
         count++;
         continue;
       }

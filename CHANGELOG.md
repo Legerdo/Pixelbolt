@@ -11,6 +11,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 ### Fixes
 
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
+- The skill and authoring guide now use Lodekeeper’s shipped axle for their socket sweep. The CLI and MCP examples produce the same four-angle contact sheet.
 - The colour and normal passes of a shipped scene can now be retrieved by their filenames with `pixel_compile` or `pixelbolt presets`. The lit forest-spirit scene renders identically through either route.
 - The README now names the 16-location limit on clipping reports and shows where to find the omitted count.
 - The patch references now explain where to find the affected pixels when a large edit or recolour returns a bounding box and colour counts. The public command index is exercised with a 64-pixel edit.
