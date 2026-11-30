@@ -154,6 +154,15 @@ function examples(page, text) {
           }
           continue;
         }
+        if (page === 'docs/game-integration.md' && span.startsWith('pixelbolt scene ') && span.includes('--out')) {
+          found.push({ line: i + 1, command: span, inline: true, materialGuide: line });
+          continue;
+        }
+        if (span.includes('<normal recipe or pixelforge-normals source>')) {
+          for (const file of ['forest-spirit-normal.json', 'forest-spirit.normals.json']) found.push({
+            line: i + 1, block: file, command: span, inline: true, normalFile: file });
+          continue;
+        }
         const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
         const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
         const quick = page === 'docs/agent-quick-start.md' && /^(?:pixelbolt presets$|<command> --help|(?:pixelbolt |node bin\/pixelbolt\.js )?(?:validate|inspect|patch|render|gif|sequence|compile|autotile|scene|import|presets) )/.test(span);
@@ -296,6 +305,15 @@ async function userInputs(page, text, dir) {
       assets: { hill: await jsonFile(path.join(root, 'examples/forest-spirit.json')) },
       instances: [{ name: 'background', asset: 'hill', at: [4, 4], frame: 'rest', parallax: 0.25 }] }));
   }
+  if (page === 'docs/game-integration.md') {
+    const scene = await jsonFile(path.join(root, 'examples/forest-spirit-lit.scene.json'));
+    scene.assets.unlit = 'forest-spirit.json';
+    scene.assets.glow = { recipe: 'forest-spirit.json', emissive: 'forest-spirit.json' };
+    saved.set('room.scene.json', JSON.stringify(scene));
+    for (const name of ['forest-spirit.json', 'forest-spirit-normal.json', 'forest-spirit.normals.json'])
+      await copyFile(path.join(root, 'examples', name), path.join(dir, name));
+    await copyFile(path.join(dir, 'forest-spirit.json'), path.join(dir, 'sample.json'));
+  }
   if (page === 'docs/art-workflow.md') {
     await copyFile(path.join(root, 'examples/hero.poses.json'), path.join(dir, 'actor.poses.json'));
     for (const name of ['base.json', 'rebuilt-base.json']) await copyFile(path.join(root, 'examples/forest-spirit.json'), path.join(dir, name));
@@ -329,7 +347,7 @@ async function checkOutput(dest) {
 // Instantiate the documentation's metavariables. Preserve every literal argument and output name.
 function inlineCommand(command) {
   const bindings = {
-    '<folder>': 'shots/prism', '<recipe|source|scene>': 'sample.json',
+    '<dir>': 'bundle', '<folder>': 'shots/prism', '<recipe|source|scene>': 'sample.json',
     '<recipe>': 'sample.json', '<new recipe>': 'patched.json', '<directory>': 'assets', '<frames.png>': 'frames.png',
     '<command>': 'validate', '<recipe.json>': 'sample.json', '<new-recipe.json>': 'patched.json', '<changes.json>': 'changes.json',
     '<sheet.png>': 'contact.png', '<new.json>': 'patched.json', '<diff.png>': 'diff.png', '<new.gif>': 'sprite.gif',
@@ -461,6 +479,24 @@ async function executeCommand(page, item, cwd, argv, script) {
       assert.ok(planes.length);
       for (const plane of planes) await checkOutput(inside(folder, 'planes/' + plane));
     }
+    if (item.materialGuide) {
+      const out = inside(cwd, atFlag(argv, '--out'));
+      const { assets } = await jsonFile(path.join(out, 'alignment.json'));
+      for (const [id, passes] of Object.entries({ spirit: ['color', 'normal', 'normalYUp'], unlit: ['color'], glow: ['color', 'emissive'] })) {
+        const asset = assets[id];
+        assert.deepEqual(Object.keys(asset.passes).sort(), passes.sort());
+        for (const file of Object.values(asset.passes)) await checkOutput(inside(out, file));
+        const resource = await readFile(inside(out, asset.godot), 'utf8');
+        assert.ok(resource.includes(id === 'spirit' ? 'canvas_texture.tres' : 'color.png'));
+      }
+      assert.match(item.materialGuide, /when the asset supplies (?:those|these) passes/i, 'identify optional material PNGs');
+    }
+    if (item.normalFile) {
+      const folder = inside(cwd, atFlag(argv, '--out'));
+      for (const suffix of ['.png', '.normal.png', '.normal_y_up.png', '.canvas.tres', '.tres'])
+        await checkOutput(inside(folder, reply.name + suffix));
+      assert.ok((await readFile(path.join(folder, reply.name + '.tres'), 'utf8')).includes(reply.name + '.canvas.tres'));
+    }
     if (item.simulation) {
       const manifest = await jsonFile(inside(cwd, atFlag(argv, '--out') + '/sequence.json'));
       assert.equal(manifest.source, item.simulation);
@@ -501,7 +537,8 @@ async function executeCommand(page, item, cwd, argv, script) {
 async function runShell(page, item, cwd, supplied, saved, products) {
   // Copy auxiliary files as a group, since, e.g., the scene reads its diffuse and normal assets.
   await cp(supplied, cwd, { recursive: true });
-  const command = item.simulation ? item.command.replace('<source>', 'clip.' + item.simulation + '.json') : item.command;
+  const command = item.simulation ? item.command.replace('<source>', 'clip.' + item.simulation + '.json')
+    : item.normalFile ? item.command.replace('<normal recipe or pixelforge-normals source>', item.normalFile) : item.command;
   const argv = words(item.inline ? inlineCommand(command) : command);
   const region = argv.indexOf('x,y,w,h');
   if (region >= 0 && argv[region - 1] === '--region') {
