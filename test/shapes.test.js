@@ -37,6 +37,45 @@ const MAN = { man: ['..yy..', '..yy..', '.yyyy.', 'yyyyyy', 'y.yy.y', 'y.yy.y', 
 const visible = rows => rows.join('').replace(/\./g, '').length;
 const gridOf = frame => (frame.ops ?? []).find(op => op.op === 'grid');
 
+function enclosedPixels(frame, width, height) {
+  const unseen = new Set();
+  const queue = [];
+  for (let i = 0; i < width * height; i++) {
+    if (frame.data[4 * i + 3]) continue;
+    if (i < width || i >= width * (height - 1) || i % width === 0 || i % width === width - 1) queue.push(i);
+    else unseen.add(i);
+  }
+  for (let n = 0; n < queue.length; n++) {
+    const p = queue[n];
+    for (const next of [p - width, p + width, p - 1, p + 1]) if (unseen.delete(next)) queue.push(next);
+  }
+  return unseen.size;
+}
+
+test('the documented two-layer slash keeps one contour as it fades', async () => {
+  const guide = await readFile(path.join(root, 'docs/art-workflow.md'), 'utf8');
+  const chapter = guide.split('### Spell and impact shapes\n')[1].split('\n### ')[0];
+  const example = /\x60radius: ([\d.]+)\x60 for both layers, \x60arc: (\[[^\]]+\])\x60 for the wake and \x60arc: (\[[^\]]+\])\x60 for the edge/.exec(chapter);
+  assert.ok(example, 'show a shared slash radius and the two arcs');
+  const radius = Number(example[1]), wake = JSON.parse(example[2]), edge = JSON.parse(example[3]);
+  assert.ok(edge[0] < wake[0] && wake[0] < wake[1] && wake[1] < edge[1]);
+  const base = { kind: 'slash', at: [40, 42], frames: [0, 8], squash: [1, 0.95], radius };
+  const layers = [
+    { ...base, look: 'wake', width: [13, 8], arc: wake, reveal: 0.5, power: [1, 0.7] },
+    { ...base, look: 'edge', width: [5, 3], arc: edge, reveal: 0.36, power: [1.3, 0.75] }
+  ];
+  const looks = { wake: { colors: ['b', 'c'], thresholds: [0.2, 0.55], dither: 0.6 },
+    edge: { colors: ['c', 'o', 'W'], thresholds: [0.25, 0.55, 0.82] } };
+  const fx = source({ frames: 9, seed: 31, layers, looks, cleanup: { corners: true, strays: true } }, { width: 80, height: 64 });
+  const holes = () => {
+    const { frames, width, height } = renderProject(compileEffects(fx).recipe);
+    return frames.map(frame => enclosedPixels(frame, width, height));
+  };
+  assert.deepEqual(holes(), Array(9).fill(0));
+  layers[0].radius -= 4;
+  assert.ok(holes().some(count => count > 0), 'two separated contours should expose the original holes');
+});
+
 test('atan2Deg matches Math.atan2 to a billionth of a degree, clockwise from +x with y down', () => {
   for (const [y, x, degrees] of [[0, 1, 0], [1, 0, 90], [0, -1, 180], [-1, 0, 270], [0, 0, 0]]) assert.equal(atan2Deg(y, x), degrees);
   for (const [y, x, degrees] of [[1, 1, 45], [1, -1, 135], [-1, -1, 225], [-1, 1, 315]]) assert.ok(Math.abs(atan2Deg(y, x) - degrees) < 1e-9);
