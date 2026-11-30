@@ -36,6 +36,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - MCP checks every listed boolean option before running the tool and names the option when a client sends text.
 - Scene GIF exports reject misspelled or unsupported options and list the accepted keys.
 - MCP validates JSON option types at their declared paths, including array members and nested objects, before producing files or revisions.
+- `pixel_render` now explains that `overwrite` requires `saveAs` destinations.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

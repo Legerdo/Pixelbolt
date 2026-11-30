@@ -163,6 +163,10 @@ async function mcpOptions() {
     if (inputSchema.properties.gif?.additionalProperties === false) {
       await check(name + ' misspelled GIF scale', () => toolError(name, { ...inputs[name], gif: { scle: 2 } }, 'gif.scle'));
     }
+    if (name === 'pixel_render') {
+      for (const value of [true, false]) await check('overwrite ' + value + ' requires saved copies', () =>
+        toolError(name, { ...inputs[name], overwrite: value }, 'overwrite'));
+    }
     if (name === 'pixel_scene') {
       await check('scene GIF refuses a sheet option', () => toolError(name, { ...inputs[name], gif: { sheet: true } }, 'gif.sheet'));
       await check('scene GIF uses the requested scale', () => {
