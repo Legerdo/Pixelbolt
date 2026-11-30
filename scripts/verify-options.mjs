@@ -102,6 +102,8 @@ function valueCases(schema, route = []) {
   return cases;
 }
 
+const powder = { format: 'pixelforge-powder', version: 1, name: 'pile', base: 'sandbox', width: 16, height: 16,
+  scene: [{ material: 'stone', rect: [0, 12, 16, 4] }], clips: { rest: { frames: 1, every: 1 } } };
 const chest = JSON.parse(await readFile(new URL('../examples/iso-chest.stack.json', import.meta.url), 'utf8'));
 const hand = { format: 'pixelforge-stack', version: 1, name: 'hand', palette: { k: '#abc' }, slices: [['.']],
   paths: { digit: { colors: 'k', nodes: [{ name: 'base', radius: 1, at: [0, 0, 1] }, { name: 'tip', radius: 0, at: [0, 0, 5] }] } },
@@ -111,6 +113,10 @@ function exampleArguments(name, route, value) {
   const args = structuredClone(inputs[name]), [key] = route;
   if (key === 'revision' || (name === 'pixel_inspect' && key === 'source')) delete args.project;
   if (key === 'source') delete args.preset;
+  if (name === 'pixel_compile' && key === 'sequence') {
+    delete args.preset;
+    args.source = powder;
+  }
   if (key === 'path') delete args.data;
   if (key === 'overlay') delete args.changes;
   if (name === 'pixel_inspect' && ['rotate', 'poseSheet'].includes(key)) {
@@ -162,7 +168,21 @@ async function mcpOptions() {
       assert.equal(reply.error?.code, -32602);
       assert.ok(reply.error.message.includes('scalle'), reply.error.message);
     });
-    await checkValueCases(name, inputSchema);
+    let properties = inputSchema.properties;
+    if (properties.sequence && !properties.sequence.properties) {
+      // Compile and scene refer to render's sequence options to keep the tool listing short.
+      const shared = tools.find(tool => tool.name === 'pixel_render').inputSchema.properties.sequence;
+      const fields = { ...shared.properties };
+      if (name === 'pixel_scene') { delete fields.animation; delete fields.step; }
+      properties = { ...properties, sequence: { ...shared, properties: fields } };
+      const base = name === 'pixel_scene' ? { scene } : { source: powder };
+      await check(name + ' writes a sequence at the requested scale', () => {
+        const reply = call(name, { ...base, sequence: { fps: 10, scale: 2 } });
+        assert.ok(reply.result && !reply.result.isError, reply.result?.content[0]?.text);
+        assert.equal(JSON.parse(reply.result.content[0].text).sequence.width, 2 * (base.scene ?? base.source).width);
+      });
+    }
+    await checkValueCases(name, { ...inputSchema, properties });
     if (inputSchema.properties.gif?.additionalProperties === false) {
       await check(name + ' misspelled GIF scale', () => toolError(name, { ...inputs[name], gif: { scle: 2 } }, 'gif.scle'));
     }

@@ -400,7 +400,8 @@ export function createToolRunner({ directory, root, version }) {
         if (!properties || !Object.hasOwn(properties, key)) continue;
         // Help's name and search readers give examples of the text they accept.
         if (name === 'pixel_help' && properties[key].type === 'string') continue;
-        checkOptionType(value, properties[key], key);
+        // The compact scene and compile listings refer to render's sequence fields. Their readers also check which apply.
+        checkOptionType(value, key === 'sequence' ? sequenceInput : properties[key], key);
       }
       // Keep PNG encoding and the viewer modules out of ordinary calls, including clients without MCP Apps.
       const preview = ui && pictureTools.has(name) ? (await import('./mcp-preview.js')).previewMeta : null;
@@ -855,6 +856,7 @@ function toolDefinitions() {
   ];
 }
 const tools = toolDefinitions();
+const sequenceInput = tools.find(tool => tool.name === 'pixel_render').inputSchema.properties.sequence;
 
 export async function startMCP({ directory = 'output', root = process.cwd(), input = process.stdin, output = process.stdout, timeLimit = TOOL_TIME_LIMIT, memoryLimit = TOOL_MEMORY_LIMIT, skill = true, skillFolder } = {}) {
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
