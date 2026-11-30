@@ -2,13 +2,14 @@
 // The renderer owns every exported byte. Only recorded, unchanged files may be replaced without --force.
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { lstat, mkdir, open, readFile, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compileAction, renderAction } from './actions.js';
 import { errorReply, exportsStill, fail, isObject, isStills, meant, PixelError, portableName } from './core.js';
 import { formatJSON, sameFiles } from './export.js';
+import { withFileGroups, writeFailure, writeFileGroup } from './write-group.js';
 import { animationGIF, renderProject } from './index.js';
 import { COMPILERS, findPreset, loadPreset, PRESET_FOLDER } from './presets.js';
 import { assertInside, linkPalette, resolveReferences } from './resolve.js';
@@ -452,48 +453,18 @@ async function renderEntry(entry, directory, options, result) {
   if (cache.size) result.rendered.push(entry.name);
 }
 
-// Preflight every member of the group, retaining the original bytes for rollback. Exclusive creation protects a
-// newly appeared file. Re-check existing bytes through the open handle before changing them.
-async function applyChanges(changes) {
-  const applied = [];
-  try {
-    for (const item of changes) {
-      const { disk, before, after } = item;
-      if (before === null) {
-        await mkdir(path.dirname(disk), { recursive: true });
-        const handle = await open(disk, 'wx');
-        applied.push(item);
-        try { await handle.writeFile(after); } finally { await handle.close(); }
-      } else {
-        const handle = await open(disk, after === null ? 'r' : 'r+');
-        try {
-          if (!(await handle.readFile()).equals(before)) fail(disk, 'changed during build; run pixelbolt build again');
-          if (after !== null) {
-            applied.push(item);
-            if (item.respell || (await handle.stat()).nlink > 1) {
-              // Replacing this path must leave copies hard-linked under other names untouched, and a file renamed
-              // in letter case only gets its new name from a new file.
-              await unlink(disk);
-              await writeFile(disk, after, { flag: 'wx' });
-            } else {
-              await handle.truncate(0);
-              // readFile leaves the file position at EOF; start this replacement explicitly at byte zero.
-              for (let offset = 0; offset < after.length;) offset += (await handle.write(after, offset, after.length - offset, offset)).bytesWritten;
-            }
-          }
-        } finally { await handle.close(); }
-        if (after === null) { await unlink(disk); applied.push(item); }
-      }
-    }
-  } catch (error) {
-    for (const { disk, before } of applied.reverse()) {
-      if (before === null) await unlink(disk);
-      else await writeFile(disk, before);
-    }
+// Recheck ownership against the bytes observed by deliver, then retain this group's backups until the lock is saved.
+async function applyChanges(changes, groups) {
+  const files = changes.map(({ disk, before, after, respell }) => ({
+    file: disk, expected: before, previous: respell || undefined, data: after, remove: after === null
+  }));
+  try { await writeFileGroup(files, true, groups); }
+  catch (error) {
+    if (error.code === 'ESTALE') fail(error.output, 'changed during build; run pixelbolt build again');
     throw error;
   }
 }
-async function deliver(out, locate, force, result, version) {
+async function deliver(out, locate, force, result, version, groups) {
   const changes = [], skipped = [], removed = [], files = Object.create(null), refused = [];
   const hashes = recordedHashes(out), listings = new Map();
   for (const file of withLeftovers(out.bytes.keys(), out.old?.files)) {
@@ -502,7 +473,7 @@ async function deliver(out, locate, force, result, version) {
     const spelt = after === undefined ? null : await respelling(out.root, file, listings);
     // A folder is never renamed for an output: other files may live in it. Say what to do instead.
     if (spelt?.folder) { refused.push({ file, reason: 'case', message: caseMessage(file, spelt.spelt) }); continue; }
-    const respell = before !== null && Boolean(spelt);
+    const respell = before !== null && spelt ? path.join(out.root, spelt.spelt) : undefined;
     if (after === undefined) {
       if (before === null) continue;
       if (previous !== hashes.get(fileKey(file))) {
@@ -517,7 +488,7 @@ async function deliver(out, locate, force, result, version) {
     }
   }
   if (refused.length) { result.refused.push(...refused); return; }
-  await applyChanges(changes);
+  await applyChanges(changes, groups);
   outputReport(result, 'written', out, changes.filter(c => c.after !== null).map(c => c.file));
   outputReport(result, 'skipped', out, skipped);
   result.removed.push(...removed);
@@ -678,42 +649,45 @@ export async function build(target = '.', options = {}, version = options.versio
     return finish(result);
   }
   if (result.rendered.length) await checkClaims(entries, directory, inputs, locate, keep);
-  for (const entry of entries) {
-    const old = oldEntries.get(entry.name);
-    if (!entry.selected) {
-      if (old) nextEntries.set(entry.name, old);
-      continue;
-    }
-    const outputs = Object.create(null);
-    for (const out of entry.outputs) {
-      let saved = out.old;
-      if (out.bytes) {
-        try { saved = await deliver(out, locate, options.force, result, version) ?? saved; }
-        catch (error) { result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, out.where)) }); }
+  return withFileGroups(async groups => {
+    for (const entry of entries) {
+      const old = oldEntries.get(entry.name);
+      if (!entry.selected) {
+        if (old) nextEntries.set(entry.name, old);
+        continue;
       }
-      if (saved) outputs[out.key] = saved;
+      const outputs = Object.create(null);
+      for (const out of entry.outputs) {
+        let saved = out.old;
+        if (out.bytes) {
+          try { saved = await deliver(out, locate, options.force, result, version, groups) ?? saved; }
+          catch (error) { result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, out.where)) }); }
+        }
+        if (saved) outputs[out.key] = saved;
+      }
+      if (Object.keys(outputs).length) nextEntries.set(entry.name, { outputs });
+      if (entry.keepBytes) {
+        try {
+          const disk = (await locate(entry.keep, '--keep')).disk, before = await readBytes(disk);
+          if (before && fileHash(entry.keep, before) === fileHash(entry.keep, entry.keepBytes)) result.skipped.push(entry.keep);
+          else if (before && !options.force) result.refused.push({ file: entry.keep, reason: 'existing', message: 'a different kept recipe is there; choose another --keep folder or pass --force' });
+          else { await applyChanges([{ disk, before, after: entry.keepBytes }], groups); result.written.push(entry.keep); }
+        } catch (error) { result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, '--keep')) }); }
+      }
     }
-    if (Object.keys(outputs).length) nextEntries.set(entry.name, { outputs });
-    if (entry.keepBytes) {
-      try {
-        const disk = (await locate(entry.keep, '--keep')).disk, before = await readBytes(disk);
-        if (before && fileHash(entry.keep, before) === fileHash(entry.keep, entry.keepBytes)) result.skipped.push(entry.keep);
-        else if (before && !options.force) result.refused.push({ file: entry.keep, reason: 'existing', message: 'a different kept recipe is there; choose another --keep folder or pass --force' });
-        else { await applyChanges([{ disk, before, after: entry.keepBytes }]); result.written.push(entry.keep); }
-      } catch (error) { result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, '--keep')) }); }
+    for (const [name, old] of oldEntries) if (!entries.some(entry => entry.name === name) && options.only !== undefined) nextEntries.set(name, old);
+    // An orphaned output leaves the record only in a run where nothing was refused or failed: until then its files are
+    // still known as the build's, so renaming an entry while a file is refused never turns its outputs into strangers.
+    const clean = !result.refused.length && !result.failed.length;
+    for (const { entry, output, saved } of orphaned) {
+      result.orphaned.push({ entry, output });
+      if (!clean) nextEntries.set(entry, { outputs: { ...nextEntries.get(entry)?.outputs, [output]: saved } });
     }
-  }
-  for (const [name, old] of oldEntries) if (!entries.some(entry => entry.name === name) && options.only !== undefined) nextEntries.set(name, old);
-  // An orphaned output leaves the record only in a run where nothing was refused or failed: until then its files are
-  // still known as the build's, so renaming an entry while a file is refused never turns its outputs into strangers.
-  const clean = !result.refused.length && !result.failed.length;
-  for (const { entry, output, saved } of orphaned) {
-    result.orphaned.push({ entry, output });
-    if (!clean) nextEntries.set(entry, { outputs: { ...nextEntries.get(entry)?.outputs, [output]: saved } });
-  }
-  const after = Buffer.from(recordText(nextEntries));
-  if ((oldBytes || nextEntries.size) && (!oldBytes || fileHash(RECORD, oldBytes) !== fileHash(RECORD, after))) {
-    await applyChanges([{ disk: record, before: oldBytes, after }]);
-  }
-  return finish(result);
+    const after = Buffer.from(recordText(nextEntries));
+    if ((oldBytes || nextEntries.size) && (!oldBytes || fileHash(RECORD, oldBytes) !== fileHash(RECORD, after))) {
+      try { await applyChanges([{ disk: record, before: oldBytes, after }], groups); }
+      catch (error) { fail(RECORD, `could not save the build record (${writeFailure(error)}). Make the record and its directory writable, then run pixelbolt build again.`); }
+    }
+    return finish(result);
+  });
 }

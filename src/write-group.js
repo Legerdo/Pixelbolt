@@ -1,7 +1,7 @@
 // Publish a set of CLI output files together. Keep each old file until every new file is
 // in place. Temporary siblings let the final rename stay on the destination's filesystem.
 import { constants } from 'node:fs';
-import { chmod, copyFile, link, lstat, mkdir, mkdtemp, open, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, link, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const WRITE_FAILURES = { EACCES: 'permission was denied', EPERM: 'permission was denied', EROFS: 'the disk is read-only', ENOSPC: 'the disk is full', EISDIR: 'a folder has that name', ENOTDIR: 'a folder in its path is a file', EEXIST: 'something of that name appeared while this ran', ENAMETOOLONG: 'the name is too long', ENOENT: 'this system cannot make that path (a name too long, a character it does not allow or a drive that is not there)', EINVAL: 'the name has a character this system does not allow', EBUSY: 'the file is in use by another program' };
@@ -23,7 +23,22 @@ async function linkOrCopy(source, target) {
   }
 }
 
-export async function writeFileGroup(entries, force) {
+// Builds can finish independent groups even if another entry is refused. Keep those groups reversible until
+// their common lockfile is saved. A throwing publisher puts each earlier successful group back in reverse order.
+export async function withFileGroups(work) {
+  const groups = [];
+  try { return await work(groups); }
+  catch (error) {
+    const recovery = [];
+    for (const group of groups.slice().reverse()) recovery.push(...await group.undo());
+    if (recovery.length) error.message += '. ' + recovery.join('. ');
+    throw error;
+  } finally {
+    for (const group of groups.reverse()) await group.close();
+  }
+}
+
+export async function writeFileGroup(entries, force, groups) {
   const scratch = new Map(), folders = new Set(), staged = [], placed = [], retain = new Set();
   let current;
   async function temporaryFolder(folder) {
@@ -46,10 +61,38 @@ export async function writeFileGroup(entries, force) {
     return temp;
   }
 
+  async function undo() {
+    const recovery = [];
+    for (const item of placed.reverse()) {
+      try {
+        const now = await readEntry(item.disk);
+        if (item.written ? !same(item.written, now) : now !== null) throw new Error('the file changed again');
+        if (item.backup) await rename(item.backup, item.disk);
+        else await rm(item.disk);
+      } catch (undo) {
+        if (item.backup) retain.add(path.dirname(item.backup));
+        recovery.push(`${item.file}: ${undo.message}${item.backup ? '. Original kept at ' + item.backup : ''}`);
+      }
+    }
+    return recovery;
+  }
+
+  async function close() {
+    for (const dir of scratch.values()) if (!retain.has(dir)) await rm(dir, { recursive: true, force: true });
+    // A successful write keeps its folders. Only empty folders created by this call can be removed.
+    for (const dir of [...folders].sort((a, b) => b.length - a.length)) await rmdir(dir).catch(() => {});
+  }
+
   try {
     for (const entry of entries) {
       current = entry.file;
       const original = entry.previous ?? current, named = await readEntry(original);
+      if (Object.hasOwn(entry, 'expected')) {
+        const bytes = named ? await readFile(original) : null;
+        if (entry.expected === null ? bytes !== null : !bytes?.equals(entry.expected)) {
+          throw Object.assign(new Error('the file changed before delivery'), { code: 'ESTALE' });
+        }
+      }
       if (entry.remove) {
         if (!named) continue;
         if (!named.isFile() && !named.isSymbolicLink()) throw new Error('expected a file to remove');
@@ -93,22 +136,10 @@ export async function writeFileGroup(entries, force) {
       placed.push({ disk, file: item.file, backup: item.respell ? null : item.backup, written });
     }
   } catch (error) {
-    const recovery = [];
-    for (const item of placed.reverse()) {
-      try {
-        const now = await readEntry(item.disk);
-        if (item.written ? !same(item.written, now) : now !== null) throw new Error('the file changed again');
-        if (item.backup) await rename(item.backup, item.disk);
-        else await rm(item.disk);
-      } catch (undo) {
-        if (item.backup) retain.add(path.dirname(item.backup));
-        recovery.push(`${item.file}: ${undo.message}${item.backup ? '. Original kept at ' + item.backup : ''}`);
-      }
-    }
+    const recovery = await undo();
+    await close();
     throw Object.assign(error, { output: current, recovery });
-  } finally {
-    for (const dir of scratch.values()) if (!retain.has(dir)) await rm(dir, { recursive: true, force: true });
-    // A successful write keeps its folders. Only empty folders created by this call can be removed.
-    for (const dir of [...folders].sort((a, b) => b.length - a.length)) await rmdir(dir).catch(() => {});
   }
+  if (groups) groups.push({ undo, close });
+  else await close();
 }

@@ -20,6 +20,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - A failed forced sequence, scene or sprite bundle restores its previous files and manifest. Numbered frame data is still generated one frame at a time.
 - MCP revision and export storage errors now identify the server’s `--out` setting and the writable directory it needs.
 - The failure-safety check resolves the system’s temporary directory before comparing paths, including on systems that expose it through a link.
+- If a build cannot save its lockfile, it restores the previous outputs and removes new outputs and kept recipes from that build.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

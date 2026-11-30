@@ -42,11 +42,16 @@ async function check(label, attempt, prepare) {
   await mkdir(path.join(cwd, 'assets', 'empty'), { recursive: true });
   await writeFile(path.join(cwd, 'assets', 'original.bin'), Buffer.from([0, 255, 13, 10, 0]));
   if (prepare) await prepare(cwd);
-  const before = await snapshot(cwd);
+  const before = await snapshot(cwd), delivered = new Set();
   cases++;
   try {
-    try { await attempt(cwd); }
-    finally { assert.deepEqual(await snapshot(cwd), before, label + ' changed the project'); }
+    try { await attempt(cwd, delivered); }
+    finally {
+      // Only explicitly verified new files from a documented partial success may differ.
+      const after = await snapshot(cwd);
+      for (const file of delivered) assert.ok(after.some(([name]) => name === file), file + ' was not delivered');
+      assert.deepEqual(after.filter(([name]) => !delivered.has(name)), before, label + ' changed the project');
+    }
   } catch (error) {
     failures.push(label + '\n' + error.message);
   }
@@ -221,6 +226,58 @@ try {
       assert.ok(problem.error.includes(path.join(cwd, 'output')), problem.error);
     }, cwd => writeFile(path.join(cwd, 'output'), 'an existing file'));
   }
+
+  await check('build can only deliver groups if it can record them', async cwd => {
+    const record = path.join(cwd, 'pixelbolt.build.lock.json');
+    await withReadOnly(record, () => {
+      const error = cliFailure(['build', '--keep', 'kept'], cwd, /pixelbolt\.build\.lock\.json/, /writable|write permission/i);
+      assert.equal(error.path, 'pixelbolt.build.lock.json');
+    }, () => {
+      // Elevated accounts can still check the same manifest read-only and report its stale outputs.
+      const reply = run(['build', '--check'], cwd);
+      assert.equal(reply.status, 1);
+      assert.equal(reply.stdout, '');
+      assert.equal(JSON.parse(reply.stderr).ok, false);
+    });
+  }, async cwd => {
+    await preparePatch(cwd);
+    const manifest = path.join(cwd, 'pixelbolt.build.json'), source = path.join(cwd, 'sprite.json');
+    const config = { entries: [{ name: 'dot', file: 'sprite.json', outputs: [{ sheet: 'art' }] }] };
+    await writeFile(manifest, JSON.stringify(config));
+    const first = run(['build'], cwd);
+    assert.equal(first.status, 0, first.stderr);
+    const recipe = JSON.parse(await readFile(source, 'utf8'));
+    recipe.palette.a = '#ee1212';
+    await writeFile(source, JSON.stringify(recipe));
+    config.entries[0].outputs.push({ still: 'new/ui/dot.png' });
+    await writeFile(manifest, JSON.stringify(config));
+  });
+
+  await check('mixed build records exactly the independent files it delivered', async (cwd, delivered) => {
+    const child = run(['build'], cwd);
+    assert.equal(child.status, 1);
+    assert.equal(child.stdout, '');
+    const report = JSON.parse(child.stderr);
+    assert.equal(report.ok, false);
+    assert.deepEqual(report.written, ['dot.png']);
+    assert.deepEqual(report.refused.map(item => item.file), ['art/dot.atlas.json']);
+    assert.match(report.refused[0].message, /move.*--force/i);
+    const bytes = await readFile(path.join(cwd, 'dot.png'));
+    const expected = encodePNG(Uint8Array.from(Array.from({ length: 4 }, () => [171, 205, 239, 255]).flat()), 2, 2);
+    assert.deepEqual(bytes, Buffer.from(expected));
+    const record = JSON.parse(await readFile(path.join(cwd, 'pixelbolt.build.lock.json'), 'utf8'));
+    assert.deepEqual(Object.keys(record.entries.dot.outputs), ['still dot.png']);
+    assert.deepEqual(record.entries.dot.outputs['still dot.png'].files, { 'dot.png': 'sha256:' + createHash('sha256').update(bytes).digest('hex') });
+    delivered.add('dot.png');
+    delivered.add('pixelbolt.build.lock.json');
+  }, async cwd => {
+    await preparePatch(cwd);
+    await mkdir(path.join(cwd, 'art'));
+    await writeFile(path.join(cwd, 'art', 'dot.atlas.json'), 'user-authored atlas');
+    await writeFile(path.join(cwd, 'pixelbolt.build.json'), JSON.stringify({
+      entries: [{ name: 'dot', file: 'sprite.json', outputs: [{ sheet: 'art' }, { still: 'dot.png' }] }]
+    }));
+  });
 
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
