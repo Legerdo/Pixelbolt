@@ -83,6 +83,27 @@ function checkTilemap(parts, answer) {
   }
 }
 
+// The README supplies a project placeholder and an optional frame rate. One extra clipped
+// operation makes both the location list and its omission count observable in the same reply.
+function readmeValidation(line) {
+  const spans = [...line.matchAll(/`([^`]+)`/g)].map(match => match[1]);
+  const [tool, projectTemplate] = spans;
+  const fps = spans.find(span => span.startsWith('"fps"'));
+  const ops = Array.from({ length: 17 }, (_, i) => ({ op: 'pixel', x: i + 1, y: 0, color: '#fff' }));
+  const project = { version: 1, name: 'clipped', width: 1, height: 1, frames: [{ name: 'still', duration: 50, ops }] };
+  const args = { ...JSON.parse(projectTemplate.replace('...', JSON.stringify(project))), ...JSON.parse('{' + fps + '}') };
+  return { tool, args, command: tool + ' ' + projectTemplate + ' with ' + fps, check(_parts, answer) {
+    const report = JSON.parse(answer);
+    assert.equal(report.ok, true);
+    assert.match(report.revision, /^[0-9a-f]{12}$/);
+    assert.deepEqual(report.clipping, ops.slice(0, 16).map((_, i) => ({ path: 'project.frames[0].ops[' + i + ']', pixels: 1 })));
+    assert.equal(report.clippingOmitted, ops.length - report.clipping.length);
+    assert.deepEqual(report.frameGrid.offGrid, [{ frame: 'still', duration: 50, videoFrames: 1.5 }]);
+    assert.match(line, /first 16\b/i, 'give the clipping limit in the tool reference');
+    assert.ok(line.includes('clippingOmitted'), 'name the field that counts omitted locations');
+  } };
+}
+
 function examples(page, text) {
   const found = [];
   let fence = null, start = 0, section;
@@ -94,6 +115,9 @@ function examples(page, text) {
       found.push({ line: i + 1, block: start, command: line.trim() });
     } else if (fence === null) {
       if (line.startsWith('## ')) section = line.slice(3).trim();
+      if (page === 'README.md' && line.startsWith('- **`pixel_validate`**')) {
+        found.push({ line: i + 1, ...readmeValidation(line) });
+      }
       // These guides show MCP arguments in consecutive code spans, e.g. pixel_help with
       // topic "wave" and name "all". Run the printed combination and check its promised format.
       const helpCalls = /`pixel_help` (?:topic `([\w-]+)`|with `topic: "([\w-]+)"`)(?: and `(name|find)(?:: "([^"]+)")?`)?/g;
