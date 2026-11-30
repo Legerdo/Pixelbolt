@@ -112,12 +112,14 @@ function examples(page, text) {
         const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
         const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
         const quick = page === 'docs/agent-quick-start.md' && /^(?:pixelbolt presets$|<command> --help|(?:pixelbolt |node bin\/pixelbolt\.js )?(?:validate|inspect|patch|render|gif|sequence|compile|autotile|scene|import|presets) )/.test(span);
+        const skillLoop = page === 'skills/pixelbolt-pixel-art/SKILL.md' && section === 'The loop'
+          && /^(?:node bin\/pixelbolt\.js (?:validate|inspect|patch|render|gif) |inspect <recipe> )/.test(span);
         const tutorial = page === 'docs/animate-your-sprite.md' || page === 'docs/fix-one-frame.md'
           || (page === 'docs/agent-guide.md' && section === 'Cutout walks from a PNG');
         if (tutorial && span.startsWith('pixelbolt ')) {
           found.push({ line: i + 1, block: section, command: span });
         } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
-        else if (quick || help) found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span });
+        else if (quick || help || skillLoop) found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span });
       }
     }
   }
@@ -161,6 +163,14 @@ function savedExamples(text) {
 // an earlier step must fail. Only the pages that introduce these particular inputs get a fixture.
 async function userInputs(page, text, dir) {
   const saved = savedExamples(text);
+  if (page === 'skills/pixelbolt-pixel-art/SKILL.md') {
+    // Its example delivery asks for 24 × 24 and six playback frames. Use the shipped
+    // spirit's six distinct frames as one animation so that the promised check can pass.
+    const spirit = await jsonFile(path.join(root, 'examples/forest-spirit.json'));
+    spirit.animations = { idle: { frames: spirit.frames.map(frame => frame.name) } };
+    saved.set('sample.json', JSON.stringify(spirit));
+    saved.set('changes.json', JSON.stringify([{ set: 'frames[rest].duration', value: 150 }]));
+  }
   if (page === 'docs/agent-guide.md') {
     const chapter = text.split('## Cutout walks from a PNG\n')[1].split('\n## ')[0];
     const manifest = chapter.match(/a cutout manifest for the bundled .*?`(examples\/[^`]+\.png)` is:\n\n```json\n([\s\S]*?)\n```/i);
@@ -219,6 +229,7 @@ async function checkOutput(dest) {
 // Instantiate the documentation's metavariables. Preserve every literal argument and output name.
 function inlineCommand(command) {
   const bindings = {
+    '<recipe>': 'sample.json', '<new recipe>': 'patched.json', '<directory>': 'assets', '<frames.png>': 'frames.png',
     '<command>': 'validate', '<recipe.json>': 'sample.json', '<changes.json>': 'changes.json',
     '<sheet.png>': 'contact.png', '<new.json>': 'patched.json', '<diff.png>': 'diff.png', '<new.gif>': 'sprite.gif',
     '<new folder>': 'assets', '<source.json>': command.startsWith('autotile ') ? 'examples/meadow.autotile.json' : 'actor.poses.json',
@@ -226,7 +237,8 @@ function inlineCommand(command) {
     '<topic>': 'craft', '<heading>': 'Operations', '<word>': 'text',
     '<section>': command.includes('workflow') ? 'Fluid effects' : 'Rules'
   };
-  const bound = command.replace('--out <recipe.json>', '--out result.json').replace(/\["?<section>"?\]|\[section\]/g, '"<section>"')
+  const bound = command.replace('--out <recipe.json>', '--out result.json').replace('--region x,y,w,h', '--region 0,0,2,2')
+    .replace(/\["?<section>"?\]|\[section\]/g, '"<section>"')
     .replace(/<[^>]+>/g, key => { assert.ok(Object.hasOwn(bindings, key), 'unbound placeholder ' + key); return bindings[key]; });
   return /^(?:node |npx |pixelbolt )/.test(bound) ? bound : 'pixelbolt ' + bound;
 }
@@ -275,6 +287,7 @@ async function checkReply(argv, reply, cwd, command) {
     await checkOutput(inside(folder, reply.sheet));
     await checkOutput(inside(folder, reply.atlas));
     if (argv.includes('--look')) await checkOutput(path.join(folder, 'look.png'));
+    if (argv.includes('--expect')) assert.equal(reply.check.ok, true, JSON.stringify(reply.check));
   }
   if (argv[0] === 'sequence') {
     const folder = inside(cwd, atFlag(argv, '--out'));

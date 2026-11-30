@@ -199,6 +199,23 @@ test('CLI consumes stdin, emits machine-readable diagnostics and handles unknown
   assert.equal(both.stderr.split('unknown color').length, 2);
 });
 
+test('validation guidance distinguishes a structural error from a group of broken operations', async () => {
+  const recipe = { ...tiny, width: 0, height: 0 };
+  for (const dimension of ['width', 'height']) {
+    const result = quietCLI('pixelbolt', ['validate', '-'], JSON.stringify(recipe));
+    assert.deepEqual([result.status, result.stdout], [1, '']);
+    const error = JSON.parse(result.stderr);
+    assert.equal(error.path, 'project.' + dimension);
+    assert.equal(error.errors, undefined);
+    recipe[dimension] = tiny[dimension];
+  }
+  const skill = await readFile(path.join(root, 'skills/pixelbolt-pixel-art/SKILL.md'), 'utf8');
+  for (const text of [skill, quietCLI('pixelbolt', ['help', 'quickstart']).stdout, quietCLI('pixelbolt', ['help', 'craft', 'Rules']).stdout]) {
+    assert.match(text, /first structural error/i, 'explain which structural error the reader can fix now');
+    assert.match(text, /(?:operations|operation errors)[^.\n]*up to ten|up to ten (?:broken operations|operation errors)/i);
+  }
+});
+
 test('CLI init protects an existing recipe with an actionable JSON error and honours --force', async t => {
   const tempRoot = path.resolve(os.tmpdir()), dir = await mkdtemp(path.join(tempRoot, 'pixelbolt-init-'));
   t.after(async () => { assert.ok(dir.startsWith(tempRoot + path.sep)); await rm(dir, { recursive: true, force: true }); });
