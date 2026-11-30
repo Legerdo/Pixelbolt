@@ -274,6 +274,36 @@ test('tile sets are presets, and a shipped scene answers to its name where a sou
   assert.match(run('compile', '--preset', 'iso-glade', '--out', 'x.json').said, /no preset named .{1,2}iso-glade/);
 });
 
+test('the lit scene preset instructions retrieve both passes and reproduce its shipped preview', async t => {
+  const dir = await folder(t), run = cli(dir), tool = client(t, dir);
+  const guide = await tool('pixel_help', { topic: 'preset', name: 'forest-spirit-lit' });
+  assert.ok(!guide.isError, guide.info.error);
+  const scene = guide.info.source;
+  assert.deepEqual(scene, JSON.parse(await readFile(path.join(root, 'examples/forest-spirit-lit.scene.json'), 'utf8')));
+  const template = /pixel_compile (\{[^}]+\})/.exec(guide.info.next);
+  assert.ok(template, guide.info.next);
+  const saved = run('presets', scene.name, '--out', 'room.scene.json');
+  assert.equal(saved.status, 0, saved.said);
+  for (const [pass, file] of Object.entries(scene.assets.spirit)) {
+    const compiled = await tool('pixel_compile', JSON.parse(template[1].replace('<asset>', file)));
+    assert.ok(!compiled.isError, file + ': ' + compiled.info.error);
+    assert.match(compiled.info.revision, /^[0-9a-f]{12}$/);
+    scene.assets.spirit[pass] = { revision: compiled.info.revision };
+    const asset = run('presets', file, '--out', file);
+    assert.equal(asset.status, 0, asset.said);
+    assert.equal(asset.info.name, file);
+    assert.deepEqual(JSON.parse(await readFile(path.join(dir, file), 'utf8')),
+      JSON.parse(await readFile(path.join(root, 'examples', file), 'utf8')));
+  }
+  const composed = await tool('pixel_scene', { scene, scale: 1 });
+  assert.ok(!composed.isError, composed.info.error);
+  const image = composed.content.find(part => part.type === 'image');
+  assert.ok(image);
+  const viewed = run('scene', 'room.scene.json', '--scale', '1', '--image', 'room.png');
+  assert.equal(viewed.status, 0, viewed.said);
+  assert.deepEqual(Buffer.from(image.data, 'base64'), await readFile(path.join(dir, 'room.png')));
+});
+
 test('a scene export keeps what replays it in player/, and the page finds every file it loads', async () => {
   const bundle = await createSceneBundle({ format: 'pixelforge-scene', version: 1, name: 'porch', width: 16, height: 12, assets: { lamp: sprite }, instances: [{ name: 'lamp', asset: 'lamp', at: [4, 2], animation: 'glow' }] });
   const files = [...bundle.files.keys()], top = files.filter(file => !file.includes('/'));
