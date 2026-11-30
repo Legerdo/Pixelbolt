@@ -1,27 +1,16 @@
 // Run the public interfaces in throwaway projects. A rejected call must identify the problem
 // and its recovery route on the documented stream, and preserve every existing file and directory.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
+import { runCLI as run, rejectedPreview } from './check-cli.mjs';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { createBundle } from '../src/export.js';
 import { encodePNG } from '../src/png.js';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const cli = fileURLToPath(new URL('../bin/pixelbolt.js', import.meta.url));
 const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'pixelbolt-failures-'));
 const failures = [];
 let cases = 0;
-
-function run(args, cwd, input = '') {
-  const child = spawnSync(process.execPath, [cli, ...args], { cwd, input, encoding: 'utf8', windowsHide: true });
-  if (child.error) throw child.error;
-  assert.equal(child.signal, null, 'the CLI must exit normally');
-  return child;
-}
 
 async function snapshot(dir, prefix = '') {
   const result = [];
@@ -78,17 +67,6 @@ async function preparePatch(cwd) {
   await writeFile(path.join(cwd, 'edits.json'), JSON.stringify([{ paint: 'frames[on]', value: [{ x: 0, y: 0, color: 'transparent' }] }]));
   await writeFile(path.join(cwd, 'diff.png'), 'previous diff');
   await mkdir(path.join(cwd, 'diff-folder.png'));
-}
-
-// A regression can turn a rejected preview into a live server. Stop it as soon as it announces itself.
-async function rejectedPreview(args, cwd) {
-  const child = spawn(process.execPath, [cli, ...args], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  const closed = once(child, 'close');
-  let stdout = '', stderr = '';
-  child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; child.kill(); });
-  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
-  const [status] = await closed;
-  return { status, stdout, stderr };
 }
 
 async function cliFailure(args, cwd, ...details) {

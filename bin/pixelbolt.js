@@ -264,6 +264,10 @@ function parseArgs(args, command) {
   const positional = [], options = {};
   for (let i = 0; i < args.length; i++) {
     const key = args[i].startsWith('--') ? args[i].slice(2) : null;
+    if (key === null && /^-[^-]/.test(args[i])) {
+      const flag = args[i] === '-f' && Object.hasOwn(OPTIONS, command) && OPTIONS[command].includes('force') ? ' Use --force to replace existing output.' : '';
+      throw new Error(`Unknown option: ${args[i]}.${flag} To name a file, give its path such as ./${args[i]}. ${usageFor(command)}`);
+    }
     if (key === null) positional.push(args[i]);
     // A flag given twice says the same thing once more, so it is taken; a value given twice is refused, since keeping
     // either one would drop the other without a word.
