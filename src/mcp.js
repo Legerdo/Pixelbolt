@@ -614,7 +614,11 @@ export function createToolRunner({ directory, root, version }) {
         // One new folder holds whatever the call writes: the scene bundle, the sequence, or both.
         const bundle = args.export === true ? await createSceneBundle(document) : null;
         if (args.gif !== undefined && (args.gif === null || typeof args.gif !== 'object' || Array.isArray(args.gif))) throw new PixelError('gif', 'expected an object such as {} or { "scale": 4 }');
-        const gif = args.gif === undefined ? null : sceneGIF(scene, { ...args.gif, sheet: false });
+        if (args.gif !== undefined) {
+          const allowed = Object.keys(properties.gif.properties);
+          for (const key of Object.keys(args.gif)) if (!allowed.includes(key)) throw new PixelError(`gif.${key}`, `unknown option; use ${allowed.join(', ')}`);
+        }
+        const gif = args.gif === undefined ? null : sceneGIF(scene, args.gif);
         if (bundle || frames || gif) {
           const out = summary.directory = await newFolder(document.name);
           if (gif) { const { data, notes, ...facts } = gif; await writeFile(path.join(out, `${document.name}.gif`), data, { flag: 'wx' }); summary.gif = { file: path.join(out, `${document.name}.gif`), width: facts.width, height: facts.height, frames: facts.frames, fps: facts.fps.label, duration: facts.duration, colors: facts.colors, bytes: data.length, ...(notes.length && { notes }) }; }

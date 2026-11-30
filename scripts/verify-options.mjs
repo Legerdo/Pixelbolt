@@ -88,6 +88,18 @@ async function mcpOptions() {
       assert.equal(reply.error?.code, -32602);
       assert.ok(reply.error.message.includes('scalle'), reply.error.message);
     });
+    if (inputSchema.properties.gif?.additionalProperties === false) {
+      await check(name + ' misspelled GIF scale', () => toolError(name, { ...inputs[name], gif: { scle: 2 } }, 'gif.scle'));
+    }
+    if (name === 'pixel_scene') {
+      await check('scene GIF refuses a sheet option', () => toolError(name, { ...inputs[name], gif: { sheet: true } }, 'gif.sheet'));
+      await check('scene GIF uses the requested scale', () => {
+        const reply = call(name, { ...inputs[name], gif: { scale: 2 } });
+        assert.equal(reply.result?.isError, undefined, reply.result?.content[0]?.text);
+        const { gif } = JSON.parse(reply.result.content[0].text);
+        assert.deepEqual([gif.width, gif.height], [scene.width * 2, scene.height * 2]);
+      });
+    }
     for (const [key, schema] of Object.entries(inputSchema.properties)) {
       if (schema.type === 'boolean') await check(name + ' ' + key + ' as text', () =>
         toolError(name, { ...inputs[name], [key]: 'true' }, key));

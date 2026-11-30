@@ -34,6 +34,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Canvas heading lookups now reject animation names absent from the atlas, including names inherited from JavaScript objects.
 - A short option such as `init -f` now names the supported spelling and gives an explicit path for a filename beginning with a dash.
 - MCP checks every listed boolean option before running the tool and names the option when a client sends text.
+- Scene GIF exports reject misspelled or unsupported options and list the accepted keys.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
