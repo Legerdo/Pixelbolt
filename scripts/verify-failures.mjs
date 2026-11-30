@@ -92,6 +92,29 @@ try {
   await check('unquoted input name', cwd => cliFailure(['render', 'my', 'art.json', '--out', 'sprites'], cwd,
     /art\.json/, /quote/i, /pixelbolt render --help/));
 
+  const missingInputs = [
+    ['validate', 'absent.json'],
+    ['inspect', 'absent.json', '--out', 'sheet.png'],
+    ['render', 'absent.json', '--out', 'sprites'],
+    ['patch', 'absent.json', '--changes', 'changes.json', '--out', 'next.json'],
+    ['overlay', 'absent.json', '--changes', 'changes.json', '--out', 'overlay.json'],
+    ['compile', 'absent.json', '--out', 'next.json'],
+    ['autotile', 'absent.json', '--out', 'tiles.json'],
+    ['gif', 'absent.json', '--out', 'preview.gif'],
+    ['sequence', 'absent.json', '--fps', '12', '--out', 'frames'],
+    ['share', 'absent.json'], ['preview', 'absent.json'],
+    ['import', 'absent.png', '--out', 'sprite.json'],
+    ['import', 'absent.png', '--embedded', '--out', 'sprite.json'],
+    ['scene', 'absent.json', '--image', 'view.png'],
+    ['scene', 'absent.json', '--out', 'room']
+  ];
+  for (const args of missingInputs) {
+    await check('missing input for ' + args.join(' '), cwd => {
+      const reply = cliFailure(args, cwd, /absent\.(json|png)/, /existing file/i, /working directory/i);
+      assert.equal(reply.path, path.join(cwd, args[1]));
+    }, cwd => writeFile(path.join(cwd, 'changes.json'), '[]'));
+  }
+
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
   for (const { name } of tools) {

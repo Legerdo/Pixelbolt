@@ -311,11 +311,19 @@ function takeStdin(input) {
 }
 const STDIN_OPTIONS = { inspect: ['reference', 'metadata', 'guides', 'track', 'pose-sheet', 'under', 'beside'], patch: ['changes'], overlay: ['changes', 'selections'], render: ['expect', 'normal'], scene: ['guides'], import: ['atlas', 'cutout'] };
 const strictNumber = value => (typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN);
+// Report input paths in the caller's working directory, including option files and imported PNGs.
+async function readInput(file, encoding) {
+  try { return await readFile(file, encoding); }
+  catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    throw Object.assign(new Error(`Input ${JSON.stringify(file)} could not be found. Give the path to an existing file. Relative paths start in the working directory ${process.cwd()}.`), { path: path.resolve(file) });
+  }
+}
 async function readProject(file, input) {
   if (!file) throw new Error('Provide a project JSON filename or - for stdin');
   let source;
   if (file === '-') { takeStdin(input); const chunks = []; for await (const chunk of process.stdin) chunks.push(chunk); source = Buffer.concat(chunks).toString('utf8'); }
-  else source = await readFile(file, 'utf8');
+  else source = await readInput(file, 'utf8');
   try { return JSON.parse(source.replace(/^﻿/, '')); } catch (error) {
     throw new Error(`${file === '-' ? 'stdin' : file} is not JSON (${source.startsWith('\u0089PNG') || source.startsWith('\ufffdPNG') ? 'it is a PNG image: import turns one into a recipe' : error.message}); expected a recipe or source file`);
   }
@@ -618,7 +626,7 @@ try {
       if (!options.out || !/\.json$/i.test(options.out)) throw new Error('import requires --out <new.json>');
       if (!positional[0] || positional[0] === '-') throw new Error('import requires a PNG filename');
       for (const key of ['name', 'atlas', 'frame', 'padding', 'frames', 'metadata', 'cutout']) if (options[key] !== undefined) throw new Error(`--${key} cannot be combined with --embedded`);
-      const embedded = await readEmbeddedRecipe(await readFile(positional[0]));
+      const embedded = await readEmbeddedRecipe(await readInput(positional[0]));
       if (!embedded) throw new Error('This PNG carries no Pixelbolt recipe; drop --embedded to import its pixels.');
       const { version, kind, recipe } = embedded;
       print({ ok: true, ...await writeOutputs({ recipe: [options.out, formatJSON(recipe), '--out'] }, options.force, filesRead(positional[0])), embedded: { version, kind } });
@@ -649,7 +657,7 @@ try {
         value = createOverlay(input.document, await readProject(options.changes, '--changes'), options.selections ? await readProject(options.selections, '--selections') : {});
       } else {
         if (!positional[0] || positional[0] === '-') throw new Error('import requires a PNG filename');
-        const imported = importAction(await readFile(positional[0]), {
+        const imported = importAction(await readInput(positional[0]), {
           name: options.name,
           file: positional[0],
           atlas: options.atlas ? await readProject(options.atlas, '--atlas') : undefined,

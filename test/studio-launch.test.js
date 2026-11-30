@@ -44,7 +44,10 @@ test('the launcher is preview with a browser: the usual port, a free one beside 
   first.child.kill(); second.child.kill(); await Promise.all(exits);
   assert.deepEqual(await stillOpen(held), [], 'a studio still holds a connection after it was stopped');
   const missing = spawnSync(...launcher('studio.mjs', '--no-browser', 'missing.pixel.json'), { encoding: 'utf8' });
-  assert.equal(missing.status, 1); assert.match(JSON.parse(missing.stderr).error, /ENOENT/);
+  assert.equal(missing.status, 1);
+  const problem = JSON.parse(missing.stderr);
+  assert.match(problem.error, /missing\.pixel\.json.*existing file/);
+  assert.equal(path.basename(problem.path), 'missing.pixel.json');
 });
 test('the browser is opened by each system\'s own handler, with no shell to quote for', () => {
   const url = 'http://127.0.0.1:4747/';

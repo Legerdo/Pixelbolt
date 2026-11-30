@@ -14,6 +14,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Lint now reports Node-only globals in Studio, the playground and the browser runtime, while permitting both environments in browser QA.
 - Godot addon verification resolves temporary projects to their physical paths so relative CLI discovery also works beneath a linked temporary folder.
 - Unknown CLI options, missing values and extra input arguments now point to the relevant usage. Split paths are shown with a reminder to quote them.
+- Missing CLI inputs now identify the file and working directory and explain how to supply an existing file, including for PNG imports.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
