@@ -47,7 +47,7 @@ Use the tools in this order.
 
 1. **`pixel_validate`** `{project}` checks a recipe and returns a `revision` id. Send the full recipe once and the id afterwards: every tool that takes `project` takes `revision`, and revisions persist in the server's output folder.
 2. **`pixel_inspect`** `{revision}` returns a contact sheet of every frame to look at; `grid: true` with a `region` reads exact palette-key rows before you change pixels.
-3. **`pixel_patch`** `{revision, changes}` applies the changes below in order and returns a before/after image: check it changed only what you meant.
+3. **`pixel_patch`** `{revision, changes}` applies edits in order. Check the before/after PNG for pixel edits or `frames.durations` for timing.
 4. **`pixel_render`** `{revision, expect}` exports the files. `expect` holds what the user asked for (`{width, height, frames, colors, transparent, loop, gifScale, sheet}`; `frames` is what each animation plays, or per animation, as `{"frames": {"idle": 4, "walk": 8}}`; `sheet` is the sprite sheet's size or grid, such as `{"width": 640, "height": 64}` or `{"rows": 1}`), and the reply's `check` lists each miss with the call that fixes it. `gif: {}` adds GIFs at the frames' own size (`gif: {scale: 8}` only to enlarge them for posting, with `gifScale: 8` in `expect`); `saveAs` writes files where the user named them.
 5. **`pixel_compile`** `{source}` builds an ordinary recipe from one of the source formats below, and `{preset: "smoke-puff"}` compiles a shipped preset; `size` and `frames` fit either to the canvas and frame count asked for.
 6. **`pixel_scene`** composes assets into a room with tilemaps, cues and lighting; **`pixel_import`** turns a native PNG into an editable recipe.

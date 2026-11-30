@@ -103,6 +103,30 @@ test('the patch in a render check can be sent directly and fixes the reported mi
   }
 });
 
+test('the advertised patch examples return a timing report and a visual comparison', async t => {
+  const dir = await temp(t, 'patch-examples'), mcp = session({ directory: dir, root: dir });
+  t.after(() => { mcp.input.end(); return mcp.running; });
+  await mcp.init();
+  const tools = (await mcp.request('tools/list', {})).result.tools;
+  const { description } = tools.find(tool => tool.name === 'pixel_patch');
+  const changes = [...description.matchAll(/\{"(?:set|paint)":.*?\}(?= or |;|\.)/g)].map(match => JSON.parse(match[0]));
+  assert.equal(changes.length, 2);
+  const project = { version: 1, name: 'patch-demo', width: 10, height: 8, palette: { k: '#000' }, frames: [{ name: 'blink', duration: 80 }] };
+  const timed = await mcp.call('pixel_patch', { project, changes: [changes[0]] });
+  assert.ok(timed.info.ok, timed.info.error);
+  assert.notEqual(timed.info.base, timed.info.revision);
+  assert.deepEqual(timed.result.content.map(part => part.type), ['text']);
+  assert.deepEqual(timed.info.frames.durations, [{ frame: 'blink', from: 80, to: changes[0].value }]);
+  const painted = await mcp.call('pixel_patch', { revision: timed.info.revision, changes: [changes[1]] });
+  assert.ok(painted.info.ok, painted.info.error);
+  assert.equal(painted.info.frames.changed[0].pixels, 1);
+  assert.equal(painted.result.content.find(part => part.type === 'image')?.mimeType, 'image/png');
+  const quick = (await mcp.request('tools/call', { name: 'pixel_help', arguments: {} })).result.content[0].text;
+  for (const advice of [description, quick, await readFile(path.join(root, 'README.md'), 'utf8')]) {
+    assert.match(advice, /frames\.durations/, 'explain where the timing-only patch result is reported');
+  }
+});
+
 test('MCP keeps what an agent reads small: brief tool schemas, a quick start, and the long documents as topics', async t => {
   const dir = await temp(t, 'help'), mcp = session({ directory: dir }); await mcp.init();
   try {
