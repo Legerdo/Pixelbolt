@@ -23,6 +23,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The README and game-integration guide show how to load Pixelbolt from CommonJS. The package check loads every public export synchronously on Node versions that support it.
 - The integration guide now identifies which material passes a scene actually exports for each asset.
 - The top-down walk instructions now create the four-way actor source before inspecting its facings.
+- The runtime stacking guide now explains why a ramp-lit slice stack can match a baked heading’s outline and have different tones.
 - The skill and craft guide now pass the scene file when exporting a bundle. Their examples check the previews, GIF, Godot parallax planes and Tiled map.
 - The skill and authoring guide now use Lodekeeper’s shipped axle for their socket sweep. The CLI and MCP examples produce the same four-angle contact sheet.
 - The colour and normal passes of a shipped scene can now be retrieved by their filenames with `pixel_compile` or `pixelbolt presets`. The lit forest-spirit scene renders identically through either route.

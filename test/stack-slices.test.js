@@ -80,6 +80,30 @@ test('with ramps a slice takes a light fixed to the stack: open tops a key light
   assert.deepEqual(compileStackSlices({ ...source, ramps: undefined }).recipe.frames[0].ops[0].rows, fill(4, 4, 'b'));
 });
 
+test('the runtime stacking guide distinguishes the outline from shading on a ramp-lit stack', async () => {
+  const guide = await readFile(path.join(root, 'docs/game-integration.md'), 'utf8');
+  const section = guide.split('### Stacking at run time')[1].split(/\n#{2,3} /)[0];
+  const source = JSON.parse(await readFile(path.join(root, 'showcase/hooded-wanderer/hooded-wanderer.stack.json'), 'utf8'));
+  const headings = [0, 90, 180, 270];
+  const baked = compileStack({ ...source, headings }).recipe;
+  const { recipe, metadata } = compileStackSlices(source);
+  const sheet = sheetOf(recipe), frames = renderProject(baked).frames;
+  for (const [index, heading] of headings.entries()) {
+    const canvas = softCanvas(baked.width, baked.height);
+    drawStack(canvas, sheet, ...baked.anchor, { heading, scale: source.resolution,
+      rise: source.resolution * metadata.spacing, squash: metadata.squash });
+    let tones = 0;
+    const data = frames[index].data;
+    for (let at = 0; at < data.length; at += 4) {
+      assert.equal(canvas.data[at + 3], data[at + 3], 'silhouette at heading ' + heading);
+      if (data[at + 3] && [0, 1, 2].some(channel => canvas.data[at + channel] !== data[at + channel])) tones++;
+    }
+    assert.ok(tones > 0, 'the slice and baked lighting should differ at heading ' + heading);
+  }
+  assert.match(section, /\boutline\b/i);
+  assert.match(section, /\bramps\b/);
+});
+
 test('drawStack stacks the slices at any heading: at a quarter turn the picture is the baked frame, pixel for pixel', () => {
   const shown = (context, x, y) => { const at = (y * context.width + x) * 4; return context.data[at + 3] ? [...context.data.slice(at, at + 4)].join(' ') : null; };
   // What a stack bakes at a heading, and what its slices stack to there with the pivot at (20, 30): the pixels that differ.
