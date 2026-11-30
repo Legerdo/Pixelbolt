@@ -163,6 +163,9 @@ function examples(page, text) {
             line: i + 1, block: file, command: span, inline: true, normalFile: file });
           continue;
         }
+        const skillVideo = page === 'skills/pixelbolt-pixel-art/SKILL.md' && span.startsWith('sequence <recipe>');
+        const skillWalk = page === 'skills/pixelbolt-pixel-art/SKILL.md' && span.startsWith('inspect actor.poses.json --view walks');
+        const gameSlices = page === 'docs/game-integration.md' && span.startsWith('pixelbolt compile ');
         const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
         const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
         const quick = page === 'docs/agent-quick-start.md' && /^(?:pixelbolt presets$|<command> --help|(?:pixelbolt |node bin\/pixelbolt\.js )?(?:validate|inspect|patch|render|gif|sequence|compile|autotile|scene|import|presets) )/.test(span);
@@ -181,9 +184,10 @@ function examples(page, text) {
         if (tutorial && span.startsWith('pixelbolt ')) {
           found.push({ line: i + 1, block: section, command: span });
         } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
-        else if (quick || help || guideCall || presetCompile || presetLookup || craftScene || skillStart || skillLoop || publicIndex || patchGuide || sweep) {
+        else if (quick || help || skillVideo || skillWalk || gameSlices || guideCall || presetCompile || presetLookup || craftScene || skillStart || skillLoop || publicIndex || patchGuide || sweep) {
           found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span,
-            ...(patchGuide && { patchGuide: line.slice(line.indexOf(span) + span.length) }) });
+            ...(patchGuide && { patchGuide: line.slice(line.indexOf(span) + span.length) }),
+            ...(skillWalk && { walkPreset: line.match(/\x60presets ([\w-]+) --out actor\.poses\.json\x60/)[1] }) });
           if (sweep) {
             const rotation = /`(?:"rotate":|rotate:\s*)(\{[^`]+\})`/.exec(line);
             if (rotation) found.push({ line: i + 1, command: 'pixel_inspect ' + rotation[0],
@@ -313,6 +317,7 @@ async function userInputs(page, text, dir) {
     for (const name of ['forest-spirit.json', 'forest-spirit-normal.json', 'forest-spirit.normals.json'])
       await copyFile(path.join(root, 'examples', name), path.join(dir, name));
     await copyFile(path.join(dir, 'forest-spirit.json'), path.join(dir, 'sample.json'));
+    await copyFile(path.join(root, 'examples/copper-rally.stack.json'), path.join(dir, 'car.stack.json'));
   }
   if (page === 'docs/art-workflow.md') {
     await copyFile(path.join(root, 'examples/hero.poses.json'), path.join(dir, 'actor.poses.json'));
@@ -479,6 +484,7 @@ async function executeCommand(page, item, cwd, argv, script) {
       assert.ok(planes.length);
       for (const plane of planes) await checkOutput(inside(folder, 'planes/' + plane));
     }
+    if (item.walkPreset) assert.deepEqual(reply.walkReview.clips.map(clip => clip.direction).sort(), ['down', 'left', 'right', 'up']);
     if (item.materialGuide) {
       const out = inside(cwd, atFlag(argv, '--out'));
       const { assets } = await jsonFile(path.join(out, 'alignment.json'));
