@@ -461,6 +461,10 @@ async function applyChanges(changes, groups) {
   try { await writeFileGroup(files, true, groups); }
   catch (error) {
     if (error.code === 'ESTALE') fail(error.output, 'changed during build; run pixelbolt build again');
+    if (error.output && error.code) {
+      const recovery = error.recovery?.length ? ' ' + error.recovery.join('. ') : '';
+      fail(error.output, `${writeFailure(error)}. Choose a writable output path and run pixelbolt build again.${recovery}`);
+    }
     throw error;
   }
 }

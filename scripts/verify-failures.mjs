@@ -411,6 +411,39 @@ try {
       cwd => writeFile(path.join(cwd, 'invalid.json'), invalid));
   }
 
+  await check('build refuses a file where its output folder should go', cwd =>
+    cliFailure(['build'], cwd, /original\.bin/, /folder is required/), async cwd => {
+    await preparePatch(cwd);
+    await writeFile(path.join(cwd, 'pixelbolt.build.json'), JSON.stringify({
+      entries: [{ name: 'dot', file: 'sprite.json', outputs: [{ sheet: 'assets/original.bin/sprites' }] }]
+    }));
+  });
+  await check('build --init preserves a pre-existing manifest', cwd =>
+    cliFailure(['build', '--init', '--force'], cwd, /already exists/, /first manifest/),
+    cwd => writeFile(path.join(cwd, 'pixelbolt.build.json'), 'original manifest'));
+  await check('a forced build reports its unwritable group member', async cwd => {
+    await withReadOnly(path.join(cwd, 'art', 'dot.png'), () => {
+      const child = run(['build', '--force'], cwd);
+      assert.equal(child.status, 1);
+      assert.equal(child.stdout, '');
+      const report = JSON.parse(child.stderr);
+      assert.equal(report.ok, false);
+      assert.equal(report.failed.length, 1);
+      assert.match(report.failed[0].error, /dot\.png/);
+      assert.match(report.failed[0].error, /writable.*(?:path|folder)|write permission/i);
+    }, () => cliFailure(['build', '--check', '--force'], cwd, /--check/, /--force/));
+  }, async cwd => {
+    await preparePatch(cwd);
+    await writeFile(path.join(cwd, 'pixelbolt.build.json'), JSON.stringify({
+      entries: [{ name: 'dot', file: 'sprite.json', outputs: [{ sheet: 'art' }] }]
+    }));
+    const first = run(['build'], cwd);
+    assert.equal(first.status, 0, first.stderr);
+    const source = path.join(cwd, 'sprite.json'), recipe = JSON.parse(await readFile(source, 'utf8'));
+    recipe.palette.a = '#0d0c0b';
+    await writeFile(source, JSON.stringify(recipe));
+  });
+
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
   for (const { name } of tools) {

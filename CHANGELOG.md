@@ -28,6 +28,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Asking for `--help` or `-h` on an unknown command returns a CLI error and a route to the correct usage.
 - Missing shared JSON, an MCP image path or a numbered PNG folder now names the expected input and gives a recovery step.
 - Preview rejects a file containing `null`, `false`, zero or an empty JSON string before starting Studio. Running preview without a file still opens a blank project.
+- A build that cannot replace an output identifies the affected file and tells how to retry in a writable location.
 - Closing an MCP connection after the last tool result lets the idle worker exit normally.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
