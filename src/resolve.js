@@ -26,7 +26,7 @@ async function readJSON(file, where, root) {
     text = await readFile(file, 'utf8');
   } catch (error) {
     if (error.path === where) throw error;
-    fail(where, `could not read ${file} (${error.code ?? error.message})`);
+    fail(where, `could not read ${file} (${error.code ?? error.message}). Check the reference and give an existing JSON file that can be read.`);
   }
   try { return JSON.parse(text.replace(/^﻿/, '')); } catch { fail(where, `${file} is not valid JSON`); }
 }

@@ -383,6 +383,17 @@ try {
       cliFailure(['vaildate', ...flag], cwd, /Unknown command: vaildate/, /pixelbolt (?:validate --)?help/));
   }
 
+  await check('missing numbered frame folder', cwd => cliFailure(['gif-frames', 'absent', '--fps', '12', '--out', 'movie.gif'], cwd,
+    /absent/, /numbered PNG/));
+  await check('missing MCP import path', cwd => toolFailure('pixel_import', { path: 'absent.png' }, cwd,
+    /absent\.png/, /server root|--root/i, /existing PNG/i));
+  const linked = { ...project, palette: { $ref: 'absent.palette.json' } };
+  await check('missing CLI palette reference', cwd =>
+    cliFailure(['validate', 'sprite.json'], cwd, /absent\.palette\.json/, /existing JSON file/i),
+    cwd => writeFile(path.join(cwd, 'sprite.json'), JSON.stringify(linked)));
+  await check('missing MCP palette reference', cwd =>
+    toolFailure('pixel_validate', { project: linked }, cwd, /absent\.palette\.json/, /existing JSON file/i));
+
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
   for (const { name } of tools) {

@@ -26,6 +26,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - When optional MCP copies fail, newly created copy directories are removed. The verified export and its revision remain available in the error reply.
 - `init` and `presets --out` refuse image filenames for source JSON and point to the image export command. Godot’s `.pixelbolt` extension remains supported.
 - Asking for `--help` or `-h` on an unknown command returns a CLI error and a route to the correct usage.
+- Missing shared JSON, an MCP image path or a numbered PNG folder now names the expected input and gives a recovery step.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

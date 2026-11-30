@@ -633,10 +633,11 @@ export function createToolRunner({ directory, root, version }) {
           if (typeof args.path !== 'string' || !args.path.trim()) throw new PixelError('path', 'expected a PNG file path relative to the server root');
           file = path.resolve(root, args.path);
           await assertInside(file, root, 'path');
-          const info = await stat(file).catch(error => { throw new PixelError('path', `could not read ${args.path} (${error.code ?? error.message})`); });
-          if (!info.isFile()) throw new PixelError('path', `${args.path} is not a regular file`);
+          const unreadable = error => { throw new PixelError('path', `could not read ${args.path} (${error.code ?? error.message}). Give an existing PNG file relative to the server root ${root}.`); };
+          const info = await stat(file).catch(unreadable);
+          if (!info.isFile()) throw new PixelError('path', `${args.path} is not a regular file. Give an existing PNG file relative to the server root ${root}.`);
           if (info.size > PNG_BYTES) throw new PixelError('path', `${args.path} exceeds ${PNG_BYTES} bytes`);
-          bytes = await readFile(file);
+          bytes = await readFile(file).catch(unreadable);
         }
         const imported = importAction(bytes, { name: args.name, file, atlas: args.atlas, frame: args.frame, padding: args.padding, frames: args.frames, cutout: args.cutout });
         const project = renderProject(imported.recipe), view = inspectProject(project, { maxCells: 256 });
