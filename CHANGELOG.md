@@ -10,6 +10,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Fixes
 
+- The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - The README now names the 16-location limit on clipping reports and shows where to find the omitted count.
 - The patch references now explain where to find the affected pixels when a large edit or recolour returns a bounding box and colour counts. The public command index is exercised with a 64-pixel edit.
 - Four CLI tests now resolve the temporary directory the same way as the child process. They failed on macOS when the system exposed that directory through a symlink.
