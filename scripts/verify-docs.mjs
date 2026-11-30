@@ -145,6 +145,15 @@ function examples(page, text) {
           found.push({ line: i + 1, command: span, build: true });
           continue;
         }
+        const guideCall = page === 'docs/agent-guide.md' && /^(?:(?:pixelbolt |node bin\/pixelbolt\.js )?(?:presets|inspect|patch|render|gif|gif-frames|compile|sequence|validate|preview)) (?!--)/.test(span);
+        const presetCompile = /^(?:pixelbolt )?compile --preset /.test(span);
+        const presetLookup = /^(?:pixelbolt )?presets --(?:find \S+|full$)/.test(span);
+        if (/^(?:pixelbolt )?sequence <source>(?: |$)/.test(span)) {
+          for (const kind of page === 'docs/agent-craft.md' ? ['bodies'] : ['bodies', 'powder']) {
+            found.push({ line: i + 1, inline: true, block: 'simulation-' + i + '-' + kind, command: span, simulation: kind });
+          }
+          continue;
+        }
         const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
         const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
         const quick = page === 'docs/agent-quick-start.md' && /^(?:pixelbolt presets$|<command> --help|(?:pixelbolt |node bin\/pixelbolt\.js )?(?:validate|inspect|patch|render|gif|sequence|compile|autotile|scene|import|presets) )/.test(span);
@@ -163,7 +172,7 @@ function examples(page, text) {
         if (tutorial && span.startsWith('pixelbolt ')) {
           found.push({ line: i + 1, block: section, command: span });
         } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
-        else if (quick || help || craftScene || skillStart || skillLoop || publicIndex || patchGuide || sweep) {
+        else if (quick || help || guideCall || presetCompile || presetLookup || craftScene || skillStart || skillLoop || publicIndex || patchGuide || sweep) {
           found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span,
             ...(patchGuide && { patchGuide: line.slice(line.indexOf(span) + span.length) }) });
           if (sweep) {
@@ -235,6 +244,19 @@ async function userInputs(page, text, dir) {
     saved.set('changes.json', JSON.stringify([{ set: 'frames[rest].duration', value: 150 }]));
   }
   if (page === 'docs/agent-guide.md') {
+    await copyFile(path.join(root, 'examples/forest-spirit.json'), path.join(dir, 'sprite.json'));
+    await copyFile(path.join(root, 'examples/forest-spirit.json'), path.join(dir, 'sample.json'));
+    await copyFile(path.join(root, 'examples/hero.poses.json'), path.join(dir, 'actor.poses.json'));
+    await copyFile(path.join(root, 'examples/iso-villager.stack.json'), path.join(dir, 'villager.stack.json'));
+    await copyFile(path.join(root, 'examples/copper-rally.stack.json'), path.join(dir, 'car.stack.json'));
+    saved.set('fix.json', JSON.stringify([{ paint: 'frames[rest]', value: [{ x: 0, y: 0, color: 'k' }] }]));
+    const model = await jsonFile(path.join(root, 'examples/copper-rally.stack.json'));
+    const jointed = text.split('### Jointed paths and wing membranes\n')[1].match(/\x60\x60\x60json\n([\s\S]+?)\n\x60\x60\x60/);
+    Object.assign(model, JSON.parse(jointed[1]));
+    Object.assign(model.palette, { s: '#234', k: '#121', g: '#567', c: '#987' });
+    saved.set('model.stack.json', JSON.stringify(model));
+    const study = text.match(/--pose-sheet study\.json[^\n]+?such as \x60(\{[^\x60]+\})\x60/);
+    saved.set('study.json', study[1]);
     const chapter = text.split('## Cutout walks from a PNG\n')[1].split('\n## ')[0];
     const manifest = chapter.match(/a cutout manifest for the bundled .*?`(examples\/[^`]+\.png)` is:\n\n```json\n([\s\S]*?)\n```/i);
     saved.set('cuts.json', manifest[2]);
@@ -252,11 +274,19 @@ async function userInputs(page, text, dir) {
     const rig = text.match(/For a character that walks[^\n]*?`(examples\/[^`]+\.poses\.json)`/)[1];
     await copyFile(inside(root, rig), path.join(dir, 'actor.poses.json'));
   }
-  if (['README.md', 'docs/agent-quick-start.md', 'skills/pixelbolt-pixel-art/SKILL.md'].includes(page)) {
+  if (['README.md', 'docs/agent-guide.md', 'docs/agent-quick-start.md', 'skills/pixelbolt-pixel-art/SKILL.md'].includes(page)) {
     await mkdir(path.join(dir, 'shots/prism'), { recursive: true });
     for (const frame of ['prism_0001.png', 'prism_0002.png']) await copyFile(path.join(root, 'examples/sprite-walk.png'), path.join(dir, 'shots/prism', frame));
     for (const name of ['forest-spirit.json', 'forest-spirit-normal.json', 'forest-spirit-lit.scene.json']) {
       await copyFile(path.join(root, 'examples', name), path.join(dir, name === 'forest-spirit-lit.scene.json' ? 'room.scene.json' : name));
+    }
+  }
+  if (['docs/agent-craft.md', 'docs/agent-guide.md'].includes(page)) {
+    // Both simulation formats stream a source directly. Short clips keep the all-guides walk small.
+    for (const [kind, example] of [['bodies', 'bouncing-pixel'], ['powder', 'quarry-blast']]) {
+      const source = await jsonFile(path.join(root, 'examples', example + '.' + kind + '.json'));
+      (source.effects ?? source.clips)[example].frames = 4;
+      saved.set('clip.' + kind + '.json', JSON.stringify(source));
     }
   }
   if (page === 'docs/agent-craft.md') {
@@ -299,17 +329,21 @@ async function checkOutput(dest) {
 // Instantiate the documentation's metavariables. Preserve every literal argument and output name.
 function inlineCommand(command) {
   const bindings = {
+    '<folder>': 'shots/prism', '<recipe|source|scene>': 'sample.json',
     '<recipe>': 'sample.json', '<new recipe>': 'patched.json', '<directory>': 'assets', '<frames.png>': 'frames.png',
     '<command>': 'validate', '<recipe.json>': 'sample.json', '<new-recipe.json>': 'patched.json', '<changes.json>': 'changes.json',
     '<sheet.png>': 'contact.png', '<new.json>': 'patched.json', '<diff.png>': 'diff.png', '<new.gif>': 'sprite.gif',
     '<new folder>': 'assets', '<fresh-directory>': 'assets', '<source.json>': command.startsWith('autotile ') ? 'examples/meadow.autotile.json' : 'actor.poses.json',
     '<map.png>': 'map.png', '<scene.json>': 'room.scene.json', '<start.png>': 'start.png', '<end.png>': 'end.png', '<view.png>': 'view.png', '<image.png>': 'examples/sprite-walk.png',
     '<source.poses.json>': 'examples/hero.poses.json', '<template.json>': 'examples/meadow.autotile.json',
-    '<source>': 'examples/forest-spirit.normals.json', '<name>': 'smoke-puff',
+    '<source>': command.includes('--draft-views') ? 'actor.poses.json' : 'examples/forest-spirit.normals.json', '<name>': 'smoke-puff',
     '<topic>': 'craft', '<heading>': 'Operations', '<word>': command.startsWith('presets ') ? 'smoke' : 'text',
     '<section>': command.includes('workflow') ? 'Fluid effects' : 'Rules'
   };
-  const bound = command.replace('--out <recipe.json>', '--out result.json').replace('--out <source.json>', '--out preset-source.json')
+  const bound = command.replace('[name]', 'smoke-puff').replace('[--animation name]', '--animation idle')
+    .replace('[--scale 1-16]', '--scale 2').replace('[--background color]', '--background "#14213d"')
+    .replace('[--prefix name_]', '--prefix prism_').replace(/\[(--[^\]]+)\]/g, '$1')
+    .replace('--out <recipe.json>', '--out result.json').replace('--out <source.json>', '--out preset-source.json')
     .replace(/^init <recipe.json>$/, 'init started.json')
     .replace(/\["?<section>"?\]|\[section\]/g, '"<section>"')
     .replace(/<[^>]+>/g, key => { assert.ok(Object.hasOwn(bindings, key), 'unbound placeholder ' + key); return bindings[key]; });
@@ -427,6 +461,11 @@ async function executeCommand(page, item, cwd, argv, script) {
       assert.ok(planes.length);
       for (const plane of planes) await checkOutput(inside(folder, 'planes/' + plane));
     }
+    if (item.simulation) {
+      const manifest = await jsonFile(inside(cwd, atFlag(argv, '--out') + '/sequence.json'));
+      assert.equal(manifest.source, item.simulation);
+      assert.ok(manifest.frames > 1);
+    }
     if (item.patchGuide) {
       const changed = reply.frames.changed;
       const entries = Array.isArray(changed) ? changed : [changed];
@@ -462,7 +501,8 @@ async function executeCommand(page, item, cwd, argv, script) {
 async function runShell(page, item, cwd, supplied, saved, products) {
   // Copy auxiliary files as a group, since, e.g., the scene reads its diffuse and normal assets.
   await cp(supplied, cwd, { recursive: true });
-  const argv = words(item.inline ? inlineCommand(item.command) : item.command);
+  const command = item.simulation ? item.command.replace('<source>', 'clip.' + item.simulation + '.json') : item.command;
+  const argv = words(item.inline ? inlineCommand(command) : command);
   const region = argv.indexOf('x,y,w,h');
   if (region >= 0 && argv[region - 1] === '--region') {
     const box = argv.map(name => products.get(name)?.box).find(Boolean);
