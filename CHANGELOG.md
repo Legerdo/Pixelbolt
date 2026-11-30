@@ -40,6 +40,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - A single scene image now rejects `--list-files` and explains how to request a bundle listing.
 - MCP scene and simulation sequences now enforce the same option types as recipe sequences, including size, scale and offset coordinates.
 - Inspect, patch, presets and compile now reject `--force` when only printing a result and show how to supply an output.
+- The full, related and golden test runners cap concurrent test files at eight on large machines. This leaves memory for the CLI and MCP processes that each test can start.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

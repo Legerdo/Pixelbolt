@@ -7,6 +7,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { importGraph, relatedTests } from '../scripts/related-tests.mjs';
 
+test('test file concurrency fits small runners and bounds subprocess fan-out on large ones', async () => {
+  const { testArguments } = await import('../scripts/run-suite.mjs');
+  for (const [cpus, files] of [[1, 1], [2, 1], [4, 3], [32, 8], [64, 8]]) {
+    assert.deepEqual(testArguments(['--test-reporter=spec', 'one.test.js'], cpus),
+      ['--test', '--test-concurrency=' + files, '--test-reporter=spec', 'one.test.js']);
+  }
+  const override = ['--test-concurrency', '2', 'one.test.js'];
+  assert.deepEqual(testArguments(override, 32), ['--test', ...override]);
+  assert.deepEqual(testArguments(['--test-concurrency=1'], 32), ['--test', '--test-concurrency=1']);
+});
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 const byTest = found => new Map(found.map(({ test, reaches }) => [test, reaches.map(({ target, via }) => [target, via])]));
 
@@ -45,7 +56,7 @@ test('related tests follow every kind of import in a project, and the command ru
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   for (const [file, text] of Object.entries(FILES)) { mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); writeFileSync(path.join(dir, file), text); }
   mkdirSync(path.join(dir, 'scripts'));
-  cpSync(path.join(root, 'scripts', 'related-tests.mjs'), path.join(dir, 'scripts', 'related-tests.mjs'));
+  for (const file of ['related-tests.mjs', 'run-suite.mjs']) cpSync(path.join(root, 'scripts', file), path.join(dir, 'scripts', file));
   writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }\n');
 
   const related = targets => byTest(relatedTests(targets, { root: dir }));

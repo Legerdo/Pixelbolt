@@ -58,7 +58,7 @@ test('goldens --check lists what changed and draws it before and after; --write 
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   cpSync(path.join(root, 'src'), path.join(dir, 'src'), { recursive: true });
   for (const folder of ['scripts', 'lib', 'test']) mkdirSync(path.join(dir, folder));
-  cpSync(path.join(root, 'scripts', 'goldens.mjs'), path.join(dir, 'scripts', 'goldens.mjs'));
+  for (const file of ['goldens.mjs', 'run-suite.mjs']) cpSync(path.join(root, 'scripts', file), path.join(dir, 'scripts', file));
   writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }\n');
   writeFileSync(path.join(dir, 'lib', 'art.js'), ART('200, 40, 40'));
   writeFileSync(path.join(dir, 'test', 'art.test.js'), TEST(['dots', 'dot']));

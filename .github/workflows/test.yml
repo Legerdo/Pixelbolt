@@ -165,10 +165,10 @@ jobs:
           "$RUNNER_TEMP"/studio/*/runtime/node scripts/verify-studio.mjs "$archive"
       - name: Run the test suite on the bundled runtime (Windows)
         if: runner.os == 'Windows'
-        run: '& (Get-Item "$env:RUNNER_TEMP/studio/*/runtime/node.exe").FullName --test'
+        run: '& (Get-Item "$env:RUNNER_TEMP/studio/*/runtime/node.exe").FullName scripts/run-suite.mjs'
       - name: Run the test suite on the bundled runtime (macOS and Linux)
         if: runner.os != 'Windows'
-        run: '"$RUNNER_TEMP"/studio/*/runtime/node --test'
+        run: '"$RUNNER_TEMP"/studio/*/runtime/node scripts/run-suite.mjs'
       # A real browser walks the extracted build's studio: samples, editing, downloads, drafts, keyboard, window sizes.
       - name: Walk the studio in the runner's browser (Windows)
         if: runner.os == 'Windows'

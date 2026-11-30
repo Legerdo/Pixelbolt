@@ -19,6 +19,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
+import { testArguments } from './run-suite.mjs';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -197,7 +198,7 @@ function runTests(cwd, files, extra) {
   delete env.NODE_TEST_CONTEXT;
   if (!extra.PIXELBOLT_GOLDENS_PICTURES) delete env.PIXELBOLT_GOLDENS_PICTURES;
   return new Promise(resolve => {
-    const child = spawn(process.execPath, ['--test', '--test-only', '--test-reporter=spec', ...files], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, testArguments(['--test-only', '--test-reporter=spec', ...files]), { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.on('data', chunk => { output += chunk; });
     child.stderr.on('data', chunk => { output += chunk; });

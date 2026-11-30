@@ -10,6 +10,7 @@
 // literal path, and new URL('...', import.meta.url) (workers, fixtures). A test that reaches code only through a process
 // it starts (the CLI) or a path it builds at run time is not found.
 import { spawnSync, execFileSync } from 'node:child_process';
+import { testArguments } from './run-suite.mjs';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -139,7 +140,7 @@ export function runRelated(argv, { root = ROOT, log = console.log } = {}) {
   const env = { ...process.env };
   // A run started from inside another test run reports to us, not to that run.
   delete env.NODE_TEST_CONTEXT;
-  const run = spawnSync(process.execPath, ['--test', ...passed, ...related.map(r => r.test)], { cwd: root, env, stdio: 'inherit' });
+  const run = spawnSync(process.execPath, testArguments([...passed, ...related.map(r => r.test)]), { cwd: root, env, stdio: 'inherit' });
   return run.status ?? 1;
 }
 
