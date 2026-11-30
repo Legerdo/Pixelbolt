@@ -444,7 +444,72 @@ try {
     await writeFile(source, JSON.stringify(recipe));
   });
 
+  for (const args of missingInputs.filter(args => args[0] !== 'preview')) {
+    const [command, , ...options] = args;
+    await check('missing primary operand for ' + args.join(' '), cwd =>
+      cliFailure([command, ...options], cwd, command === 'import' ? /requires a PNG filename/ : /provide a project JSON filename or - for stdin/i));
+  }
+  const poses = JSON.parse(await readFile(new URL('../examples/slime-idle.poses.json', import.meta.url), 'utf8'));
+  const tiles = JSON.parse(await readFile(new URL('../examples/ground.autotile.json', import.meta.url), 'utf8'));
+  for (const args of missingInputs) {
+    const command = args[0];
+    let input = { ...project, width: 0 }, details = [/width/, /integer from 1/];
+    if (command === 'compile') { input = { ...poses, width: 0 }; details = [/width/, /integer from 1/]; }
+    if (command === 'autotile') { input = { ...tiles, tile: 0 }; details = [/autotile\.tile/, /even tile size from 2/]; }
+    if (command === 'share') { input = null; details = [/recipe/, /JSON object/i]; }
+    if (command === 'scene') input = { ...scene, width: 0 };
+    if (command === 'import') { input = 'plain text'; details = [/PNG/i]; }
+    await check('invalid primary input for ' + args.join(' '), cwd => cliFailure(args, cwd, ...details), async cwd => {
+      await writeFile(path.join(cwd, args[1]), command === 'import' ? input : JSON.stringify(input));
+      await writeFile(path.join(cwd, 'changes.json'), JSON.stringify([{ set: 'frames[turn-0].duration', value: 200 }]));
+    });
+  }
+  const cliMistakes = [
+    [['help', 'missing-topic'], /missing-topic/, /topics:/i],
+    [['presets', 'absentxxx'], /absentxxx/, /presets/i],
+    [['schema', 'extra.json'], /schema/, /does not accept a filename/],
+    [['mcp', '--time-limit', '0'], /--time-limit/, /1 to 3600/],
+    [['preview', '--port', '70000'], /port/i, /0 to 65535/],
+    [['skill', 'wrong'], /skill install/, /--dir/],
+    [['build'], /pixelbolt\.build\.json/, /build --init/],
+    [['gif-frames'], /requires a folder/, /numbered PNG/],
+    [['gif-frames', 'assets/empty', '--fps', '10', '--out', 'movie.gif'], /numbered PNG/, /frame_0001\.png/]
+  ];
+  for (const [args, ...details] of cliMistakes) await check('usage for ' + args.join(' '), cwd => cliFailure(args, cwd, ...details));
+  const unexpected = { ...project, width: 0 };
+  const toolMistakes = [
+    ['pixel_help', { name: 'unused', topic: 'example' }, /name/, /goes with topic/],
+    ['pixel_help', { topic: 'absent' }, /topic/, /expected one of/],
+    ['pixel_validate', {}, /arguments/, /project or revision/],
+    ['pixel_inspect', {}, /arguments/, /project or revision/],
+    ['pixel_render', {}, /arguments/, /project or revision/],
+    ['pixel_patch', {}, /arguments/, /changes or overlay/],
+    ['pixel_compile', {}, /arguments/, /source or preset/],
+    ['pixel_scene', {}, /scene/, /expected an object/],
+    ['pixel_import', {}, /arguments/, /data.*or path/],
+    ...['pixel_validate', 'pixel_inspect', 'pixel_render', 'pixel_patch'].map(name =>
+      [name, { project: unexpected, ...(name === 'pixel_patch' && { changes: [{ set: 'frames[turn-0].duration', value: 200 }] }) }, /project\.width/, /integer from 1/]),
+    ['pixel_compile', { source: { format: 'unknown' } }, /source\.format/, /expected pixelforge-poses/],
+    ['pixel_scene', { scene: { ...scene, width: 0 } }, /scene\.width/, /integer from 1/],
+    ['pixel_import', { data: Buffer.from('a text file').toString('base64') }, /import/, /expected a PNG/],
+    ...['pixel_validate', 'pixel_inspect', 'pixel_render'].map(name =>
+      [name, { revision: '000000000000' }, /unknown revision 000000000000/, /send the saved project/])
+  ];
+  for (const [name, args, ...details] of toolMistakes) {
+    await check('invalid input to ' + name + ' (' + Object.keys(args).join(', ') + ')', cwd => toolFailure(name, args, cwd, ...details));
+  }
+
   const tools = mcpRequest('tools/list', {}, root).result.tools;
+  // Commands that only print, validate, serve or share have no destination to overwrite. Build and skill have their
+  // own publication rules. All other commands with public outputs are represented in writeCalls above.
+  const covered = new Set([...writeCalls.map(([args]) => args[0]), 'build', 'skill', 'help', 'schema', 'validate', 'share', 'preview', 'mcp']);
+  if (commands.has('version')) {
+    await check('version takes no file', cwd => cliFailure(['version', 'extra.json'], cwd, /version/, /does not accept a filename/));
+    covered.add('version');
+  }
+  assert.deepEqual([...commands].sort(), [...covered].sort(), 'give each new CLI command its applicable failure cases');
+  // All tools except the textual help route can publish revisions or exports. Help's optional preset cache is disposable.
+  assert.deepEqual(tools.map(tool => tool.name).sort(), [...Object.keys(storageCalls), 'pixel_help'].sort());
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
   for (const { name } of tools) {
     await check('unknown argument on ' + name, cwd => {
