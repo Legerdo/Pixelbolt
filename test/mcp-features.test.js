@@ -80,6 +80,29 @@ test('an agent inspects a socket sweep, reuses the model by id and gets the same
   }
 });
 
+test('the patch in a render check can be sent directly and fixes the reported mismatch', async t => {
+  const dir = await temp(t, 'render-repair'), mcp = session({ directory: dir, root: dir });
+  t.after(() => { mcp.input.end(); return mcp.running; });
+  await mcp.init();
+  const project = { ...strip, frames: ['a', 'b'].map(name => ({ name, ops: [{ op: 'pixel', x: 0, y: 0, color: 'k' }] })) };
+  for (const expect of [{ width: 8, height: 4 }, { width: 3, height: 3 }, { sheet: { columns: 3 } }, { loop: false }]) {
+    const { info } = await mcp.call('pixel_render', { project, expect });
+    assert.equal(info.check.ok, false);
+    const fix = info.check.problems[0].fix;
+    const example = /pixel_patch (\{.*\})(?:, then render again|\), fit the drawing)/.exec(fix);
+    assert.ok(example, fix);
+    const args = JSON.parse(example[1]);
+    const reply = await mcp.request('tools/call', { name: 'pixel_patch', arguments: args });
+    assert.ok(!reply.error, JSON.stringify(reply.error));
+    const edit = JSON.parse(reply.result.content[0].text);
+    assert.ok(edit.ok, edit.error);
+    assert.equal(args.revision, info.revision);
+    assert.ok(Array.isArray(args.changes));
+    const checked = await mcp.call('pixel_render', { revision: edit.revision, expect });
+    assert.equal(checked.info.check.ok, true, JSON.stringify(checked.info.check));
+  }
+});
+
 test('MCP keeps what an agent reads small: brief tool schemas, a quick start, and the long documents as topics', async t => {
   const dir = await temp(t, 'help'), mcp = session({ directory: dir }); await mcp.init();
   try {
