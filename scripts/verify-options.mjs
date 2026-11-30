@@ -5,7 +5,7 @@ import { mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { encodePNG } from '../src/png.js';
-import { runCLI, rejectedPreview, mcpRequest } from './check-cli.mjs';
+import { runCLI, rejectedPreview, mcpRequest, mcpRequests } from './check-cli.mjs';
 
 const dir = await mkdtemp(path.join(await realpath(os.tmpdir()), 'pixelbolt-options-'));
 const failures = [];
@@ -67,11 +67,82 @@ function call(name, args) {
 }
 
 function toolError(name, args, key) {
-  const reply = call(name, args);
+  return checkToolError(call(name, args), name, key);
+}
+
+function checkToolError(reply, name, key) {
   assert.equal(reply.error, undefined, JSON.stringify(reply.error));
   assert.equal(reply.result?.isError, true, name + ' accepted ' + key);
   const problem = JSON.parse(reply.result.content[0].text);
   assert.ok(problem.path === key || problem.path?.endsWith('.' + key), 'expected ' + key + ': ' + problem.error);
+}
+
+// The listing leaves source documents and edits' replacement values to their own validators.
+function valueCases(schema, route = []) {
+  const cases = [];
+  if (route.length && (schema.type || schema.enum || schema.oneOf)) {
+    const types = [schema.type].flat();
+    cases.push([route, null], [route, schema.type === 'boolean' ? 'true' : true]);
+    if (types.includes('integer')) cases.push([route, 1.5]);
+    if (types.some(type => type === 'integer' || type === 'number') && !types.includes('string')) cases.push([route, '2']);
+    if (types.includes('object') && !types.includes('array')) cases.push([route, []]);
+    if (types.includes('array') && !types.includes('object')) cases.push([route, {}]);
+  }
+  for (const [key, spec] of Object.entries(schema.properties ?? {})) cases.push(...valueCases(spec, [...route, key]));
+  if (schema.items) cases.push(...valueCases(schema.items, [...route, 0]));
+  if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
+    const key = { draftViews: 'eyes', frames: 'default', saveAs: 'sheet' }[route.at(-1)] ?? 'sample';
+    cases.push(...valueCases(schema.additionalProperties, [...route, key]));
+  }
+  // A union may have an array branch that also constrains its members.
+  for (const variant of schema.oneOf ?? []) if (variant.items) cases.push(...valueCases(variant.items, [...route, 0]));
+  return cases;
+}
+
+const chest = JSON.parse(await readFile(new URL('../examples/iso-chest.stack.json', import.meta.url), 'utf8'));
+const hand = { format: 'pixelforge-stack', version: 1, name: 'hand', palette: { k: '#abc' }, slices: [['.']],
+  paths: { digit: { colors: 'k', nodes: [{ name: 'base', radius: 1, at: [0, 0, 1] }, { name: 'tip', radius: 0, at: [0, 0, 5] }] } },
+  poses: { open: {} } };
+
+function exampleArguments(name, route, value) {
+  const args = structuredClone(inputs[name]), [key] = route;
+  if (key === 'revision' || (name === 'pixel_inspect' && key === 'source')) delete args.project;
+  if (key === 'source') delete args.preset;
+  if (key === 'path') delete args.data;
+  if (key === 'overlay') delete args.changes;
+  if (name === 'pixel_inspect' && ['rotate', 'poseSheet'].includes(key)) {
+    delete args.project;
+    args.source = key === 'rotate' ? chest : hand;
+  }
+  if (name === 'pixel_compile' && key === 'draftViews') args.preset = 'slime-idle';
+  if (name === 'pixel_import' && ['frames', 'padding'].includes(key)) args.frame = '1x1';
+  const defaults = {
+    region: { x: 0, y: 0, w: 1, h: 1 }, sequence: { fps: 10 },
+    rotate: { socket: 'hinge', heading: 0, degrees: 45 }, poseSheet: { poses: ['open'], headings: [0], focus: 'digit' }
+  };
+  if (route.length > 1 && defaults[key]) args[key] = defaults[key];
+  let target = args;
+  for (let i = 0; i < route.length - 1; i++) {
+    const part = route[i], array = typeof route[i + 1] === 'number';
+    if (target[part] === null || typeof target[part] !== 'object' || Array.isArray(target[part]) !== array) target[part] = array ? [] : {};
+    target = target[part];
+  }
+  target[route.at(-1)] = value;
+  return args;
+}
+
+async function checkValueCases(name, schema) {
+  const cases = valueCases(schema);
+  for (let start = 0; start < cases.length; start += 8) {
+    const batch = cases.slice(start, start + 8);
+    const replies = mcpRequests(batch.map(([route, value]) => ({
+      method: 'tools/call', params: { name, arguments: exampleArguments(name, route, value) }
+    })), dir);
+    for (const [i, [route, value]] of batch.entries()) {
+      const key = route.map((part, depth) => typeof part === 'number' ? '[' + part + ']' : (depth ? '.' : '') + part).join('');
+      await check(name + ' ' + key + ' = ' + JSON.stringify(value), () => checkToolError(replies[i], name, key));
+    }
+  }
 }
 
 async function mcpOptions() {
@@ -88,6 +159,7 @@ async function mcpOptions() {
       assert.equal(reply.error?.code, -32602);
       assert.ok(reply.error.message.includes('scalle'), reply.error.message);
     });
+    await checkValueCases(name, inputSchema);
     if (inputSchema.properties.gif?.additionalProperties === false) {
       await check(name + ' misspelled GIF scale', () => toolError(name, { ...inputs[name], gif: { scle: 2 } }, 'gif.scle'));
     }

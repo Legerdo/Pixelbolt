@@ -81,6 +81,29 @@ export function parseTextArguments(args, properties) {
   return { args, parsed };
 }
 
+// Check only the option shapes published in tools/list. Recipes, source formats and patch values
+// use their domain validators, which can explain what a particular drawing or edit requires.
+function checkOptionType(value, schema, path) {
+  if (!schema || value === undefined) return;
+  const variants = schema.oneOf ?? [schema];
+  const typesOf = variant => variant.type === undefined ? (variant.enum ? ['string'] : []) : [variant.type].flat();
+  const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+  const matches = type => type === actual || (type === 'integer' && Number.isInteger(value));
+  const variant = variants.find(spec => !typesOf(spec).length || typesOf(spec).some(matches));
+  if (!variant) {
+    const types = [...new Set(variants.flatMap(typesOf))];
+    const form = { array: 'an array', object: 'an object', boolean: 'a boolean (true or false)', integer: 'an integer', number: 'a number', string: 'text' };
+    throw new PixelError(path, 'expected ' + types.map(type => form[type]).join(' or ') + '; received ' + actual + (schema.description ? '. ' + schema.description : ''));
+  }
+  if (actual === 'array' && variant.items) value.forEach((item, i) => checkOptionType(item, variant.items, `${path}[${i}]`));
+  if (actual === 'object' && (variant.properties || typeof variant.additionalProperties === 'object')) {
+    for (const [key, item] of Object.entries(value)) {
+      const child = Object.hasOwn(variant.properties ?? {}, key) ? variant.properties[key] : variant.additionalProperties;
+      if (typeof child === 'object') checkOptionType(item, child, path + '.' + key);
+    }
+  }
+}
+
 const sequenceSummary = info => ({ directory: 'sequence', pattern: info.pattern, first: info.first, frames: info.frames, fps: info.fps.label, seconds: info.seconds, width: info.width, height: info.height, alpha: info.alpha, placement: info.placement, loop: info.loop, notes: info.notes, ffmpeg: info.commands });
 // An MCP call writes at most this much sequence: the studio's download cap. Longer or larger shots go through
 // `pixelbolt sequence`, which a person runs on purpose.
@@ -374,7 +397,10 @@ export function createToolRunner({ directory, root, version }) {
     try {
       const properties = tools.find(tool => tool.name === name)?.inputSchema.properties;
       for (const [key, value] of Object.entries(args)) {
-        if (properties?.[key]?.type === 'boolean' && typeof value !== 'boolean') throw new PixelError(key, 'expected a boolean; send true or false');
+        if (!properties || !Object.hasOwn(properties, key)) continue;
+        // Help's name and search readers give examples of the text they accept.
+        if (name === 'pixel_help' && properties[key].type === 'string') continue;
+        checkOptionType(value, properties[key], key);
       }
       // Keep PNG encoding and the viewer modules out of ordinary calls, including clients without MCP Apps.
       const preview = ui && pictureTools.has(name) ? (await import('./mcp-preview.js')).previewMeta : null;

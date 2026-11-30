@@ -24,17 +24,27 @@ export async function rejectedPreview(args, cwd) {
   return { status, stdout, stderr };
 }
 
-export function mcpRequest(method, params, cwd) {
+export function mcpRequests(requests, cwd) {
   const messages = [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'interface-check', version: '1' } } },
-    { jsonrpc: '2.0', id: 2, method, params }
+    { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'interface-check', version: '1' } } },
+    ...requests.map((request, i) => ({ ...request, id: i + 2 }))
   ];
-  const child = runCLI(['mcp', '--root', cwd, '--out', path.join(cwd, 'output')], cwd, messages.map(line => JSON.stringify(line)).join('\n') + '\n');
+  const input = messages.map(message => JSON.stringify({ jsonrpc: '2.0', ...message })).join('\n') + '\n';
+  const child = runCLI(['mcp', '--root', cwd, '--out', path.join(cwd, 'output')], cwd, input);
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stderr, '');
-  const replies = child.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
-  assert.equal(replies.find(reply => reply.id === 1)?.result?.protocolVersion, '2025-11-25');
-  const reply = replies.find(reply => reply.id === 2);
-  assert.ok(reply, method + ' must get a response');
-  return reply;
+  const replies = new Map(child.stdout.trim().split(/\r?\n/).map(line => {
+    const reply = JSON.parse(line);
+    return [reply.id, reply];
+  }));
+  assert.equal(replies.get(1)?.result?.protocolVersion, '2025-11-25');
+  return requests.map(({ method }, i) => {
+    const reply = replies.get(i + 2);
+    assert.ok(reply, method + ' must get a response');
+    return reply;
+  });
+}
+
+export function mcpRequest(method, params, cwd) {
+  return mcpRequests([{ method, params }], cwd)[0];
 }
