@@ -3,14 +3,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, open, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { encodePNG } from '../src/png.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../bin/pixelbolt.js', import.meta.url));
-const root = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-failures-'));
+const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'pixelbolt-failures-'));
 const failures = [];
 let cases = 0;
 

@@ -24,7 +24,12 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: node scripts/verify-docs.mjs
-      - run: node scripts/verify-failures.mjs
+      - name: Check failure safety with a linked temporary folder
+        run: |
+          base=$(mktemp -d "$RUNNER_TEMP/pixelbolt-failure-path-XXXXXX")
+          mkdir -p "$base/physical/temp"
+          ln -s "$base/physical/temp" "$base/alias"
+          TMPDIR="$base/alias" node scripts/verify-failures.mjs
 
   test:
     name: Node ${{ matrix.node }} / ${{ matrix.os }}
