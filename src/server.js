@@ -108,10 +108,10 @@ export function openBrowser(url) {
 // that links a shared file keeps `{ "$ref": … }`. The page draws that recipe with `sharedPalette`, the one file it links
 // as read here (`{ $ref, palette, ramps }`).
 export async function startStudio({ port = STUDIO_PORT, fallback = false, project, source = project, sharedPalette = null, quiet = false } = {}) {
-  const scene = project?.format === 'pixelforge-scene';
-  if (project) {
+  const format = project?.format, scene = format === 'pixelforge-scene';
+  if (project !== undefined) {
     if (scene) prepareScene(project);
-    else renderProject(project.format === 'pixelforge-stack' ? compileStack(project).recipe : project.format === 'pixelforge-poses' ? compilePoses(project).recipe : project.format === 'pixelforge-wave' ? compileWaves(project).recipe : project);
+    else renderProject(format === 'pixelforge-stack' ? compileStack(project).recipe : format === 'pixelforge-poses' ? compilePoses(project).recipe : format === 'pixelforge-wave' ? compileWaves(project).recipe : project);
   }
   const server = http.createServer(async (req, res) => {
     const address = server.address();

@@ -1,7 +1,8 @@
 // Run the public interfaces in throwaway projects. A rejected call must identify the problem
 // and its recovery route on the documented stream, and preserve every existing file and directory.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -79,8 +80,19 @@ async function preparePatch(cwd) {
   await mkdir(path.join(cwd, 'diff-folder.png'));
 }
 
-function cliFailure(args, cwd, ...details) {
-  const { status, stdout, stderr } = run(args, cwd);
+// A regression can turn a rejected preview into a live server. Stop it as soon as it announces itself.
+async function rejectedPreview(args, cwd) {
+  const child = spawn(process.execPath, [cli, ...args], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const closed = once(child, 'close');
+  let stdout = '', stderr = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; child.kill(); });
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  const [status] = await closed;
+  return { status, stdout, stderr };
+}
+
+async function cliFailure(args, cwd, ...details) {
+  const { status, stdout, stderr } = args[0] === 'preview' ? await rejectedPreview(args, cwd) : run(args, cwd);
   assert.equal(status, 1, args.join(' ') + ' should fail');
   assert.equal(stdout, '', 'failure belongs on stderr');
   const reply = JSON.parse(stderr);
@@ -122,8 +134,8 @@ try {
   const commands = new Set([...help.stdout.matchAll(/^  pixelbolt ([a-z][a-z-]*)\b/gm)].map(match => match[1]));
   assert.ok(commands.has('help') && commands.has('render') && commands.has('mcp'));
   for (const command of commands) {
-    await check('unknown option on ' + command, cwd => {
-      const reply = cliFailure([command, '--unknown-option'], cwd, /--unknown-option/);
+    await check('unknown option on ' + command, async cwd => {
+      const reply = await cliFailure([command, '--unknown-option'], cwd, /--unknown-option/);
       if (command === 'help') assert.match(reply.error, /topics:/);
       else assert.ok(reply.error.includes('pixelbolt ' + command + ' --help'), reply.error);
     });
@@ -149,21 +161,21 @@ try {
     ['scene', 'absent.json', '--out', 'room']
   ];
   for (const args of missingInputs) {
-    await check('missing input for ' + args.join(' '), cwd => {
-      const reply = cliFailure(args, cwd, /absent\.(json|png)/, /existing file/i, /working directory/i);
+    await check('missing input for ' + args.join(' '), async cwd => {
+      const reply = await cliFailure(args, cwd, /absent\.(json|png)/, /existing file/i, /working directory/i);
       assert.equal(reply.path, path.join(cwd, args[1]));
     }, cwd => writeFile(path.join(cwd, 'changes.json'), '[]'));
   }
 
   for (const args of missingInputs.filter(args => args[1].endsWith('.json'))) {
     await check('malformed primary JSON for ' + args.join(' '), cwd => {
-      cliFailure(args, cwd, /absent\.json/, /not JSON/, /recipe or source file/);
+      return cliFailure(args, cwd, /absent\.json/, /not JSON/, /recipe or source file/);
     }, cwd => writeFile(path.join(cwd, args[1]), '{invalid'));
   }
 
   for (const command of ['patch', 'overlay']) {
-    await check('malformed --changes for ' + command, cwd => {
-      const reply = cliFailure([command, 'sprite.json', '--changes', 'edits.json', '--out', 'new.json'], cwd,
+    await check('malformed --changes for ' + command, async cwd => {
+      const reply = await cliFailure([command, 'sprite.json', '--changes', 'edits.json', '--out', 'new.json'], cwd,
         /--changes/, /edits\.json/, /JSON list of edits/);
       if (command === 'patch') assert.match(reply.error, /correction overlay/);
     }, async cwd => {
@@ -174,7 +186,7 @@ try {
 
   await check('failed forced in-place patch', cwd => {
     const longImage = path.join('new', 'diffs', 'x'.repeat(280) + '.png');
-    cliFailure(['patch', 'sprite.json', '--changes', 'edits.json', '--out', 'sprite.json', '--image', longImage, '--force'], cwd,
+    return cliFailure(['patch', 'sprite.json', '--changes', 'edits.json', '--out', 'sprite.json', '--image', longImage, '--force'], cwd,
       /--image/, /too long/, /shorter|choose/i);
   }, preparePatch);
 
@@ -191,8 +203,7 @@ try {
       const manifest = path.join(cwd, 'frames', 'sequence.json');
       const args = ['sequence', 'sprite.json', '--fps', '10', '--out', 'frames', '--force'];
       if (target === 'directory') {
-        cliFailure(args, cwd, /sequence\.json/, /folder/, /choose|writable/i);
-        return;
+        return cliFailure(args, cwd, /sequence\.json/, /folder/, /choose|writable/i);
       }
       await withReadOnly(manifest, () => cliFailure(args, cwd, /sequence\.json/, /permission|read-only/i, /choose|writable/i),
         () => cliFailure([...args.slice(0, -2), 'assets/original.bin/frames', '--force'], cwd, /original\.bin/, /choose|folder/i));
@@ -230,8 +241,8 @@ try {
 
   await check('build can only deliver groups if it can record them', async cwd => {
     const record = path.join(cwd, 'pixelbolt.build.lock.json');
-    await withReadOnly(record, () => {
-      const error = cliFailure(['build', '--keep', 'kept'], cwd, /pixelbolt\.build\.lock\.json/, /writable|write permission/i);
+    await withReadOnly(record, async () => {
+      const error = await cliFailure(['build', '--keep', 'kept'], cwd, /pixelbolt\.build\.lock\.json/, /writable|write permission/i);
       assert.equal(error.path, 'pixelbolt.build.lock.json');
     }, () => {
       // Elevated accounts can still check the same manifest read-only and report its stale outputs.
@@ -314,8 +325,8 @@ try {
     };
     await check('unwritable parent for ' + label, cwd =>
       cliFailure([...args, blocked + output], cwd, /original\.bin/, /choose|writable/i), prepareOutputs);
-    await check('refused overwrite for ' + label, cwd => {
-      const reply = cliFailure([...args, output], cwd, /already exists/i, /new (?:file|folder)|--force/i);
+    await check('refused overwrite for ' + label, async cwd => {
+      const reply = await cliFailure([...args, output], cwd, /already exists/i, /new (?:file|folder)|--force/i);
       assert.ok(reply.error.includes(path.basename(target)), reply.error);
     }, existing);
     await check('unwritable forced output for ' + label, cwd => withReadOnly(path.join(cwd, target),
@@ -393,6 +404,12 @@ try {
     cwd => writeFile(path.join(cwd, 'sprite.json'), JSON.stringify(linked)));
   await check('missing MCP palette reference', cwd =>
     toolFailure('pixel_validate', { project: linked }, cwd, /absent\.palette\.json/, /existing JSON file/i));
+
+  for (const invalid of ['null', 'false', '0', '""']) {
+    await check('preview rejects the explicit JSON value ' + invalid, cwd =>
+      cliFailure(['preview', 'invalid.json', '--port', '0'], cwd, /project/, /object/),
+      cwd => writeFile(path.join(cwd, 'invalid.json'), invalid));
+  }
 
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
