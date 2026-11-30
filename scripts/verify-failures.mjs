@@ -373,6 +373,11 @@ try {
     });
   }
 
+  for (const args of [['init', 'portrait.png'], ['presets', 'coin', '--out', 'art.PNG']]) {
+    await check('recipe text sent to an image filename by ' + args[0], cwd =>
+      cliFailure(args, cwd, /\.png/i, /\.json/i, /pixelbolt render/i));
+  }
+
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
   for (const { name } of tools) {

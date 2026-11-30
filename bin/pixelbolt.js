@@ -366,6 +366,12 @@ async function readUnder(value, layerOptions) {
   if (!frame) throw new Error(`--under ${file} has no frame ${JSON.stringify(frameName)}; its frames: ${other.frames.slice(0, 12).map(f => f.name).join(', ')}${other.frames.length > 12 ? ` and ${other.frames.length - 12} more` : ''}`);
   return { width: other.width, height: other.height, data: frame.data };
 }
+// Recipes and sources may be given a project-specific extension such as Godot's .pixelbolt.
+function sourceOutput(file) {
+  if (/\.(?:png|apng|gif|jpe?g|webp|bmp|tiff?|ico|avif|svg)$/i.test(file)) {
+    throw new Error(`${file} names an image. Save the source as .json or .pixelbolt. For a sprite image, run pixelbolt render on a recipe.`);
+  }
+}
 // A folder output named like a file (scene.png) is a mix-up that would make a folder of that name: name what to use.
 function folderOut(command, out, instead) {
   if (/\.(?:png|apng|gif|jpe?g|webp|json|tres|tsx|tmx|mov|mp4)$/i.test(out)) throw new Error(`${command} --out takes a folder, and ${out} names a file: ${instead}`);
@@ -477,6 +483,7 @@ async function presetsText(name, full, find, out, force) {
   const entry = await findPreset(name, 'name', true), { source, inlined } = await loadPreset(entry);
   // Saved, the source is the file alone, ready to edit: printed, it sits inside this reply and takes a script to lift out.
   if (out !== undefined) {
+    sourceOutput(out);
     const written = await writeOutputs({ source: [out, formatJSON(source), '--out'] }, force);
     return rowsJSON({ name: entry.name, ...written, ...(inlined.length && { inlined }), next: entry.kind === 'scene' ? presetNext(entry, true) : entry.kind === 'recipe' ? `Edit ${shown(path.resolve(out))}, then validate, inspect or render it.` : `Edit ${shown(path.resolve(out))}, then pixelbolt compile ${shown(path.resolve(out))} --out <new recipe.json>.` });
   }
@@ -543,6 +550,7 @@ try {
       if (!result.ok) process.exitCode = 1;
     } else if (command === 'init') {
       const file = positional[0] ?? 'sprite.pixel.json';
+      sourceOutput(file);
       const target = path.resolve(file), data = await readFile(new URL('../examples/forest-spirit.json', import.meta.url));
       try { await writeFileGroup([{ file: target, data }], options.force); }
       catch (error) {

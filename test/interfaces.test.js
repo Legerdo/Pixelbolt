@@ -237,6 +237,9 @@ test('CLI init protects an existing recipe with an actionable JSON error and hon
   const nested = spawnSync(process.execPath, [path.join(root, 'bin/pixelbolt.js'), 'init', 'art/hero.json'], { cwd: dir, encoding: 'utf8' });
   assert.equal(nested.status, 0, nested.stderr);
   assert.deepEqual(await readFile(path.join(dir, 'art', 'hero.json')), original);
+  const godot = spawnSync(process.execPath, [path.join(root, 'bin/pixelbolt.js'), 'init', 'hero.pixelbolt'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(godot.status, 0, godot.stderr);
+  assert.deepEqual(await readFile(path.join(dir, 'hero.pixelbolt')), original);
   assert.deepEqual(await readFile(file), original);
 });
 

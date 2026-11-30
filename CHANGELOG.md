@@ -24,6 +24,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - `init` creates missing parent folders. Blocked CLI outputs and skill installations now identify the destination and explain how to choose a writable folder.
 - A failed standalone skill update keeps the previous instructions, guides and installation manifest together, including when explicitly forced.
 - When optional MCP copies fail, newly created copy directories are removed. The verified export and its revision remain available in the error reply.
+- `init` and `presets --out` refuse image filenames for source JSON and point to the image export command. Godot’s `.pixelbolt` extension remains supported.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
