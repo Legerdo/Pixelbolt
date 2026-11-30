@@ -50,6 +50,21 @@ async function cliOptions() {
   });
   await check('CLI presence flag with a value', () => cliError(['init', '--force=false'], '--force=false'));
   await writeFile(path.join(dir, 'scene.json'), JSON.stringify(scene));
+  const sourceFile = path.join(dir, 'poses.json'), spriteFile = path.join(dir, 'sprite.json');
+  await writeFile(sourceFile, await readFile(new URL('../examples/slime-idle.poses.json', import.meta.url)));
+  await writeFile(spriteFile, JSON.stringify(project));
+  await writeFile(path.join(dir, 'timing.json'), JSON.stringify([{ set: 'frames[one].duration', value: 200 }]));
+  for (const args of [['inspect', spriteFile], ['patch', spriteFile, '--changes', 'timing.json'], ['presets', 'coin'],
+    ['compile', sourceFile, '--expand'], ['compile', sourceFile, '--draft-views', 'eyes:30']]) {
+    await check(args[0] + ' --force without output ' + args.at(-1), () => cliError([...args, '--force'], '--force', '--out'));
+  }
+  await check('inspect can use --force with an actual output', async () => {
+    const file = path.join(dir, 'replace.png');
+    await writeFile(file, 'old');
+    const reply = runCLI(['inspect', spriteFile, '--out', file, '--force'], dir);
+    assert.equal(reply.status, 0, reply.stderr);
+    assert.equal((await readFile(file)).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  });
   await check('scene file listing needs a bundle', () => cliError(
     ['scene', 'scene.json', '--image', 'view.png', '--list-files'], '--list-files', '--out'));
 }

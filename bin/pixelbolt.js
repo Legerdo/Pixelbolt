@@ -531,6 +531,10 @@ try {
     if (!Object.hasOwn(OPTIONS, command)) throw unknownCommand(command);
     for (const key of Object.keys(options)) if (!OPTIONS[command].includes(key)) throw new Error(`--${key} is not supported by ${command}${optionMiss(key, command)}`);
     if (['schema', 'mcp'].includes(command) && positional.length) throw new Error(`${command} does not accept a filename`);
+    const printOnly = ['inspect', 'patch', 'presets'].includes(command) || (command === 'compile' && (options.expand || options['draft-views'] !== undefined));
+    if (options.force && printOnly && !options.out && !options.image && !options.preview) {
+      throw new Error('--force needs a file to replace. Give an output with --out, or omit --force to print the result.');
+    }
     // Two inputs named - are refused before anything is read or made (import's file is a PNG, never stdin).
     const stdinUses = [];
     if (positional[0] === '-' && command !== 'import') stdinUses.push(INPUT_FILE);
