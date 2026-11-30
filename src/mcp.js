@@ -521,9 +521,16 @@ export function createToolRunner({ directory, root, version }) {
         const saves = await planSaves(saveAs, overwrite, bundle, gifs, animation, frames, [...sources, ...normalSources]);
         const savedRevision = await keep(recipe, sources), out = await newFolder(bundle.project.name);
         const files = await writeBundle(bundle, out);
-        if (frames) await writeBundle(frames, path.join(out, 'sequence'));
+        if (frames) {
+          const sequenceFiles = await writeBundle(frames, path.join(out, 'sequence'));
+          if (listFiles === true) files.push(...sequenceFiles);
+        }
         if (gifs.length) await mkdir(path.join(out, 'gifs'));
-        for (const item of gifs) await writeFile(path.join(out, 'gifs', `${item.animation}.gif`), item.data, { flag: 'wx' });
+        for (const item of gifs) {
+          const file = path.join(out, 'gifs', `${item.animation}.gif`);
+          await writeFile(file, item.data, { flag: 'wx' });
+          if (listFiles === true) files.push(file);
+        }
         // A copy that can't be written undoes the copies, not the export: the folder and the revision are whole, and
         // the error carries both under the names a finished render gives them.
         try {

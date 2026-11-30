@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,6 +45,27 @@ test('render --scale and pixel_render scale enlarge every exported file, as shee
   // The revision returned is the recipe as rendered: a later call with it keeps the size.
   assert.deepEqual((await tool('pixel_render', { revision: rendered.info.revision })).info.check.delivered.size, [24, 24]);
   assert.equal((await tool('pixel_render', { project: sprite, scale: 0 })).isError, true);
+});
+
+test('pixel_render lists every optional GIF and numbered sequence file when listFiles is set', async t => {
+  const tool = client(t, await folder(t));
+  const options = { project: sprite, gif: {}, sequence: { fps: 30 } };
+  const short = await tool('pixel_render', options);
+  assert.ok(!short.isError, short.info.error);
+  assert.ok(short.info.files.includes('frames/<frame name>.png'));
+  assert.deepEqual(short.info.gifs.files, ['gifs/glow.gif']);
+  assert.ok(short.info.sequence.frames > 1);
+  assert.ok(short.info.files.every(name => !name.startsWith('sequence/')));
+  const full = await tool('pixel_render', { ...options, listFiles: true });
+  assert.ok(!full.isError, full.info.error);
+  const dir = full.info.directory;
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  const written = entries.filter(entry => entry.isFile()).map(entry =>
+    path.relative(dir, path.join(entry.parentPath ?? entry.path, entry.name)).split(path.sep).join('/'));
+  assert.deepEqual([...full.info.files].sort(), written.sort());
+  assert.ok(full.info.files.includes('gifs/glow.gif'));
+  assert.ok(full.info.files.includes('sequence/sequence.json'));
+  assert.equal(full.info.files.filter(name => /^sequence\/.*\.png$/.test(name)).length, full.info.sequence.frames);
 });
 
 test('render --normal writes the sprite with its normal map and the Godot CanvasTexture that lights it', async t => {
