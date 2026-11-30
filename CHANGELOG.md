@@ -10,6 +10,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Fixes
 
+- The frame-editing tutorial now points to the ten protected pixel corrections in the saved recipe and shows how to inspect their result on the complete frame.
 - The four-direction knight tutorial now reviews and exports the pose file its preset command saved. The walkthrough checks all four walks in the Godot resource.
 - The wave, fluid, rigid-body and crystal guides now give the MCP arguments that return the full JSON schema and explain how to get the shorter outline.
 - Mirroring a walk now preserves its knee-lift measurement. The sprite-walk tutorial reviews both directions against the original rig and measures 34° on each side.
