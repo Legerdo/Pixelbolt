@@ -1,9 +1,9 @@
 // Node-side install of the pixel art skill on its own: a folder an agent loads skills from (Claude Code's
 // ~/.claude/skills, or a project's .claude/skills) gets SKILL.md with every command run through npx at this
 // package's version, and the guides, schemas and examples it names copied beside it. No checkout, no MCP server.
-import { createHash, randomBytes } from 'node:crypto';
-import { writeFailure } from './write-group.js';
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { writeFailure, writeFileGroup } from './write-group.js';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -127,7 +127,7 @@ async function changedSince(folder, manifest, hashes) {
   }
   return { changed: changed.sort(), missing, kept: changed.filter(file => !shipped.has(file.toLowerCase())).sort() };
 }
-// Temporary files an interrupted write left beside one of the skill's files (see replaceFile).
+// Recognize temporary files from earlier versions that replaced each installed file separately.
 const leftover = (file, ours) => { const match = /^(.+)\.[0-9a-f]{12}\.tmp$/.exec(file); return match !== null && ours.has(match[1]); };
 // Every file under a folder, or null when it holds anything but folders and files (a link).
 async function filesIn(folder, prefix = '') {
@@ -140,13 +140,6 @@ async function filesIn(folder, prefix = '') {
 }
 // Each folder on the way to these files, inside the skill folder.
 const foldersOf = files => [...new Set(files.flatMap(file => file.split('/').slice(0, -1).map((part, i, parts) => parts.slice(0, i + 1).join('/'))))].sort();
-// Writes beside the target and renames it into place, so a link or a second name for the old file is never written
-// through.
-async function replaceFile(target, data) {
-  const temporary = `${target}.${randomBytes(6).toString('hex')}.tmp`;
-  await writeFile(temporary, data, { flag: 'wx' });
-  try { await rename(temporary, target); } catch (error) { await rm(temporary, { force: true }); throw error; }
-}
 
 export function skillsFolder({ dir, project, cwd = process.cwd(), home = os.homedir() } = {}) {
   if (dir !== undefined && project) throw new Error('Choose one of --project and --dir');
@@ -158,7 +151,8 @@ export async function installSkill({ version, force = false, ...where }) {
   try { return await installFiles(folder, files, version, force); }
   catch (error) {
     if (!error.code) throw error;
-    throw Object.assign(new Error(`Cannot install the skill in ${folder}: ${writeFailure(error)}. Choose a writable skills folder with --dir.`), { path: error.path ?? folder });
+    const target = error.output ?? error.path ?? folder;
+    throw Object.assign(new Error(`Cannot install the skill at ${target}: ${writeFailure(error)}. Choose a writable skills folder with --dir.`), { path: target });
   }
 }
 async function installFiles(folder, files, version, force) {
@@ -205,18 +199,13 @@ async function installFiles(folder, files, version, force) {
   // From a checkout, npx fetches the released version of the same number, which lacks the checkout's later changes.
   if (await lstatOrNull(path.join(ROOT, '.git'))) result.warning = `Installed from a Pixelbolt checkout: the copy runs ${command} from npm, which may lack this checkout's unreleased changes. For a released copy, run npx -y pixelbolt@latest skill install.`;
   if (same) return { status: 'unchanged', ...result };
-  await mkdir(folder, { recursive: true });
-  for (const file of list) {
-    const target = path.join(folder, ...file.split('/'));
-    await mkdir(path.dirname(target), { recursive: true });
-    await replaceFile(target, files.get(file));
-  }
-  const removed = [];
-  for (const file of stale) {
-    const target = path.join(folder, ...file.split('/'));
-    if (await lstatOrNull(target)) { await rm(target, { force: true }); removed.push(file); }
-  }
-  await replaceFile(path.join(folder, SKILL_MANIFEST), JSON.stringify({ installedBy: 'pixelbolt skill install', version, command, files: hashes }, null, 2) + '\n');
-  for (const file of leftovers) await rm(path.join(folder, ...file.split('/')), { force: true });
+    const target = file => path.join(folder, ...file.split('/')), removed = [];
+  // Replace installed entries by name, including an edited link. Its destination belongs to its owner.
+  const writes = list.map(file => ({ file: target(file), data: files.get(file), replaceLink: true }));
+  for (const file of stale) if (await lstatOrNull(target(file))) removed.push(file);
+  for (const file of [...removed, ...leftovers]) writes.push({ file: target(file), remove: true });
+  writes.push({ file: target(SKILL_MANIFEST), replaceLink: true,
+    data: JSON.stringify({ installedBy: 'pixelbolt skill install', version, command, files: hashes }, null, 2) + '\n' });
+  await writeFileGroup(writes, true);
   return { status, ...result, ...(manifest?.version && manifest.version !== version && { from: manifest.version }), ...(changed.length && { overwrote: changed }), ...(removed.length && { removed }), ...(kept.length && { kept }) };
 }

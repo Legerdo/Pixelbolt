@@ -100,40 +100,41 @@ export async function writeFileGroup(entries, force, groups) {
         staged.push({ file: current, disk: original, before: named, backup: path.join(folder, staged.length + '.old'), remove: true });
         continue;
       }
-      const disk = named?.isSymbolicLink() ? await realpath(original) : original;
+      const replaceLink = entry.replaceLink && named?.isSymbolicLink();
+      const disk = named?.isSymbolicLink() && !replaceLink ? await realpath(original) : original;
       const before = disk === original ? named : await readEntry(disk);
       if (before) {
         if (!force) throw Object.assign(new Error('output already exists'), { code: 'EEXIST' });
-        if (!before.isFile()) throw Object.assign(new Error('expected a regular output file'), { code: 'EISDIR' });
+        if (!before.isFile() && !replaceLink) throw Object.assign(new Error('expected a regular output file'), { code: 'EISDIR' });
         // Renaming into a writable folder could bypass the read-only attribute of the file itself.
-        await (await open(disk, constants.O_WRONLY)).close();
+        if (!replaceLink) await (await open(disk, constants.O_WRONLY)).close();
       }
       const folder = await temporaryFolder(path.dirname(disk));
       const temp = path.join(folder, String(staged.length)), backup = before && temp + '.old';
       const bytes = typeof entry.data === 'function' ? await entry.data() : entry.data;
       await writeFile(temp, bytes, { flag: 'wx' });
-      if (before) await chmod(temp, Number(before.mode & 0o777n));
-      staged.push({ file: current, disk, temp, backup, before, respell: original !== current && !named?.isSymbolicLink() });
+      if (before && !replaceLink) await chmod(temp, Number(before.mode & 0o777n));
+      staged.push({ file: current, disk, temp, backup, before, replaceEntry: replaceLink || (original !== current && !named?.isSymbolicLink()) });
     }
 
     for (const item of staged) {
       current = item.file;
       if (item.before && !same(item.before, await readEntry(item.disk))) throw new Error('the output changed while preparing the files');
-      // Move the old spelling aside on case-insensitive volumes so the new entry gets the requested name.
-      if (item.remove || item.respell) {
+      // Move a removed entry, an old spelling or a link being replaced aside under its original identity.
+      if (item.remove || item.replaceEntry) {
         await rename(item.disk, item.backup);
         placed.push({ disk: item.disk, file: item.file, backup: item.backup, written: null });
         if (item.remove) continue;
       }
-      const disk = item.respell ? item.file : item.disk;
+      const disk = item.replaceEntry ? item.file : item.disk;
       let written = await stat(item.temp, { bigint: true });
-      if (item.before && !item.respell) {
+      if (item.before && !item.replaceEntry) {
         await linkOrCopy(disk, item.backup);
         await rename(item.temp, disk);
       } else if (!await linkOrCopy(item.temp, disk)) {
         written = await stat(disk, { bigint: true });
       }
-      placed.push({ disk, file: item.file, backup: item.respell ? null : item.backup, written });
+      placed.push({ disk, file: item.file, backup: item.replaceEntry ? null : item.backup, written });
     }
   } catch (error) {
     const recovery = await undo();

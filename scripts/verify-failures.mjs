@@ -324,6 +324,22 @@ try {
   await check('unwritable skill installation directory', cwd =>
     cliFailure(['skill', 'install', '--dir', blocked + 'skills'], cwd, /original\.bin/, /--dir/, /writable/i));
 
+  await check('a refused skill install preserves an existing skill', cwd =>
+    cliFailure(['skill', 'install', '--dir', 'skills'], cwd, /already holds files/, /--force/, /--dir/), async cwd => {
+    const skill = path.join(cwd, 'skills', 'pixelbolt-pixel-art');
+    await mkdir(skill, { recursive: true });
+    await writeFile(path.join(skill, 'SKILL.md'), 'personal instructions');
+  });
+  await check('a failed forced skill update preserves the whole installation', cwd =>
+    cliFailure(['skill', 'install', '--dir', 'skills', '--force'], cwd, /\.pixelbolt-skill\.json/, /folder|directory/, /--dir/), async cwd => {
+    const installed = run(['skill', 'install', '--dir', 'skills'], cwd);
+    assert.equal(installed.status, 0, installed.stderr);
+    const skill = path.join(cwd, 'skills', 'pixelbolt-pixel-art'), manifest = path.join(skill, '.pixelbolt-skill.json');
+    await writeFile(path.join(skill, 'SKILL.md'), 'personal instructions');
+    await rm(manifest);
+    await mkdir(manifest);
+  });
+
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
   for (const { name } of tools) {
