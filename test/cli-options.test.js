@@ -178,7 +178,7 @@ test('every source that can link a shared palette compiles to a recipe that keep
     for (const [key, color] of Object.entries(recipe.palette)) assert.ok(key === '$ref' || source.palette[key] !== color, `${kind}: ${key} is repeated`);
     const linked = cli('validate', at(`${kind}.recipe.json`));
     assert.equal(linked.status, 0, `${kind}: ${linked.stderr}`);
-    assert.deepEqual(JSON.parse(linked.stdout).resolved, [at(`${kind}.palette.json`)]);
+    assert.deepEqual(JSON.parse(linked.stdout).resolved.map(file => path.resolve(root, file)), [at(`${kind}.palette.json`)]);
   }
 });
 

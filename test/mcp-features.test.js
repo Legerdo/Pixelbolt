@@ -489,7 +489,7 @@ test('CLI resolves shared palettes, keeps the link when writing edits, builds au
   await writeFile(path.join(dir, 'art', 'linked.json'), JSON.stringify(recipe));
   const validated = JSON.parse(run('validate', path.join(dir, 'art', 'linked.json')).stdout);
   assert.deepEqual(validated.clipping, [{ path: 'project.frames[0].ops[1]', pixels: 1 }]);
-  assert.deepEqual(validated.resolved, [path.join(dir, 'palette.json')]);
+  assert.deepEqual(validated.resolved.map(file => path.resolve(root, file)), [path.join(dir, 'palette.json')]);
   await writeFile(path.join(dir, 'fix.json'), JSON.stringify([{ set: 'palette.b', value: '#0000ff' }, { remove: 'frames[a].ops[1]' }]));
   const patched = run('patch', path.join(dir, 'art', 'linked.json'), '--changes', path.join(dir, 'fix.json'), '--out', path.join(dir, 'art', 'fixed.json'));
   assert.equal(patched.status, 0, patched.stderr);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cliReply } from './fixtures/cli-reply.js';
 import http from 'node:http';
-import { readFile, writeFile, readdir, mkdtemp, rm, access, realpath } from 'node:fs/promises';
+import { readFile, writeFile, readdir, mkdir, mkdtemp, rm, access, realpath } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
@@ -354,7 +354,7 @@ test('CLI patch previews by default and writes only the requested recipe and ima
   assert.equal(preview.status, 0); assert.equal(JSON.parse(preview.stdout).frames.changed[0].pixels, 2);
   assert.deepEqual(await readdir(dir), ['strip.json']);
   const written = JSON.parse(run('--out', out, '--image', image).stdout);
-  assert.deepEqual([written.recipe, written.image.file], [out, image]);
+  assert.deepEqual([written.recipe, written.image.file].map(file => path.resolve(root, file)), [out, image]);
   assert.equal(JSON.parse(await readFile(out, 'utf8')).frames[0].ops[0].x, 10);
   assert.equal((await readFile(image)).toString('latin1', 1, 4), 'PNG');
   assert.match(JSON.parse(run('--out', out).stderr).error, /already exists/);
@@ -376,13 +376,18 @@ test('MCP exports a maximum-length animation with a bounded, explicit sampled pr
 test('CLI inspect prints cells and grids, and writes a PNG only when asked', async t => {
   const tempRoot = path.resolve(os.tmpdir()), dir = await mkdtemp(path.join(tempRoot, 'pixelbolt-inspect-'));
   t.after(async () => { assert.ok(dir.startsWith(tempRoot + path.sep)); await rm(dir, { recursive: true, force: true }); });
-  const run = (...args) => spawnSync(process.execPath, ['bin/pixelbolt.js', 'inspect', '-', ...args], { cwd: root, input: JSON.stringify(strip), encoding: 'utf8' });
+  const cwd = path.join(dir, 'work');
+  await mkdir(cwd);
+  const run = (...args) => spawnSync(process.execPath, [path.join(root, 'bin/pixelbolt.js'), 'inspect', '-', ...args], { cwd, input: JSON.stringify(strip), encoding: 'utf8' });
   const read = run('--grid', '--region', '10,0,2,2', '--frames', 'a');
   assert.equal(read.status, 0);
   const result = JSON.parse(read.stdout);
   assert.deepEqual(result.grids, [{ frame: 'a', rows: ['..', '.k'] }]); assert.equal(result.image, undefined);
   const file = path.join(dir, 'nested', 'sheet.png'), written = run('--out', file);
   assert.equal(written.status, 0); assert.equal(JSON.parse(written.stdout).image, file);
+  const inside = run('--out', path.join(cwd, 'nested', 'sheet.png'));
+  assert.equal(inside.status, 0, inside.stderr);
+  assert.equal(JSON.parse(inside.stdout).image, 'nested/sheet.png');
   assert.equal((await readFile(file)).readUInt32BE(16), JSON.parse(written.stdout).sheet.width);
   assert.match(JSON.parse(run('--out', file).stderr).error, /already exists/);
   assert.equal(run('--out', file, '--force').status, 0);
