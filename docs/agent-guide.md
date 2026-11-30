@@ -201,8 +201,6 @@ A patch is atomic: if any change fails, or the result does not validate, the sou
 
 CLI: `node bin/pixelbolt.js patch sprite.json --changes fix.json` previews the report. `--changes -` reads the changes from stdin as a JSON list. Add `--out sprite-v2.json` to save the patched recipe and `--image diff.png` for the before/after image; existing files are kept unless you pass `--force`.
 
-## Characters and motion review
-
 ## Cutout walks from a PNG
 
 Run `pixelbolt import sprite.png --cutout cuts.json --out hero.poses.json`. For MCP, call `pixel_import` with `path` or base64 `data` plus the same `cutout` object. The reply gives a compiled `revision` to render, the editable `sourceFile` and a `sourceRevision` for motion review. Set the character name with CLI `--name hero` or MCP `name` alongside `cutout`. A cutout manifest for the bundled 32 × 32 `examples/sprite-walk.png` is:
@@ -232,6 +230,8 @@ A motion review can report attached feet while a few rim pixels travel with the 
 Save a mask like `{"part":"body","pivot":[13,30],"rects":[[6,23,2,3],[5,26,3,1]]}` as `track.json`, using your own coordinates. Run `pixelbolt inspect hero.poses.json --motion walk-left --track track.json --out review.png`. MCP accepts the same object as `track` on `pixel_inspect` with the source revision, `view:"motion"` and `animation:"walk-left"`. The optional `pivot` is the ground point of the original drawing. It aligns the source rectangles with the padded standing pose. Omit it for rectangles read directly from the pose canvas.
 
 Read `motion.cutout.track.wrong` for row runs with an unexpected standing owner. For each disputed pixel in `edgesToReview`, compare the neighbour coordinates on both layers. `ownerNeighbor` and `partNeighbor` identify adjacent pixels of a different colour on the current and proposed owner. A `null` means that side gives no direct colour evidence. Isolate that layer with `inspect --layers <owner> --frames <stand> --grid` before changing the cut. Follow both outlines to where they separate during the step. A dark corner that closes the boot over its coloured toe can legitimately cover a lantern at rest. Leave the visible contour with the foreground boot and, if needed, paint the concealed rim on the prop's editable part. A passing probe verifies the pixels you chose. To repair an import, put the confirmed rectangles in the facing's `keepWith` map, for example `"keepWith":{"body":[[5,26,3,1]]}`. A lantern carried by a moving arm belongs under that arm's name. Reimport and rerun the same probe. Each step reports how many correctly assigned pixels are visible and which layers cover the others. Temporary coverage by a passing boot can be correct. Pixels reported as `lost` need inspection. Tracking follows the same rigid drawing through translations and horizontal mirrors. For a generated mirror, use coordinates from its original standing drawing. For redrawn parts, examine `--view parts --grid` and the rendered art.
+
+## Characters and motion review
 
 For a four-direction top-down walk made of drawn pixel parts, start with `pixelbolt presets four-way-knight --out knight.poses.json` (MCP: `pixel_help` with `topic: "preset"` and `name: "four-way-knight"`). Its `walkCycles` entries pair each facing's standing pose with two feet and optional arms. The compiler generates eight steps per facing that export as Godot SpriteFrames. [Draw the views and tune the stride](animate-your-sprite.md#four-direction-walks-from-drawn-parts).
 

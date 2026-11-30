@@ -126,10 +126,11 @@ test('MCP keeps what an agent reads small: brief tool schemas, a quick start, an
       assert.ok(text.includes(`\n### ${heading}\n`) && everything.includes(text.slice(text.indexOf(`### ${heading}`)).trimEnd()), heading);
       assert.ok(size(text) < 16384, `${heading}: ${size(text)} bytes`);
     }
-    // No heading of the guide or the workflow returns more than 12 KB.
-    for (const topic of ['guide', 'workflow']) for (const heading of [...(await section(topic, 'all')).matchAll(/^###? (.*)$/gm)].map(match => match[1])) {
+    // Every documented heading returns guidance within the reply budget, including the skill's craft checklists.
+    for (const topic of ['guide', 'workflow', 'craft']) for (const heading of [...(await section(topic, 'all')).matchAll(/^###? (.*)$/gm)].map(match => match[1])) {
       const text = await section(topic, heading);
       assert.ok(text.includes(`# ${heading}\n`) && size(text) < 12288, `${topic} ${heading}: ${size(text)} bytes`);
+      assert.ok(text.split('\n').some(line => line.trim() && !line.startsWith('#')), `${topic} "${heading}" only returned headings`);
     }
     assert.match(await section('guide', 'Calling the tool'), /\n## Calling the tool\n/);
     assert.match(await section('workflow', 'Depth'), /\n## Depth and perspective\n\n[^>]/);
