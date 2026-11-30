@@ -1,4 +1,4 @@
-// Execute the fenced shell walkthroughs, quick-start command templates, inline help commands and
+// Execute the fenced shell walkthroughs, cutout tutorial, quick-start command templates, inline help commands and
 // literal MCP calls against this checkout. Each call starts in a fresh folder with its inputs.
 // Run one guide with `node scripts/verify-docs.mjs docs/agent-quick-start.md` or omit it for all.
 import assert from 'node:assert/strict';
@@ -49,7 +49,7 @@ const skips = [
 
 function examples(page, text) {
   const found = [];
-  let fence = null, start = 0;
+  let fence = null, start = 0, section;
   for (const [i, line] of text.split(/\r?\n/).entries()) {
     if (/^```/.test(line)) {
       fence = fence === null ? line.slice(3).trim() : null;
@@ -57,11 +57,14 @@ function examples(page, text) {
     } else if (['sh', 'bash', 'shell', 'console'].includes(fence) && line.trim() && !line.trimStart().startsWith('#')) {
       found.push({ line: i + 1, block: start, command: line.trim() });
     } else if (fence === null) {
+      if (line.startsWith('## ')) section = line.slice(3).trim();
       for (const [, span] of line.matchAll(/`([^`]+)`/g)) {
         const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
         const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
         const quick = page === 'docs/agent-quick-start.md' && /^(?:pixelbolt presets$|<command> --help|(?:pixelbolt |node bin\/pixelbolt\.js )?(?:validate|inspect|patch|render|gif|sequence|compile|autotile|scene|import|presets) )/.test(span);
-        if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
+        if (page === 'docs/agent-guide.md' && section === 'Cutout walks from a PNG' && span.startsWith('pixelbolt ')) {
+          found.push({ line: i + 1, block: section, command: span });
+        } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
         else if (quick || help) found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span });
       }
     }
@@ -105,6 +108,15 @@ function savedExamples(text) {
 // an earlier step must fail. Only the pages that introduce these particular inputs get a fixture.
 async function userInputs(page, text, dir) {
   const saved = savedExamples(text);
+  if (page === 'docs/agent-guide.md') {
+    const chapter = text.split('## Cutout walks from a PNG\n')[1].split('\n## ')[0];
+    const manifest = chapter.match(/a cutout manifest for the bundled .*?`(examples\/[^`]+\.png)` is:\n\n```json\n([\s\S]*?)\n```/i);
+    saved.set('cuts.json', manifest[2]);
+    await copyFile(inside(root, manifest[1]), path.join(dir, 'sprite.png'));
+    // The reader supplies a mask of visible pixels on their own drawing.
+    saved.set('track.json', JSON.stringify({ part: 'body', rects: [[19, 9, 1, 1]] }));
+    execFileSync(process.execPath, [cli, 'import', 'sprite.png', '--out', 'imported.pixel.json'], { cwd: dir });
+  }
   if (page === 'docs/agent-quick-start.md') {
     saved.set('sample.json', text.match(/```json\n([\s\S]+?)\n```/)[1]);
     const paint = text.match(/^- `(\{"paint": [^`]+\})`/m);
@@ -189,6 +201,10 @@ async function runTool(item, cwd) {
 
 async function checkReply(argv, reply, cwd, command) {
   assert.equal(reply.ok, true, command);
+  if (argv[0] === 'inspect' && argv.includes('--motion')) {
+    assert.equal(reply.motion.animation, atFlag(argv, '--motion'));
+    if (argv.includes('--track')) assert.ok(reply.motion.cutout.track, 'missing pixel tracking results');
+  }
   if (argv[0] === 'skill') {
     assert.equal(reply.status, 'installed');
     const installed = inside(cwd, path.relative(cwd, path.join(reply.skill, 'SKILL.md')));

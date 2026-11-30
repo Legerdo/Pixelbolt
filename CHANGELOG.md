@@ -10,6 +10,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Fixes
 
+- The cutout tutorial saves the right and left walk reviews in separate PNG files, so both strips are available for comparison.
 - The quick start now shows the hero's template walk and the four-direction knight's rigid walk cycles with the review command each rig supports.
 - Opening “Characters and motion review” in the authoring guide now returns the rig and gait-review instructions. They appeared under the preceding cutout section, leaving the requested topic empty.
 - The README's figure walkthrough now opens the shipped hero rig. Its preview, editable poses, draft views and run review work from a fresh checkout.
