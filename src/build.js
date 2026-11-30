@@ -326,7 +326,7 @@ function outputReport(result, list, out, files) {
   if (out.kind === 'bundle') result[list].push({ folder: out.dest, files: files.length });
   else result[list].push(...files);
 }
-const refusal = (file, reason) => ({ file, reason, message: `${file} ${reason === 'edited' ? 'was changed by hand' : 'already exists without a matching build record'}; keep it or pass --force to replace it` });
+const refusal = (file, reason) => ({ file, reason, message: `${file} ${reason === 'edited' ? 'was changed by hand' : 'already exists without a matching build record'}; move it to keep it, or run pixelbolt build --force to replace it` });
 
 // On a case-folding filesystem a renamed frame can still occupy the same file. Use the new spelling whenever
 // possible so an old record never schedules that file for removal immediately after rebuilding it.
@@ -408,10 +408,10 @@ async function examine(entry, out, version, locate) {
     if (spelt?.folder) report('case', caseMessage(file, spelt.spelt), file);
     // A renamed entry or an output whose kind changed finds its files recorded under the old name: still the build's.
     else if (!recorded && out.owned.get(fileKey(file))?.has(hash)) report('stale', `${file} is recorded under another entry or output; run pixelbolt build`, file);
-    else if (!recorded) report('unrecorded', `${file} has no build record`, file);
+    else if (!recorded) problems.push({ entry: entry.name, ...refusal(file, 'unrecorded') });
     else if (hashes.get(fileKey(file)) !== hash) {
       if (out.owned.get(fileKey(file))?.has(hash)) report('stale', `${file} holds what another record of it names; run pixelbolt build`, file);
-      else report('edited', `${file} differs from the recorded file`, file);
+      else problems.push({ entry: entry.name, ...refusal(file, 'edited') });
     }
     else if (spelt) report('stale', `${file} is named ${spelt.spelt} on disk; run pixelbolt build to rename it`, file);
   }

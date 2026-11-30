@@ -135,12 +135,16 @@ test('check explains missing, unrecorded, edited, stale and both version mismatc
   assert.equal(f.exists('art'), false);
   assert.equal(f.exists(lock), false);
   await f.put('art/sprite.png', 'handmade');
-  check('unrecorded', 'missing');
+  const handmade = check('unrecorded', 'missing').problems.find(p => p.reason === 'unrecorded');
+  assert.match(handmade.message, /move it to keep it.*pixelbolt build --force/);
+  assert.equal((await f.read(handmade.file)).toString(), 'handmade');
   f.command(0, 'build', '--force');
   check();
   const png = await f.read('art/sprite.png'), record = await f.read(lock);
   await f.put('art/sprite.png', 'edited');
-  check('edited');
+  const [edited] = check('edited').problems;
+  assert.match(edited.message, /move it to keep it.*pixelbolt build --force/);
+  assert.equal((await f.read(edited.file)).toString(), 'edited');
   assert.deepEqual(await f.read(lock), record);
   await f.put('art/sprite.png', png);
   await f.put('colors.json', { ...palette, palette: { ...palette.palette, k: '#ff3344' } });
