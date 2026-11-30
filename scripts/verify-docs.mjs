@@ -140,6 +140,10 @@ function examples(page, text) {
           && /^(?:node bin\/pixelbolt\.js )?patch \S+ --changes /.test(span);
         const publicIndex = page === 'llms.txt' && span.startsWith('node bin/pixelbolt.js ');
         const sweep = /^(?:pixelbolt )?inspect (\S+) --rotate /.exec(span);
+        const craftScene = page === 'docs/agent-craft.md' && section === 'Tiles and scenes'
+          && /^(?:pixelbolt )?(?:scene|gif) .*(?:--image|--out) /.test(span);
+        const skillStart = page === 'skills/pixelbolt-pixel-art/SKILL.md' && section === 'Where to start'
+          && /^(?:presets |compile |autotile |gif (?:--preset |<scene.json> )|scene |render <recipe> |init |import <image.png> |inspect <recipe> )/.test(span);
         const skillLoop = page === 'skills/pixelbolt-pixel-art/SKILL.md' && section === 'The loop'
           && /^(?:node bin\/pixelbolt\.js (?:validate|inspect|patch|render|gif) |inspect <recipe> )/.test(span);
         const tutorial = page === 'docs/animate-your-sprite.md' || page === 'docs/fix-one-frame.md'
@@ -147,7 +151,7 @@ function examples(page, text) {
         if (tutorial && span.startsWith('pixelbolt ')) {
           found.push({ line: i + 1, block: section, command: span });
         } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
-        else if (quick || help || skillLoop || publicIndex || patchGuide || sweep) {
+        else if (quick || help || craftScene || skillStart || skillLoop || publicIndex || patchGuide || sweep) {
           found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span,
             ...(patchGuide && { patchGuide: line.slice(line.indexOf(span) + span.length) }) });
           if (sweep) {
@@ -236,12 +240,19 @@ async function userInputs(page, text, dir) {
     const rig = text.match(/For a character that walks[^\n]*?`(examples\/[^`]+\.poses\.json)`/)[1];
     await copyFile(inside(root, rig), path.join(dir, 'actor.poses.json'));
   }
-  if (page === 'README.md' || page === 'docs/agent-quick-start.md') {
+  if (['README.md', 'docs/agent-quick-start.md', 'skills/pixelbolt-pixel-art/SKILL.md'].includes(page)) {
     await mkdir(path.join(dir, 'shots/prism'), { recursive: true });
     for (const frame of ['prism_0001.png', 'prism_0002.png']) await copyFile(path.join(root, 'examples/sprite-walk.png'), path.join(dir, 'shots/prism', frame));
     for (const name of ['forest-spirit.json', 'forest-spirit-normal.json', 'forest-spirit-lit.scene.json']) {
       await copyFile(path.join(root, 'examples', name), path.join(dir, name === 'forest-spirit-lit.scene.json' ? 'room.scene.json' : name));
     }
+  }
+  if (page === 'docs/agent-craft.md') {
+    const camera = JSON.parse(text.match(/`"camera": (\[[^`]+\])`/)[1]);
+    saved.set('room.scene.json', JSON.stringify({ format: 'pixelforge-scene', version: 1, name: 'hills',
+      width: 48, height: 32, duration: 1200, camera,
+      assets: { hill: await jsonFile(path.join(root, 'examples/forest-spirit.json')) },
+      instances: [{ name: 'background', asset: 'hill', at: [4, 4], frame: 'rest', parallax: 0.25 }] }));
   }
   if (page === 'docs/art-workflow.md') {
     await copyFile(path.join(root, 'examples/hero.poses.json'), path.join(dir, 'actor.poses.json'));
@@ -280,11 +291,14 @@ function inlineCommand(command) {
     '<command>': 'validate', '<recipe.json>': 'sample.json', '<new-recipe.json>': 'patched.json', '<changes.json>': 'changes.json',
     '<sheet.png>': 'contact.png', '<new.json>': 'patched.json', '<diff.png>': 'diff.png', '<new.gif>': 'sprite.gif',
     '<new folder>': 'assets', '<fresh-directory>': 'assets', '<source.json>': command.startsWith('autotile ') ? 'examples/meadow.autotile.json' : 'actor.poses.json',
-    '<map.png>': 'map.png', '<scene.json>': 'room.scene.json', '<view.png>': 'view.png', '<image.png>': 'examples/sprite-walk.png',
-    '<topic>': 'craft', '<heading>': 'Operations', '<word>': 'text',
+    '<map.png>': 'map.png', '<scene.json>': 'room.scene.json', '<start.png>': 'start.png', '<end.png>': 'end.png', '<view.png>': 'view.png', '<image.png>': 'examples/sprite-walk.png',
+    '<source.poses.json>': 'examples/hero.poses.json', '<template.json>': 'examples/meadow.autotile.json',
+    '<source>': 'examples/forest-spirit.normals.json', '<name>': 'smoke-puff',
+    '<topic>': 'craft', '<heading>': 'Operations', '<word>': command.startsWith('presets ') ? 'smoke' : 'text',
     '<section>': command.includes('workflow') ? 'Fluid effects' : 'Rules'
   };
-  const bound = command.replace('--out <recipe.json>', '--out result.json')
+  const bound = command.replace('--out <recipe.json>', '--out result.json').replace('--out <source.json>', '--out preset-source.json')
+    .replace(/^init <recipe.json>$/, 'init started.json')
     .replace(/\["?<section>"?\]|\[section\]/g, '"<section>"')
     .replace(/<[^>]+>/g, key => { assert.ok(Object.hasOwn(bindings, key), 'unbound placeholder ' + key); return bindings[key]; });
   return /^(?:node |npx |pixelbolt )/.test(bound) ? bound : 'pixelbolt ' + bound;
@@ -347,6 +361,13 @@ async function checkReply(argv, reply, cwd, command) {
     if (argv.includes('--look')) await checkOutput(path.join(folder, 'look.png'));
     if (argv.includes('--expect')) assert.equal(reply.check.ok, true, JSON.stringify(reply.check));
   }
+  if (argv[0] === 'scene' && argv.includes('--out')) {
+    const folder = inside(cwd, atFlag(argv, '--out'));
+    for (const name of ['scene.png', 'scene.json']) {
+      assert.ok(reply.files.includes(name), name);
+      await checkOutput(inside(folder, name));
+    }
+  }
   if (argv[0] === 'sequence') {
     const folder = inside(cwd, atFlag(argv, '--out'));
     const manifest = await jsonFile(path.join(folder, 'sequence.json'));
@@ -383,6 +404,16 @@ async function executeCommand(page, item, cwd, argv, script) {
   } else if (script === cli) {
     const reply = JSON.parse(stdout);
     await checkReply(argv, reply, cwd, item.command);
+    if (page === 'docs/agent-craft.md' && argv[0] === 'scene' && argv.includes('--out')) {
+      const folder = inside(cwd, atFlag(argv, '--out'));
+      const godot = await readFile(path.join(folder, 'scene.tscn'), 'utf8');
+      assert.match(godot, /type="Camera2D"/);
+      assert.match(godot, /type="Parallax2D"/);
+      assert.match(await readFile(path.join(folder, 'scene.tmx'), 'utf8'), /<map\b/);
+      const planes = await readdir(path.join(folder, 'planes'));
+      assert.ok(planes.length);
+      for (const plane of planes) await checkOutput(inside(folder, 'planes/' + plane));
+    }
     if (item.patchGuide) {
       const changed = reply.frames.changed;
       const entries = Array.isArray(changed) ? changed : [changed];
