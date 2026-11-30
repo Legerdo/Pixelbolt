@@ -436,7 +436,8 @@ test('MCP refuses a video sequence over 512 MB before writing anything', async t
 
 test('MCP compiles pose sources and autotile templates into revisions it can render and review in scenes', async t => {
   const dir = await temp(t, 'compile'), mcp = session({ directory: dir, root: dir });
-  await mcp.init();
+  t.after(() => { mcp.input.end(); return mcp.running; });
+  const { instructions } = (await mcp.init()).result;
   const poses = { format: 'pixelforge-poses', version: 1, name: 'actor', width: 6, height: 4, palette: { a: '#f00' }, parts: { body: { rows: ['aa', 'a.'], points: { hand: [1, 0] } } },
     poses: [{ name: 'right', origin: [2, 3], parts: [{ name: 'body', part: 'body' }], markers: [{ name: 'hand', part: 'body', point: 'hand' }] }, { name: 'left', mirror: 'right' }] };
   const compiled = await mcp.call('pixel_compile', { source: poses, metadata: true });
@@ -454,7 +455,19 @@ test('MCP compiles pose sources and autotile templates into revisions it can ren
   assert.equal(Buffer.from(view.result.content[1].data, 'base64').readUInt32BE(16), 16);
   const bad = await mcp.call('pixel_compile', { source: { format: 'other' } });
   assert.equal(bad.result.isError, true); assert.equal(bad.info.path, 'source.format');
-  mcp.input.end(); await mcp.running;
+  assert.equal(view.info.revision, undefined);
+  const listed = (await mcp.request('tools/list', {})).result.tools;
+  const recipeTools = listed.filter(tool => tool.inputSchema.properties.project);
+  assert.ok(recipeTools.length);
+  for (const tool of recipeTools) assert.ok(tool.inputSchema.properties.revision, tool.name);
+  const sceneTool = listed.find(tool => tool.name === 'pixel_scene');
+  assert.deepEqual(sceneTool.inputSchema.required, ['scene']);
+  assert.equal(sceneTool.inputSchema.properties.revision, undefined);
+  const craft = (await mcp.request('tools/call', { name: 'pixel_help', arguments: { topic: 'craft', name: 'MCP' } })).result.content[0].text;
+  for (const advice of [instructions, craft]) {
+    assert.match(advice, /scene manifest/i);
+    assert.match(advice, /assets?[^.]*\{["`]?revision["`]?:/i);
+  }
 });
 
 test('CLI and MCP cut the same editable pose source and render identical Godot files', async t => {

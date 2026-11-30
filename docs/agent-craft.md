@@ -145,7 +145,7 @@ For a sprite or a tile that an engine's 2D lights shade (Godot's `PointLight2D`,
 | Scenes | `scene` | `pixel_scene` |
 | Import a PNG | `import` | `pixel_import` |
 
-Send the recipe once as `project`. Each reply includes a `revision` id; send `revision` in later calls instead of the full recipe. Revisions are saved in the output directory the server was started with (`--out`), so keep using the same absolute path. When the user named files, add `saveAs` to `pixel_render`, such as `{ "sheet": "assets/hero.png", "gif": "assets/hero.gif" }`. Pass `listFiles: true` to see every exported file. Requests are capped at 16 MiB: send a large recipe once and reuse its revision.
+Tools that take `project` return a recipe `revision` to reuse in later recipe calls. Pass `pixel_scene` the scene manifest each time. Its assets can reference saved recipes with `{"revision": id}`. Revisions are saved in the output directory the server was started with (`--out`), so keep using the same absolute path. When the user named files, add `saveAs` to `pixel_render`, such as `{ "sheet": "assets/hero.png", "gif": "assets/hero.gif" }`. Pass `listFiles: true` to see every exported file. Requests are capped at 16 MiB: send a large recipe once and reuse its revision.
 
 ## Limits
 
