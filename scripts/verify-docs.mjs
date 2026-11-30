@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBundle } from '../src/export.js';
 import { BLOB_MASKS } from '../src/autotile.js';
 import { decodePNG } from '../src/import.js';
-import { HELP_TOPICS } from '../src/help.js';
+import { HELP_TOPICS, isSchema } from '../src/help.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cli = path.join(root, 'bin/pixelbolt.js');
@@ -338,6 +338,7 @@ async function runTool(item, cwd, products) {
     const recipe = await jsonFile(path.join(cwd, 'exports', '.revisions', info.revision + '.json'));
     assert.ok(recipe.frames.length, 'compiled revision has no frames');
   }
+  return answer;
 }
 
 async function checkReply(argv, reply, cwd, command) {
@@ -509,18 +510,59 @@ async function runPage(page, text, tmp, skipsSeen) {
   return count;
 }
 
+// Follow the commands printed by the help implementation, including a large property's next outline.
+async function generatedSchemaHelp(tmp) {
+  let count = 0;
+  for (const topic of Object.keys(HELP_TOPICS).filter(isSchema)) {
+    const terminal = [];
+    for (const via of ['cli', 'mcp']) {
+      let name, promised;
+      let args = [topic];
+      while (true) {
+        const cwd = await mkdtemp(path.join(tmp, 'help-'));
+        const answer = via === 'cli'
+          ? execFileSync(process.execPath, [cli, 'help', ...args], { cwd, encoding: 'utf8' })
+          : await runTool({ tool: 'pixel_help', command: 'pixel_help ' + args.join(' '),
+            args: { topic: args[0], name: args[1] } }, cwd);
+        count++;
+        const outline = answer.startsWith('# ');
+        if (promised) assert.equal(outline ? 'an outline' : 'JSON', promised,
+          via + ' help ' + args.join(' ') + ' promises ' + promised);
+        if (!outline) {
+          assert.ok(name, 'the root schema should have an outline');
+          terminal.push({ name, schema: JSON.parse(answer) });
+          break;
+        }
+        const heading = answer.split('\n').find(line => line.startsWith('> A schema'));
+        const form = /To read one part as (JSON|an outline), /.exec(heading);
+        assert.ok(form, 'the outline must say what its next example returns');
+        promised = form[1];
+        const next = via === 'cli' ? /run pixelbolt help (\S+) (\S+) \(/.exec(heading)
+          : /call pixel_help with topic "([^"]+)" and name "([^"]+)"/.exec(heading);
+        assert.ok(next, heading);
+        args = next.slice(1);
+        assert.equal(args[0], topic);
+        assert.ok(args[1] && (!name || args[1].startsWith(name + '.')), 'the next path must go deeper');
+        name = args[1];
+      }
+    }
+    assert.deepEqual(terminal[0], terminal[1], topic);
+  }
+  return count;
+}
+
 async function main() {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-docs-'));
   try {
     const guides = (await readdir(path.join(root, 'docs'))).filter(name => name.endsWith('.md')).sort();
-    const files = ['README.md', ...guides.map(name => 'docs/' + name), 'llms.txt', 'skills/pixelbolt-pixel-art/SKILL.md'];
+    const files = ['README.md', ...guides.map(name => 'docs/' + name), 'llms.txt', 'skills/pixelbolt-pixel-art/SKILL.md', 'src/help.js'];
     const requested = process.argv.slice(2);
     for (const page of requested) assert.ok(files.includes(page), 'unknown documentation file ' + page);
     const skipped = [];
     let count = 0;
     for (const page of requested.length ? requested : files) {
       const text = (await readFile(path.join(root, page), 'utf8')).replace(/\r\n/g, '\n');
-      const checked = await runPage(page, text, tmp, skipped);
+      const checked = page === 'src/help.js' ? await generatedSchemaHelp(tmp) : await runPage(page, text, tmp, skipped);
       if (checked) console.log(page + ': ' + checked + ' passed');
       count += checked;
     }
