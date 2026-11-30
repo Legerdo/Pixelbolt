@@ -118,6 +118,17 @@ function examples(page, text) {
         ...(page === 'docs/game-integration.md' && { checkGuide: text.match(/^`--check` exits .*$/m)[0] }) });
     } else if (fence === null) {
       if (line.startsWith('## ')) section = line.slice(3).trim();
+      if (page === 'README.md' && line.startsWith('- **\x60pixel_help\x60**')) {
+        const schema = /\x60(pixel_help \{[^\x60]+\})\x60 returns the complete recipe JSON Schema/.exec(line);
+        assert.ok(schema, 'show how to get the whole recipe schema in the tool reference');
+        for (const topic of ['guide', 'workflow']) {
+          found.push({ line: i + 1, tool: 'pixel_help', command: 'pixel_help topic ' + topic, args: { topic },
+            check(_parts, answer) { assert.match(answer, /To read one section, call pixel_help/); } });
+          assert.ok(line.includes('\x60"all"\x60 for the full guide'));
+          found.push({ line: i + 1, tool: 'pixel_help', command: 'pixel_help topic ' + topic + ' with name all',
+            args: { topic, name: 'all' }, check(_parts, answer) { assert.match(answer, /^# /); assert.ok(answer.includes('\n### ')); } });
+        }
+      }
       if (page === 'README.md' && line.startsWith('- **`pixel_validate`**')) {
         found.push({ line: i + 1, ...readmeValidation(line) });
       }
@@ -133,6 +144,20 @@ function examples(page, text) {
         found.push({ line: i + 1, tool: 'pixel_help', command: match[0], args, fullSchema });
         if (fullSchema && /Omit `name` for an outline|The topic alone gives an outline/.test(promise)) {
           found.push({ line: i + 1, tool: 'pixel_help', command: 'pixel_help topic ' + args.topic, args: { topic: args.topic }, outline: true });
+        }
+      }
+      if (page === 'llms.txt' && line.startsWith('MCP:')) {
+        const example = /\x60pixel_help (\{[^\x60]+\})\x60 returns the complete recipe JSON Schema/.exec(line);
+        assert.ok(example, 'show how to request the complete recipe schema from the index');
+        const args = JSON.parse(example[1]);
+        const sources = /Use the same name for a complete ([\w, ]+) schema/.exec(line);
+        assert.ok(sources, 'list the source schema topics');
+        const topics = [args.topic, ...sources[1].split(/, | or /)];
+        assert.deepEqual(topics.toSorted(), Object.keys(HELP_TOPICS).filter(isSchema).sort());
+        for (const topic of topics) {
+          found.push({ line: i + 1, tool: 'pixel_help', command: 'pixel_help topic ' + topic, args: { topic }, outline: true });
+          if (topic !== args.topic) found.push({ line: i + 1, tool: 'pixel_help', args: { ...args, topic },
+            command: 'pixel_help topic ' + topic + ' with name ' + args.name, fullSchema: true });
         }
       }
       if (page === 'llms.txt' && line.startsWith('Project builds:')) {
@@ -183,7 +208,8 @@ function examples(page, text) {
           || (page === 'docs/agent-guide.md' && section === 'Cutout walks from a PNG');
         if (tutorial && span.startsWith('pixelbolt ')) {
           found.push({ line: i + 1, block: section, command: span });
-        } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
+        } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]),
+          fullSchema: tool[1] === 'pixel_help' && line.includes('\x60' + span + '\x60 returns the complete recipe JSON Schema') });
         else if (quick || help || skillVideo || skillWalk || gameSlices || guideCall || presetCompile || presetLookup || craftScene || skillStart || skillLoop || publicIndex || patchGuide || sweep) {
           found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span,
             ...(patchGuide && { patchGuide: line.slice(line.indexOf(span) + span.length) }),

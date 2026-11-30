@@ -21,6 +21,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The build guide now explains how to read a stale output group. The documentation check runs its complete sample manifest and verifies which files change after a palette edit.
 - The authoring and craft guides now supply the required output folder and frame rate when streaming a simulation to numbered frames.
 - The README and game-integration guide show how to load Pixelbolt from CommonJS. The package check loads every public export synchronously on Node versions that support it.
+- The public index now gives the MCP call for the complete recipe JSON Schema and lists every source schema topic.
 - The integration guide now identifies which material passes a scene actually exports for each asset.
 - The top-down walk instructions now create the four-way actor source before inspecting its facings.
 - The runtime stacking guide now explains why a ramp-lit slice stack can match a baked heading’s outline and have different tones.
