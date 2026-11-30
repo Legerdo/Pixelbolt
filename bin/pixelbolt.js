@@ -180,7 +180,7 @@ Sequence writes one PNG per video frame with alpha, plus sequence.json and a REA
 .mov. --size is 720p, 1080p, 1440p, 4k, vertical, square or WIDTHxHEIGHT; the sprite is enlarged by a whole number
 (the largest that fits, or --scale; --fit cover takes the smallest that covers the canvas and crops the rest) and
 placed by --align (top-left ... bottom-right) and --offset. A scene's margins take its background colour. --step 2
-animates on twos. Rates such as 23.976 and 29.97 are exact (24000/1001, 30000/1001). A pixelforge-bodies source is
+animates on twos for recipes, compiled sources and powder. Omit --animation and --step for a scene, and omit --step for rigid bodies. Rates such as 23.976 and 29.97 are exact (24000/1001, 30000/1001). A pixelforge-bodies source is
 stepped frame after frame (--animation names the effect), so a match may run past a recipe's 256 frames, and its
 bodies are drawn at the video's pixels: a picture that turns keeps every pixel. A pixelforge-powder source is stepped
 the same way (--animation names the clip): a clip may run to 18000 frames, on a grid up to 1024 pixels a side.

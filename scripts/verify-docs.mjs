@@ -181,6 +181,36 @@ function poseToolExamples(line, section) {
   return cases.map(item => ({ ...item, poseTool: true, cutout }));
 }
 
+// Bind the public index's optional launcher and sequence arguments without changing their names.
+function indexSyntax(span, line) {
+  if (span.includes(' mcp --out ')) return [{ indexServer: true }];
+  if (span.includes('preview [recipe.json]')) return [
+    { attached: span.replace(' [recipe.json] [--open] [--port N]', '') },
+    { attached: span.replace('[recipe.json]', 'sample.json').replace(' [--open]', '').replace('[--port N]', '--port 0') },
+    { skip: 'the optional --open launches a browser; Studio QA covers the browser' }
+  ];
+  if (span.includes('sequence <recipe|source|scene.json>')) {
+    const cases = [];
+    const sceneOptions = /For a scene, omit \x60(--[\w-]+)\x60 and \x60(--[\w-]+)\x60/.exec(line);
+    const bodyOptions = /For a rigid-body source, omit \x60(--[\w-]+)\x60/.exec(line);
+    const inputs = [['sample.json', 'idle'], ['examples/portal.wave.json', 'open'], ['clip.bodies.json', 'bouncing-pixel'],
+      ['clip.powder.json', 'quarry-blast'], ['room.scene.json', 'idle']];
+    for (const [input, animation] of inputs) {
+      const omit = input.endsWith('.scene.json') ? sceneOptions?.slice(1) : input.endsWith('.bodies.json') ? bodyOptions?.slice(1) : [];
+      const base = span.replace('<recipe|source|scene.json>', input).replace('<24|25|29.97|30|60|n/d>', '30');
+      cases.push({ attached: base.replace(/ \[[^\]]+\]/g, '') });
+      const options = base.replace('[--size 720p|1080p|1440p|4k|vertical|square|WxH]', '--size 256x192')
+        .replace('[--scale 1-256]', '--scale 1').replace('[--fit contain|cover]', '--fit contain')
+        .replace('[--align top-left..bottom-right]', '--align top-left').replace('[--offset x,y]', '--offset 1,2')
+        .replace('[--animation name]', omit?.includes('--animation') ? '' : '--animation ' + animation).replace('[--step n]', omit?.includes('--step') ? '' : '--step 2');
+      for (const duration of ['--loops 1', '--seconds 0.1']) cases.push({ attached: options.replace('[--loops n | --seconds s]', duration) });
+    }
+    return cases;
+  }
+  if (/^(?:preview room\.scene\.json|(?:compile|inspect) <source\.poses\.json> )/.test(span)) return [{}];
+  return [];
+}
+
 function examples(page, text) {
   const found = [];
   let fence = null, start = 0, section;
@@ -295,6 +325,13 @@ function examples(page, text) {
         const skillVideo = page === 'skills/pixelbolt-pixel-art/SKILL.md' && span.startsWith('sequence <recipe>');
         const skillWalk = page === 'skills/pixelbolt-pixel-art/SKILL.md' && span.startsWith('inspect actor.poses.json --view walks');
         const gameSlices = page === 'docs/game-integration.md' && span.startsWith('pixelbolt compile ');
+        if (page === 'llms.txt') {
+          const calls = indexSyntax(span, line);
+          if (calls.length) {
+            for (const call of calls) found.push({ line: i + 1, command: span, inline: true, block: 'index-' + found.length, ...call });
+            continue;
+          }
+        }
         if (span.startsWith('pixelbolt share ') && span.includes('<recipe.json|->')) {
           for (const fixture of ['coin.json', 'portal.wave.json', 'snowflakes.crystal.json', 'stilt-hut.powder.json', 'bouncing-pixel.bodies.json']) {
             for (const stdin of [false, true]) found.push({ line: i + 1, command: span, share: true, fixture, stdin });
@@ -404,6 +441,7 @@ async function userInputs(page, text, dir) {
   if (page === 'llms.txt') {
     const tile = { version: 1, name: 'tile', width: 8, height: 8, palette: { k: '#000000' },
       frames: [{ name: 'full', ops: [{ op: 'rect', w: 8, h: 8, color: 'k' }] }] };
+    tile.animations = { idle: { frames: ['full'] } };
     saved.set('sample.json', JSON.stringify(tile));
     saved.set('changes.json', JSON.stringify([{ set: 'palette.k', value: '#112233' }]));
   }
@@ -447,14 +485,14 @@ async function userInputs(page, text, dir) {
     const rig = text.match(/For a character that walks[^\n]*?`(examples\/[^`]+\.poses\.json)`/)[1];
     await copyFile(inside(root, rig), path.join(dir, 'actor.poses.json'));
   }
-  if (['README.md', 'docs/agent-guide.md', 'docs/agent-quick-start.md', 'skills/pixelbolt-pixel-art/SKILL.md'].includes(page)) {
+  if (['README.md', 'llms.txt', 'docs/agent-guide.md', 'docs/agent-quick-start.md', 'skills/pixelbolt-pixel-art/SKILL.md'].includes(page)) {
     await mkdir(path.join(dir, 'shots/prism'), { recursive: true });
     for (const frame of ['prism_0001.png', 'prism_0002.png']) await copyFile(path.join(root, 'examples/sprite-walk.png'), path.join(dir, 'shots/prism', frame));
     for (const name of ['forest-spirit.json', 'forest-spirit-normal.json', 'forest-spirit-lit.scene.json']) {
       await copyFile(path.join(root, 'examples', name), path.join(dir, name === 'forest-spirit-lit.scene.json' ? 'room.scene.json' : name));
     }
   }
-  if (['docs/agent-craft.md', 'docs/agent-guide.md', 'docs/art-workflow.md'].includes(page)) {
+  if (['llms.txt', 'docs/agent-craft.md', 'docs/agent-guide.md', 'docs/art-workflow.md'].includes(page)) {
     // Both simulation formats stream a source directly. Short clips keep the all-guides walk small.
     for (const [kind, example] of [['bodies', 'bouncing-pixel'], ['powder', 'quarry-blast']]) {
       const source = await jsonFile(path.join(root, 'examples', example + '.' + kind + '.json'));
@@ -1053,6 +1091,19 @@ async function runPage(page, text, tmp, skipsSeen) {
       }
       if (item.share) {
         await runShareExample(item, cwd);
+        count++;
+        continue;
+      }
+      if (item.indexServer) {
+        const out = inside(cwd, 'exports');
+        const syntax = item.command.slice(item.command.indexOf('mcp --out '))
+          .replace('<absolute output folder>', '<output>').replace('/absolute/path/to/output', '<output>')
+          .replace('[--root /absolute/path/to/project]', '--root <root>')
+          .replace('[--time-limit seconds]', '--time-limit 30').replace('[--no-skill]', '--no-skill');
+        const launchArgs = syntax.split(' ').map(word => word === '<output>' ? out : word === '<root>' ? cwd : word);
+        const project = await jsonFile(inside(supplied, 'sample.json'));
+        const info = JSON.parse(await runTool({ ...item, tool: 'pixel_validate', launchArgs, args: { project } }, cwd));
+        assert.deepEqual(await jsonFile(inside(out, '.revisions/' + info.revision + '.json')), project);
         count++;
         continue;
       }
