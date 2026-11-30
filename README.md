@@ -511,6 +511,8 @@ For Godot 4, put `name.png` and `name.tres` in one folder of the project and use
 
 ## JavaScript API
 
+In a CommonJS file, load the installed package with `const { renderProject } = require('pixelbolt')`. The same call works for exported subpaths such as `require('pixelbolt/gif')` on Node 20.19+ in the 20.x line, 22.12+ in the 22.x line, and Node 23 or later. On earlier Node versions supported by Pixelbolt, use `await import('pixelbolt')` inside an async function. [Node.js module loading](https://nodejs.org/api/modules.html#loading-ecmascript-modules-using-require)
+
 ```js
 import { renderProject, inspectProject, patchRecipe, compareProjects, createBundle, writeBundle, readExpect, checkDelivery, compileEffects, compileFluid, createLiveFluid, animationGIF, folderGIF, frameGrid } from './src/index.js';
 

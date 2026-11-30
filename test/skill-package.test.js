@@ -17,6 +17,31 @@ const temp = async t => {
   return { dir, skill: path.join(dir, SKILL_NAME) };
 };
 
+test('CommonJS consumers can load every package export using the documented forms', async () => {
+  const exports = Object.keys(pkg.exports).map(key => pkg.name + key.slice(1));
+  for (const file of ['README.md', 'docs/game-integration.md']) {
+    const guide = await readFile(path.join(root, file), 'utf8');
+    assert.ok(guide.includes("require('pixelbolt')"), file + ' needs the CommonJS example');
+    assert.ok(guide.includes("await import('pixelbolt')"), file + ' needs the fallback for older Node versions');
+  }
+  // Node's package self-reference exercises the same public exports map as an installed consumer.
+  const script = `
+    const assert = require('node:assert/strict');
+    (async () => {
+      for (const name of process.argv.slice(1)) {
+        const loaded = await import(name);
+        assert.ok(Object.keys(loaded).length, name);
+        if (process.features.require_module) {
+          const sync = require(name);
+          for (const key of Object.keys(loaded)) assert.equal(sync[key], loaded[key], name + '/' + key);
+        }
+        if (name === 'pixelbolt') assert.equal(typeof loaded.renderProject, 'function');
+      }
+    })().catch(error => { console.error(error); process.exitCode = 1; });`;
+  const result = spawnSync(process.execPath, ['--input-type=commonjs', '-e', script, ...exports], { cwd: root, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('the npm package holds every file skill install copies', async () => {
   // npm packs package.json's `files` (folders and files) plus package.json; the installer reads from the package
   // itself, so a file it copies that the package lacks would break `npx pixelbolt skill install` after publishing.

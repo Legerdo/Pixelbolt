@@ -2,6 +2,8 @@
 
 The bundle deliberately keeps the interchange format simple: RGBA PNGs plus JSON frame rectangles, and a Godot 4 SpriteFrames made from them (with a Godot TileSet and a Tiled tileset for an autotile set). By default every frame retains the full canvas and common origin; opt into trimmed packing with `sheet.trim` (below). Frames are never rotated. Use nearest-neighbor filtering and whole-pixel placement for crisp rendering (the bundled `drawFrame` snaps fractional positions to whole pixels for you).
 
+For a CommonJS game or build script, `require('pixelbolt')` loads the installed toolkit and `require('pixelbolt/runtime')` loads the Canvas player. Use Node 20.19+ on 20.x, 22.12+ on 22.x, or 23 and later. On earlier supported Node versions, use `await import('pixelbolt')` in an async function.
+
 ## Phaser
 
 Load the exported sheet with Phaser's [atlas loader and texture manager](https://docs.phaser.io/phaser/concepts/textures):
