@@ -1,7 +1,7 @@
 // Exercise option mistakes through the public CLI and MCP interfaces. Each rejection must name
 // the option under test, so a missing file or an unrelated validation failure cannot pass the case.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { encodePNG } from '../src/png.js';
@@ -49,6 +49,9 @@ async function cliOptions() {
     assert.equal(valid.status, 0, valid.stderr);
   });
   await check('CLI presence flag with a value', () => cliError(['init', '--force=false'], '--force=false'));
+  await writeFile(path.join(dir, 'scene.json'), JSON.stringify(scene));
+  await check('scene file listing needs a bundle', () => cliError(
+    ['scene', 'scene.json', '--image', 'view.png', '--list-files'], '--list-files', '--out'));
 }
 
 const project = { version: 1, name: 'dot', width: 2, height: 2, palette: { k: '#234' },
