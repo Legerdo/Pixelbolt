@@ -217,6 +217,11 @@ function examples(page, text) {
             command: 'pixel_help topic ' + topic + ' with name ' + args.name, fullSchema: true });
         }
       }
+      if (page === 'llms.txt' && line.startsWith('Use pixelforge-poses')) {
+        const saved = /\x60(compile [^\x60]+)\x60 saves the expansion\b/.exec(line);
+        assert.ok(saved, 'the index should show how to save an expanded pose source');
+        found.push({ line: i + 1, command: saved[1], inline: true, expansion: true });
+      }
       if (page === 'llms.txt' && line.startsWith('Project builds:')) {
         for (const match of line.matchAll(/node bin\/pixelbolt\.js build\b|\bbuild --[\w-]+/g)) {
           found.push({ line: i + 1, command: match[0], build: true });
@@ -617,6 +622,14 @@ async function executeCommand(page, item, cwd, argv, script) {
   const stdout = execFileSync(process.execPath, [script, ...argv], {
     cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024, windowsHide: true
   });
+  if (item.expansion) {
+    const dest = atFlag(argv, '--out');
+    assert.ok(dest, 'the documented command must save the expansion to a file');
+    const expanded = await jsonFile(inside(cwd, dest));
+    assert.equal(expanded.format, 'pixelforge-poses');
+    assert.ok(expanded.poses.length);
+    assert.equal(expanded.motions, undefined);
+  }
   if (argv[0] === 'schema') {
     assert.deepEqual(JSON.parse(stdout), await jsonFile(path.join(root, 'schema.json')));
   } else if (argv[0] === 'presets') {
