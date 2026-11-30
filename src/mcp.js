@@ -673,13 +673,17 @@ function createToolHost({ directory, root, version, timeLimit, memoryLimit }) {
     // stdout is the protocol stream, so anything a tool prints goes to stderr instead.
     thread.stdout.pipe(process.stderr, { end: false });
     // Errors during a call are answered by run; one between calls only retires the worker.
-    thread.on('error', () => { }).on('exit', () => { if (worker?.thread === thread) worker = null; });
+    thread.on('error', () => { });
+    const exited = new Promise(resolve => thread.once('exit', () => {
+      if (worker?.thread === thread) worker = null;
+      resolve();
+    }));
     // The worker says when its modules are loaded, so the time limit counts a call's own work, not startup. `ready`
     // resolves with null then, or with the reason the worker could not start.
     const ready = new Promise(resolve => {
       thread.once('message', () => resolve(null)).once('error', resolve).once('exit', code => resolve(new Error(`the tool worker exited with code ${code}`)));
     });
-    return { thread, ready };
+    return { thread, ready, exited };
   };
   async function run(name, args, signal, ui = false) {
     const current = worker ??= spawn(), { thread } = current, failure = await current.ready;
@@ -701,7 +705,14 @@ function createToolHost({ directory, root, version, timeLimit, memoryLimit }) {
       try { thread.postMessage({ name, args, ...(ui && { ui }) }); } catch (cause) { finish({ isError: true, content: [textContent({ error: `${name} could not be started: ${cause.message}` })] }); }
     });
   }
-  return { run, close: async () => { await worker?.thread.terminate(); } };
+  async function close() {
+    // startMCP has drained its queue. This thread has no active call to interrupt.
+    const idle = worker;
+    if (!idle) return;
+    idle.thread.postMessage('close');
+    await idle.exited;
+  }
+  return { run, close };
 }
 
 export async function startMCP({ directory = 'output', root = process.cwd(), input = process.stdin, output = process.stdout, timeLimit = TOOL_TIME_LIMIT, memoryLimit = TOOL_MEMORY_LIMIT, skill = true, skillFolder } = {}) {

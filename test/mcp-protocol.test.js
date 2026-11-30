@@ -31,6 +31,22 @@ const slowSource = () => ({ format: 'pixelforge-fluid', version: 1, name: 'slow'
   fill: [{ x: 0, y: 0, w: 64, h: 52 }], emitters: [], look: [{ field: 'density', colors: ['a', 'b'], thresholds: [0.3, 0.6] }] } } });
 const info = reply => JSON.parse(reply.result.content[0].text);
 
+test('closing a client after a completed call lets its idle tool worker exit normally', async t => {
+  const dir = await temp(t, 'idle-exit'), mcp = session({ directory: dir });
+  t.after(mcp.end);
+  let watch;
+  const exited = new Promise(resolve => {
+    watch = thread => thread.once('exit', resolve);
+    process.once('worker', watch);
+  });
+  t.after(() => process.off('worker', watch));
+  await mcp.init().answered;
+  const reply = await mcp.call('pixel_validate', { project: strip }).answered;
+  assert.equal(info(reply).ok, true);
+  await mcp.end();
+  assert.equal(await exited, 0, 'a completed call leaves an idle worker able to exit on its own');
+});
+
 test('MCP answers ping while a call runs, and stops a cancelled call without answering it', async t => {
   const dir = await temp(t, 'cancel'), mcp = session({ directory: dir }); await mcp.init().answered;
   try {
