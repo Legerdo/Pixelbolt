@@ -115,6 +115,23 @@ try {
     }, cwd => writeFile(path.join(cwd, 'changes.json'), '[]'));
   }
 
+  for (const args of missingInputs.filter(args => args[1].endsWith('.json'))) {
+    await check('malformed primary JSON for ' + args.join(' '), cwd => {
+      cliFailure(args, cwd, /absent\.json/, /not JSON/, /recipe or source file/);
+    }, cwd => writeFile(path.join(cwd, args[1]), '{invalid'));
+  }
+
+  for (const command of ['patch', 'overlay']) {
+    await check('malformed --changes for ' + command, cwd => {
+      const reply = cliFailure([command, 'sprite.json', '--changes', 'edits.json', '--out', 'new.json'], cwd,
+        /--changes/, /edits\.json/, /JSON list of edits/);
+      if (command === 'patch') assert.match(reply.error, /correction overlay/);
+    }, async cwd => {
+      await writeFile(path.join(cwd, 'sprite.json'), await readFile(new URL('../examples/coin.json', import.meta.url)));
+      await writeFile(path.join(cwd, 'edits.json'), '[?]');
+    });
+  }
+
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
   for (const { name } of tools) {

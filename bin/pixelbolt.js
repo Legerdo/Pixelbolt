@@ -319,18 +319,21 @@ async function readInput(file, encoding) {
     throw Object.assign(new Error(`Input ${JSON.stringify(file)} could not be found. Give the path to an existing file. Relative paths start in the working directory ${process.cwd()}.`), { path: path.resolve(file) });
   }
 }
-async function readProject(file, input) {
+async function readProject(file, input, expected = 'valid JSON for this option') {
   if (!file) throw new Error('Provide a project JSON filename or - for stdin');
   let source;
   if (file === '-') { takeStdin(input); const chunks = []; for await (const chunk of process.stdin) chunks.push(chunk); source = Buffer.concat(chunks).toString('utf8'); }
   else source = await readInput(file, 'utf8');
   try { return JSON.parse(source.replace(/^﻿/, '')); } catch (error) {
-    throw new Error(`${file === '-' ? 'stdin' : file} is not JSON (${source.startsWith('\u0089PNG') || source.startsWith('\ufffdPNG') ? 'it is a PNG image: import turns one into a recipe' : error.message}); expected a recipe or source file`);
+    const from = file === '-' ? 'stdin' : file;
+    const problem = source.startsWith('\u0089PNG') || source.startsWith('\ufffdPNG') ? 'it is a PNG image: import turns one into a recipe' : error.message;
+    const label = input === INPUT_FILE ? from : `${input} (${from})`;
+    throw new Error(`${label} is not JSON (${problem}). Provide ${expected}.`);
   }
 }
 // Reads a document and inlines its references relative to its own folder (stdin: the working directory).
 async function readResolved(file, input = INPUT_FILE) {
-  const original = await readProject(file, input), baseDir = file === '-' ? process.cwd() : path.dirname(path.resolve(file));
+  const original = await readProject(file, input, 'a JSON recipe or source file'), baseDir = file === '-' ? process.cwd() : path.dirname(path.resolve(file));
   const resolution = await resolveReferences(original, { baseDir, compilers: COMPILERS });
   return { file, original, document: resolution.document, resolution, baseDir };
 }
@@ -654,7 +657,7 @@ try {
       } else if (command === 'overlay') {
         if (!options.changes) throw new Error('overlay requires --changes <edits.json>');
         input = await readResolved(positional[0]);
-        value = createOverlay(input.document, await readProject(options.changes, '--changes'), options.selections ? await readProject(options.selections, '--selections') : {});
+        value = createOverlay(input.document, await readProject(options.changes, '--changes', 'a JSON list of edits'), options.selections ? await readProject(options.selections, '--selections') : {});
       } else {
         if (!positional[0] || positional[0] === '-') throw new Error('import requires a PNG filename');
         const imported = importAction(await readInput(positional[0]), {
@@ -786,7 +789,7 @@ try {
       if (!options.changes) throw new Error('patch requires --changes <file.json|->');
       if (options.out && !/\.json$/i.test(options.out)) throw new Error('patch --out must name a .json file');
       if (options.image && !/\.png$/i.test(options.image)) throw new Error('patch --image must name a .png file');
-      const input = await readResolved(positional[0]), base = input.document, changes = await readProject(options.changes, '--changes');
+      const input = await readResolved(positional[0]), base = input.document, changes = await readProject(options.changes, '--changes', 'a JSON list of edits, an object with a changes list, or a correction overlay');
       const applied = patchAction(base, changes?.format === 'pixelforge-overlay' ? { overlay: changes } : { changes: Array.isArray(changes) ? changes : changes?.changes });
       const { recipe, edits, after, image, comparison } = applied;
       // A recipe that referenced a shared palette keeps that reference; only new or changed entries stay local.
