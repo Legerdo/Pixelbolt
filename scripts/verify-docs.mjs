@@ -1,0 +1,319 @@
+// Execute the fenced shell walkthroughs, quick-start command templates, inline help commands and
+// literal MCP calls against this checkout. Each call starts in a fresh folder with its inputs.
+// Run one guide with `node scripts/verify-docs.mjs docs/agent-quick-start.md` or omit it for all.
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createBundle } from '../src/export.js';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const cli = path.join(root, 'bin/pixelbolt.js');
+export async function previewSource(args, cwd, route = '/project.json') {
+  const child = spawn(process.execPath, [cli, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  const closed = once(child, 'close');
+  let errors = '';
+  child.stderr.on('data', chunk => { errors += chunk; });
+  try {
+    for await (const line of createInterface({ input: child.stdout })) {
+      const address = /^Pixelbolt studio: (http:\/\/127\.0\.0\.1:\d+)$/.exec(line);
+      if (address) {
+        const response = await fetch(address[1] + route);
+        assert.equal(response.status, 200);
+        return await response.json();
+      }
+    }
+    throw new Error(`preview failed to start: ${errors}`);
+  } finally {
+    child.kill();
+    await closed;
+  }
+}
+
+const outputFlags = ['--out', '--image', '--preview', '--metadata', '--sheet'];
+
+// These examples invoke other applications or a separate repository workflow. A new shell
+// command must run or match an explicit entry here. Report each exclusion with its location.
+const skips = [
+  [/^inspect --region$/, 'option reference without a recipe or coordinates'],
+  [/^git clone |^cd Pixelbolt$/, 'setup for a checkout, which the runner already has'],
+  [/^(?:claude plugin install|codex plugin (?:add|marketplace add)) /, 'installs into an external client'],
+  [/^npm (?:test|run demo)$/, 'repository maintenance command'],
+  [/^(?:gh |node scripts\/(?:build|verify)-(?:studio|mcpb)\.mjs\b|npx --yes @anthropic-ai\/mcpb@)/, 'packaging or release workflow'],
+  [/^(?:node bin\/pixelbolt\.js|pixelbolt) preview\b.* --open\b/, 'opens the user’s default browser; Studio QA exercises the browser separately']
+];
+
+function examples(page, text) {
+  const found = [];
+  let fence = null, start = 0;
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (/^```/.test(line)) {
+      fence = fence === null ? line.slice(3).trim() : null;
+      start = i;
+    } else if (['sh', 'bash', 'shell', 'console'].includes(fence) && line.trim() && !line.trimStart().startsWith('#')) {
+      found.push({ line: i + 1, block: start, command: line.trim() });
+    } else if (fence === null) {
+      for (const [, span] of line.matchAll(/`([^`]+)`/g)) {
+        const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
+        const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
+        const quick = page === 'docs/agent-quick-start.md' && /^(?:pixelbolt presets$|<command> --help|(?:pixelbolt |node bin\/pixelbolt\.js )?(?:validate|inspect|patch|render|gif|sequence|compile|autotile|scene|import|presets) )/.test(span);
+        if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
+        else if (quick || help) found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span });
+      }
+    }
+  }
+  return found;
+}
+
+// Shell examples use whole quoted arguments, including colours beginning with #. No shell is
+// launched. Refuse syntax we cannot read, so the check cannot accidentally execute another command.
+function words(line) {
+  const result = [];
+  let rest = line;
+  while (rest && !rest.startsWith('#')) {
+    const word = /^(?:"([^"]*)"|'([^']*)'|([^\s"';&|<>\x60]+))(?=\s|$)/.exec(rest);
+    assert.ok(word, 'unsupported shell syntax in ' + line);
+    result.push(word[1] ?? word[2] ?? word[3]);
+    rest = rest.slice(word[0].length).trimStart();
+  }
+  return result;
+}
+
+function inside(dir, relative) {
+  const file = path.resolve(dir, relative);
+  assert.ok(file.startsWith(path.resolve(dir) + path.sep), 'expected a path inside the example folder: ' + relative);
+  return file;
+}
+async function copy(from, to) {
+  await mkdir(path.dirname(to), { recursive: true });
+  await cp(from, to, { recursive: true });
+}
+const atFlag = (args, flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+const jsonFile = async file => JSON.parse(await readFile(file, 'utf8'));
+
+function savedExamples(text) {
+  const saved = new Map();
+  for (const match of text.matchAll(/Save this (?:JSON )?as `([^`]+)`[^\n]*\n\n```(?:json|js)\n([\s\S]*?)^```/gmi)) saved.set(match[1], match[2]);
+  return saved;
+}
+
+// Inputs the prose asks the reader to supply. Missing checkout paths and misspelled outputs from
+// an earlier step must fail. Only the pages that introduce these particular inputs get a fixture.
+async function userInputs(page, text, dir) {
+  const saved = savedExamples(text);
+  if (page === 'docs/agent-quick-start.md') {
+    saved.set('sample.json', text.match(/```json\n([\s\S]+?)\n```/)[1]);
+    const paint = text.match(/^- `(\{"paint": [^`]+\})`/m);
+    saved.set('changes.json', JSON.stringify([JSON.parse(paint[1])]));
+    // The walkthrough recommends its first rig as the starting character. A different kind
+    // of rig could make an inapplicable inspect command appear to work.
+    const rig = text.match(/For a character that walks[^\n]*?`(examples\/[^`]+\.poses\.json)`/)[1];
+    await copyFile(inside(root, rig), path.join(dir, 'actor.poses.json'));
+  }
+  if (page === 'README.md' || page === 'docs/agent-quick-start.md') {
+    await mkdir(path.join(dir, 'shots/prism'), { recursive: true });
+    for (const frame of ['prism_0001.png', 'prism_0002.png']) await copyFile(path.join(root, 'examples/sprite-walk.png'), path.join(dir, 'shots/prism', frame));
+    for (const name of ['forest-spirit.json', 'forest-spirit-normal.json', 'forest-spirit-lit.scene.json']) {
+      await copyFile(path.join(root, 'examples', name), path.join(dir, name === 'forest-spirit-lit.scene.json' ? 'room.scene.json' : name));
+    }
+  }
+  if (page === 'docs/art-workflow.md') {
+    await copyFile(path.join(root, 'examples/hero.poses.json'), path.join(dir, 'actor.poses.json'));
+    for (const name of ['base.json', 'rebuilt-base.json']) await copyFile(path.join(root, 'examples/forest-spirit.json'), path.join(dir, name));
+    saved.set('edits.json', JSON.stringify([{ paint: 'frames[rest]', value: [{ x: 0, y: 0, color: 'k' }] }]));
+    saved.set('regions.json', JSON.stringify({ 'fern-tip': { space: 'canvas', x: 0, y: 0, w: 1, h: 1 } }));
+    const sheet = await createBundle(await jsonFile(path.join(root, 'examples/forest-spirit.json')));
+    for (const name of ['corrected.png', 'sheet.png']) await writeFile(path.join(dir, name), sheet.files.get('forest-spirit.png'));
+    await writeFile(path.join(dir, 'optional.atlas.json'), sheet.files.get('forest-spirit.atlas.json'));
+  }
+  for (const [name, body] of saved) {
+    const dest = inside(dir, name);
+    await mkdir(path.dirname(dest), { recursive: true });
+    await writeFile(dest, body, { flag: 'wx' });
+  }
+  return saved;
+}
+
+async function checkOutput(dest) {
+  if ((await stat(dest)).isDirectory()) {
+    assert.ok((await readdir(dest)).length, 'empty export folder ' + dest);
+  } else if (dest.endsWith('.json')) {
+    await jsonFile(dest);
+  } else {
+    const bytes = await readFile(dest);
+    assert.ok(bytes.length > 0, 'empty file ' + dest);
+    if (dest.endsWith('.png')) assert.deepEqual([...bytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], dest);
+    if (dest.endsWith('.gif')) assert.match(bytes.toString('ascii', 0, 6), /^GIF8[79]a$/, dest);
+  }
+}
+
+// Instantiate the documentation's metavariables. Preserve every literal argument and output name.
+function inlineCommand(command) {
+  const bindings = {
+    '<command>': 'validate', '<recipe.json>': 'sample.json', '<changes.json>': 'changes.json',
+    '<sheet.png>': 'contact.png', '<new.json>': 'patched.json', '<diff.png>': 'diff.png', '<new.gif>': 'sprite.gif',
+    '<new folder>': 'assets', '<source.json>': command.startsWith('autotile ') ? 'examples/meadow.autotile.json' : 'actor.poses.json',
+    '<map.png>': 'map.png', '<scene.json>': 'room.scene.json', '<view.png>': 'view.png', '<image.png>': 'examples/sprite-walk.png',
+    '<topic>': 'craft', '<heading>': 'Operations', '<word>': 'text',
+    '<section>': command.includes('workflow') ? 'Fluid effects' : 'Rules'
+  };
+  const bound = command.replace('--out <recipe.json>', '--out result.json').replace(/\["?<section>"?\]|\[section\]/g, '"<section>"')
+    .replace(/<[^>]+>/g, key => { assert.ok(Object.hasOwn(bindings, key), 'unbound placeholder ' + key); return bindings[key]; });
+  return /^(?:node |npx |pixelbolt )/.test(bound) ? bound : 'pixelbolt ' + bound;
+}
+
+async function runTool(item, cwd) {
+  const messages = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'docs', version: '1' } } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: item.tool, arguments: item.args } }
+  ];
+  const wire = execFileSync(process.execPath, [cli, 'mcp', '--root', cwd, '--out', 'exports'], {
+    cwd, encoding: 'utf8', input: messages.map(m => JSON.stringify(m)).join('\n') + '\n', maxBuffer: 16 * 1024 * 1024
+  });
+  const reply = wire.trim().split('\n').map(line => JSON.parse(line)).find(message => message.id === 2);
+  assert.ok(reply?.result && !reply.result.isError, item.command + ': ' + String(JSON.stringify(reply)).slice(0, 500));
+  const answer = reply.result.content.find(part => part.type === 'text')?.text;
+  assert.ok(answer?.trim(), item.command);
+  if (item.tool === 'pixel_compile') {
+    const info = JSON.parse(answer);
+    assert.equal(info.ok, true);
+    assert.match(info.revision, /^[\da-f]{12}$/);
+    const recipe = await jsonFile(path.join(cwd, 'exports', '.revisions', info.revision + '.json'));
+    assert.ok(recipe.frames.length, 'compiled revision has no frames');
+  }
+}
+
+async function checkReply(argv, reply, cwd, command) {
+  assert.equal(reply.ok, true, command);
+  if (argv[0] === 'skill') {
+    assert.equal(reply.status, 'installed');
+    const installed = inside(cwd, path.relative(cwd, path.join(reply.skill, 'SKILL.md')));
+    assert.match(await readFile(installed, 'utf8'), /pixelbolt-pixel-art/);
+  }
+  if (argv[0] === 'render') {
+    const folder = inside(cwd, atFlag(argv, '--out'));
+    await checkOutput(inside(folder, reply.sheet));
+    await checkOutput(inside(folder, reply.atlas));
+    if (argv.includes('--look')) await checkOutput(path.join(folder, 'look.png'));
+  }
+  if (argv[0] === 'sequence') {
+    const folder = inside(cwd, atFlag(argv, '--out'));
+    const manifest = await jsonFile(path.join(folder, 'sequence.json'));
+    assert.equal((await readdir(folder)).filter(x => x.endsWith('.png')).length, manifest.frames);
+    assert.equal(manifest.frames, reply.frames);
+  }
+}
+
+async function executeCommand(page, item, cwd, argv, script) {
+  if (argv[0] === 'preview') {
+    const input = argv[1] ? await jsonFile(inside(cwd, argv[1])) : null;
+    const route = input?.format === 'pixelforge-scene' ? '/scene-source.json' : '/project.json';
+    const served = await previewSource(argv, cwd, route);
+    if (!input || served?.format === input.format) assert.deepEqual(served, input);
+    else assert.ok(served?.frames?.length && served.name === input.name, 'preview must serve the compiled example');
+    return;
+  }
+  const env = { ...process.env, HOME: cwd, USERPROFILE: cwd };
+  // The module guide illustrates the error that sends a reader from a misplaced schema
+  // path to its own help topic. Follow the actual suggestion in a second invocation.
+  if (page === 'docs/modules.md' && item.command === 'help schema scenes') {
+    const misplaced = spawnSync(process.execPath, [cli, ...argv], { cwd, env, encoding: 'utf8' });
+    assert.equal(misplaced.status, 1, item.command);
+    const suggested = /run pixelbolt (help scenes)$/.exec(JSON.parse(misplaced.stderr).error);
+    assert.ok(suggested, misplaced.stderr);
+    assert.match(execFileSync(process.execPath, [cli, ...words(suggested[1])], { cwd, env, encoding: 'utf8' }), /schema/i);
+    return;
+  }
+  const stdout = execFileSync(process.execPath, [script, ...argv], {
+    cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024, windowsHide: true
+  });
+  if (argv[0] === 'help' || argv.includes('--help') || argv[0] === 'presets') {
+    assert.ok(stdout.trim(), 'expected help or preset text');
+  } else if (script === cli) {
+    await checkReply(argv, JSON.parse(stdout), cwd, item.command);
+  }
+}
+
+async function runShell(page, item, cwd, supplied, saved, products) {
+  // Copy auxiliary files as a group, since, e.g., the scene reads its diffuse and normal assets.
+  await cp(supplied, cwd, { recursive: true });
+  const argv = words(item.inline ? inlineCommand(item.command) : item.command);
+  const launcher = argv.shift();
+  const script = launcher === 'node' ? argv.shift() : undefined;
+  if (launcher === 'npx') assert.deepEqual(argv.splice(0, 2), ['-y', 'pixelbolt@latest']);
+  else assert.ok(launcher === 'pixelbolt' || launcher === 'node', 'unknown launcher ' + launcher);
+  if (script && script !== 'bin/pixelbolt.js') assert.ok(saved.has(script) && script.endsWith('.mjs'), 'undocumented script ' + script);
+
+  const helper = saved.get(script);
+  const names = helper ? [...helper.matchAll(/fs\.readFileSync\('([^']+)'/g)].map(m => m[1]) : argv;
+  const outputs = helper ? [...helper.matchAll(/fs\.writeFileSync\('([^']+)'/g)].map(m => m[1])
+    : outputFlags.map(flag => atFlag(argv, flag)).filter(Boolean);
+  if (argv[0] === 'init') outputs.push(argv[1]);
+  for (const name of outputs) inside(cwd, name);
+  for (const name of new Set(names)) {
+    if (name.startsWith('examples/') || name.startsWith('showcase/diorama/art/')) await copy(inside(root, path.dirname(name)), inside(cwd, path.dirname(name)));
+    const prior = products.get(name);
+    if (prior && (!outputs.includes(name) || prior.block === item.block)) await copy(prior.file, inside(cwd, name));
+  }
+  await executeCommand(page, item, cwd, argv, helper ? inside(cwd, script) : cli);
+  for (const name of outputs) {
+    const file = inside(cwd, name);
+    await checkOutput(file);
+    products.set(name, { file, block: item.block });
+  }
+}
+
+async function runPage(page, text, tmp, skipsSeen) {
+  const cases = examples(page, text);
+  if (!cases.length) return 0;
+  const supplied = await mkdtemp(path.join(tmp, 'inputs-'));
+  const saved = await userInputs(page, text, supplied);
+  const products = new Map();
+  let count = 0;
+  for (const item of cases) {
+    const where = page + ':' + item.line;
+    const skip = skips.find(([pattern]) => pattern.test(item.command));
+    if (skip) { skipsSeen.push(where + ' ' + item.command + ' — ' + skip[1]); continue; }
+    try {
+      const cwd = await mkdtemp(path.join(tmp, 'call-'));
+      if (item.tool) {
+        await runTool(item, cwd);
+        count++;
+        continue;
+      }
+      await runShell(page, item, cwd, supplied, saved, products);
+      count++;
+    } catch (cause) {
+      throw new Error(where + ' ' + item.command + '\n' + cause.message, { cause });
+    }
+  }
+  return count;
+}
+
+async function main() {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-docs-'));
+  try {
+    const guides = (await readdir(path.join(root, 'docs'))).filter(name => name.endsWith('.md')).sort();
+    const files = ['README.md', ...guides.map(name => 'docs/' + name), 'llms.txt', 'skills/pixelbolt-pixel-art/SKILL.md'];
+    const requested = process.argv.slice(2);
+    for (const page of requested) assert.ok(files.includes(page), 'unknown documentation file ' + page);
+    const skipped = [];
+    let count = 0;
+    for (const page of requested.length ? requested : files) {
+      const text = (await readFile(path.join(root, page), 'utf8')).replace(/\r\n/g, '\n');
+      const checked = await runPage(page, text, tmp, skipped);
+      if (checked) console.log(page + ': ' + checked + ' passed');
+      count += checked;
+    }
+    console.log('Passed ' + count + ' documentation calls.');
+    for (const reason of skipped) console.log('Skipped ' + reason);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) await main();

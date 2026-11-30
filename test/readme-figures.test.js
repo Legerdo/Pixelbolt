@@ -2,38 +2,16 @@
 // Its arguments come from the page, so a stale filename or flag fails at the same step a reader would.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { execFile } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
+import { previewSource } from '../scripts/verify-docs.mjs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const cli = fileURLToPath(new URL('../bin/pixelbolt.js', import.meta.url));
 const run = promisify(execFile);
-
-async function previewSource(args, cwd) {
-  const child = spawn(process.execPath, [cli, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
-  const closed = once(child, 'close');
-  let errors = '';
-  child.stderr.on('data', chunk => { errors += chunk; });
-  try {
-    for await (const line of createInterface({ input: child.stdout })) {
-      const address = /^Pixelbolt studio: (http:\/\/127\.0\.0\.1:\d+)$/.exec(line);
-      if (address) {
-        const response = await fetch(address[1] + '/project.json');
-        assert.equal(response.status, 200);
-        return await response.json();
-      }
-    }
-    throw new Error(`preview failed to start: ${errors}`);
-  } finally {
-    child.kill();
-    await closed;
-  }
-}
 
 test("the README's figure commands preview, expand, draft and review the shipped rig", async t => {
   const page = await readFile(new URL('../README.md', import.meta.url), 'utf8');

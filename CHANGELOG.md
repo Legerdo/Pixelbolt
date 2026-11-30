@@ -10,6 +10,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Fixes
 
+- The quick start now shows the hero's template walk and the four-direction knight's rigid walk cycles with the review command each rig supports.
 - Opening “Characters and motion review” in the authoring guide now returns the rig and gait-review instructions. They appeared under the preceding cutout section, leaving the requested topic empty.
 - The README's figure walkthrough now opens the shipped hero rig. Its preview, editable poses, draft views and run review work from a fresh checkout.
 - A preset search for `torch` or `campfire` (`pixel_help` with `"topic": "presets"` and `find`, or `pixelbolt presets --find`) lists the small `torch` and `campfire` presets with lines that say what they lack and name `wall-torch` and `campfire-stones`. Their lines read only "Torch: gas." and "Campfire: gas.", and asked for a wall torch, three of four agent jobs compiled the 16 x 32 `torch`. Studio's Fluid lab shows the same notes.
