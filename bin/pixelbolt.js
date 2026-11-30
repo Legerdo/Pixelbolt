@@ -885,7 +885,7 @@ try {
           results.push({ file: shown(path.resolve(file)), ok: false, ...errorReply(error) });
         }
       }
-      print({ ok: allOk, files: results });
+      print({ ok: allOk, files: results }, allOk ? process.stdout : process.stderr);
       if (!allOk) process.exitCode = 1;
     } else {
       const input = await readResolved(positional[0]);

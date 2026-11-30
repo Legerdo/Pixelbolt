@@ -200,13 +200,16 @@ test('validate accepts multiple recipe files in one call and reports each result
   const dir = await temp(t, 'validate-multi'), at = name => path.join(dir, name);
   const good = cli('validate', 'examples/coin.json', 'examples/forest-spirit.json');
   assert.equal(good.status, 0, good.stderr);
+  assert.equal(good.stderr, '');
   const passed = JSON.parse(good.stdout);
   assert.equal(passed.ok, true);
   assert.deepEqual(passed.files.map(entry => [entry.ok, entry.name]), [[true, 'coin'], [true, 'forest-spirit']]);
   await writeFile(at('broken.json'), JSON.stringify({ version: 1, name: 'bad', width: 0, height: 4, frames: [{ name: 'a' }] }));
   const mixed = cli('validate', 'examples/coin.json', at('broken.json'), 'examples/forest-spirit.json');
   assert.equal(mixed.status, 1);
-  const report = JSON.parse(mixed.stdout);
+  assert.equal(mixed.stdout, '', 'a failed validation batch should write its report to stderr');
+  const report = JSON.parse(mixed.stderr);
+  assert.equal(path.basename(report.files[1].file), 'broken.json');
   assert.equal(report.ok, false);
   assert.deepEqual(report.files.map(entry => entry.ok), [true, false, true]);
   assert.equal(report.files[1].path, 'project.width');
