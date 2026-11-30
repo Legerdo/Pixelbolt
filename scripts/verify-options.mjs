@@ -67,6 +67,27 @@ async function cliOptions() {
   });
   await check('scene file listing needs a bundle', () => cliError(
     ['scene', 'scene.json', '--image', 'view.png', '--list-files'], '--list-files', '--out'));
+  await writeFile(path.join(dir, 'dot.json'), JSON.stringify(project));
+  await writeFile(path.join(dir, 'dot.png'), Buffer.from(inputs.pixel_import.data, 'base64'));
+  await writeFile(path.join(dir, 'edits.json'), JSON.stringify([{ cleanup: 'frames[one]', value: { corners: 'true' } }]));
+  await writeFile(path.join(dir, 'cuts.json'), JSON.stringify({ views: { right: { miror: true } } }));
+  const cases = [
+    [['render', 'dot.json', '--out', 'out', '--expect', '{"sheet":{"colums":2}}'], 'expect.sheet.colums'],
+    [['render', 'dot.json', '--out', 'out', '--expect', '{"transparent":"true"}'], 'expect.transparent'],
+    [['inspect', 'dot.json', '--guides', '{"iso":{"tile":[4,2],"offst":[0,0]}}'], 'guides.iso.offst'],
+    [['scene', 'scene.json', '--image', 'view.png', '--guides', '{"horizon":"1"}'], 'guides.horizon'],
+    [['patch', 'dot.json', '--changes', 'edits.json', '--out', 'patched.json'], 'changes[0].value.corners'],
+    [['import', 'dot.png', '--out', 'imported.json', '--cutout', 'cuts.json'], 'cutout.views.right.miror'],
+    [['render', 'dot.json', '--out', 'out', '--scale', 'large'], '--scale'],
+    [['scene', 'scene.json', '--image', 'view.png', '--scale', '2.1'], '--scale'],
+    [['sequence', 'dot.json', '--out', 'frames', '--fps', '10', '--scale', 'large'], 'scale'],
+    [['inspect', 'dot.json', '--ground', '1'], '--ground', '--motion'],
+    [['scene', 'scene.json', '--out', 'out', '--time', '0'], '--time', '--image'],
+    [['import', 'dot.png', '--out', 'imported.json', '--embedded', '--frame', '1x1'], '--frame', '--embedded'],
+    [['build', '--check', '--force'], '--force', '--check'],
+    [['skill', 'install', '--project', '--dir', 'skills'], '--project', '--dir']
+  ];
+  for (const [args, ...details] of cases) await check(args.join(' '), () => cliError(args, ...details));
 }
 
 const project = { version: 1, name: 'dot', width: 2, height: 2, palette: { k: '#234' },
@@ -169,6 +190,61 @@ async function checkValueCases(name, schema) {
   }
 }
 
+async function closedOptions(name, schema, route = []) {
+  if (route.length && schema.additionalProperties === false) {
+    const path = [...route, 'unlistedOption'];
+    const key = path.map((part, i) => typeof part === 'number' ? '[' + part + ']' : (i ? '.' : '') + part).join('');
+    await check(name + ' unknown ' + key, () => toolError(name, exampleArguments(name, path, 2), key));
+  }
+  for (const [key, child] of Object.entries(schema.properties ?? {})) await closedOptions(name, child, [...route, key]);
+  if (schema.items) await closedOptions(name, schema.items, [...route, 0]);
+}
+
+function optionConflict(name, args, ...details) {
+  const reply = call(name, args);
+  assert.equal(reply.error, undefined, JSON.stringify(reply.error));
+  assert.equal(reply.result?.isError, true, name + ' accepted the conflicting options');
+  const { error } = JSON.parse(reply.result.content[0].text);
+  for (const detail of details) assert.ok(error.includes(detail), error);
+}
+
+async function conditionalOptions() {
+  const crosses = [
+    ['pixel_help', { topic: 'guide', full: true }, 'full', 'presets'],
+    ['pixel_validate', { project, revision: '0123456789ab' }, 'project', 'revision'],
+    ['pixel_inspect', { project, ground: 0 }, 'ground', 'motion'],
+    ['pixel_patch', { ...inputs.pixel_patch, overlay: {} }, 'changes', 'overlay'],
+    ['pixel_render', { project, sequence: { fps: 10, fit: 'cover' } }, 'fit', 'size'],
+    ['pixel_compile', { preset: 'coin', slices: true }, 'slices', 'stack'],
+    ['pixel_scene', { scene, sequence: { fps: 10, step: 2 } }, 'sequence.step'],
+    ['pixel_import', { ...inputs.pixel_import, padding: 1 }, 'padding', 'frame']
+  ];
+  assert.deepEqual(crosses.map(([name]) => name).sort(), Object.keys(inputs).sort());
+  for (const [name, args, ...details] of crosses) await check(name + ' incompatible options', () => optionConflict(name, args, ...details));
+
+  // These public option objects are described compactly in tools/list. Their own readers check the fields.
+  for (const [name, args, key] of [
+    ...['pixel_inspect', 'pixel_scene'].flatMap(name => [
+      [name, { ...inputs[name], guides: { horzon: 0 } }, 'guides.horzon'],
+      [name, { ...inputs[name], guides: { iso: { tile: [4, 2], offst: [0, 0] } } }, 'guides.iso.offst'],
+      [name, { ...inputs[name], guides: { horizon: '1' } }, 'guides.horizon']
+    ]),
+    ['pixel_render', { project, sequence: { fps: 10, scle: 2 } }, 'sequence.scle'],
+    ['pixel_scene', { scene, sequence: { fps: 10, scle: 2 } }, 'sequence.scle'],
+    ['pixel_compile', { source: powder, sequence: { fps: 10, scle: 2 } }, 'sequence.scle'],
+    ['pixel_patch', { project, changes: [{ paint: 'frames[one]', value: [{ x: 0, y: 0, color: 'k', colour: 'k' }] }] }, 'changes[0].value[0].colour'],
+    ['pixel_patch', { project, changes: [{ cleanup: 'frames[one]', value: { corners: 'true' } }] }, 'changes[0].value.corners'],
+    ['pixel_import', { ...inputs.pixel_import, cutout: { views: { right: { miror: true } } } }, 'cutout.views.right.miror'],
+    ['pixel_import', { ...inputs.pixel_import, cutout: { views: { right: { mirror: 'true' } } } }, 'cutout.views.right.mirror']
+  ]) await check(name + ' nested ' + key, () => toolError(name, args, key));
+
+  const serialized = call('pixel_patch', { project: JSON.stringify(project), changes: JSON.stringify(inputs.pixel_patch.changes) }).result;
+  await check('documented serialized arguments retain their decoding note', () => {
+    assert.ok(serialized && !serialized.isError);
+    assert.match(serialized.content.at(-1).text, /project arrived as JSON text.*changes arrived as JSON text/);
+  });
+}
+
 async function mcpOptions() {
   const tools = mcpRequest('tools/list', {}, dir).result.tools;
   assert.deepEqual(tools.map(tool => tool.name).sort(), Object.keys(inputs).sort(), 'provide a valid control for every tool');
@@ -198,6 +274,7 @@ async function mcpOptions() {
       });
     }
     await checkValueCases(name, { ...inputSchema, properties });
+    await closedOptions(name, inputSchema);
     if (inputSchema.properties.gif?.additionalProperties === false) {
       await check(name + ' misspelled GIF scale', () => toolError(name, { ...inputs[name], gif: { scle: 2 } }, 'gif.scle'));
     }
@@ -224,6 +301,7 @@ async function mcpOptions() {
 try {
   await cliOptions();
   await mcpOptions();
+  await conditionalOptions();
   if (failures.length) {
     process.stderr.write(failures.join('\n\n') + '\n');
     process.exitCode = 1;
