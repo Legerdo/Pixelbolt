@@ -437,7 +437,7 @@ function rowsJSON(value, indent = '', key) {
   }
   return [open, lines.map(line => inner + line).join(',\n'), indent + close].join('\n');
 }
-const print = value => console.log(rowsJSON(value));
+const print = (value, stream = process.stdout) => stream.write(rowsJSON(value) + '\n');
 // What a contact sheet that was evenly sampled shows, for a reply that names the sheet (a GIF's --sheet, render's
 // look.png): {[key]: "12 of the 64 frames, ..."}, or nothing when it shows every frame.
 const sheetShows = (key, view) => view?.sampling ? { [key]: `${view.sampling.shown} of the ${view.sampling.total} frames, ${view.sampling.method}` } : {};
@@ -540,7 +540,7 @@ try {
     if (command === 'build') {
       // The counts of compiles and renders are for tests; `rendered` names the entries a reply needs.
       const { stats, manifest, record, ...result } = await build(positional[0], options);
-      print({ ok: result.ok, ...(manifest && { manifest: shown(manifest) }), ...result, ...(record && { record: shown(record) }) });
+      print({ ok: result.ok, ...(manifest && { manifest: shown(manifest) }), ...result, ...(record && { record: shown(record) }) }, result.ok ? process.stdout : process.stderr);
       if (!result.ok) process.exitCode = 1;
     } else if (command === 'init') {
       const file = positional[0] ?? 'sprite.pixel.json';
@@ -926,5 +926,5 @@ try {
     }
   }
 } catch (error) {
-  console.error(rowsJSON({ ok: false, ...errorReply(error) })); process.exitCode = 1;
+  print({ ok: false, ...errorReply(error) }, process.stderr); process.exitCode = 1;
 }
