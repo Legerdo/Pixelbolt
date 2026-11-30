@@ -9,9 +9,10 @@ import { createInterface } from 'node:readline';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { renderProject } from '../src/core.js';
 import { createBundle } from '../src/export.js';
 import { BLOB_MASKS } from '../src/autotile.js';
-import { readShareLink } from '../src/share.js';
+import { readEmbeddedRecipe, readShareLink } from '../src/share.js';
 import { decodePNG } from '../src/import.js';
 import { HELP_TOPICS, isSchema } from '../src/help.js';
 
@@ -211,6 +212,212 @@ function indexSyntax(span, line) {
   return [];
 }
 
+// A code span can contain a single MCP option or the value following a named option in prose.
+function exportToolExamples(line) {
+  const tools = ['pixel_render', 'pixel_scene'].filter(tool => line.includes('\x60' + tool + '\x60'));
+  if (!tools.length) return [];
+  const spans = [...line.matchAll(/\x60([^\x60]+)\x60/g)].map(match => match[1]);
+  const cases = [];
+  for (const tool of tools) {
+    const add = (field, value) => cases.push({ tool, command: tool + ' ' + field + ' ' + JSON.stringify(value),
+      exportExample: true, options: { [field]: value } });
+    for (const span of spans) {
+      const pair = /^"?(gif|sequence|saveAs|share|embedRecipe|export|listFiles|animation|view)"?\s*:\s*(.*)$/.exec(span);
+      if (pair) {
+        const [, field, value] = pair;
+        // A prose paragraph can describe several tools in separate sentences.
+        if (tools.length > 1 && tool === 'pixel_scene' && ['saveAs', 'listFiles', 'share', 'embedRecipe'].includes(field)) continue;
+        if (field === 'view' && (tool !== 'pixel_scene' || value !== '"depth"')) continue;
+        if (field === 'animation' && (tool !== 'pixel_render' || value !== '"idle"')) continue;
+        if (field === 'export' && tool !== 'pixel_scene') continue;
+        if (!value.startsWith('{') && !['true', '"idle"', '"depth"'].includes(value)) continue;
+        const normalized = value.replace(/([{,]\s*)(\w+)\s*:/g, '$1"$2":');
+        add(field, JSON.parse(normalized));
+      } else if (tool === 'pixel_render' && /^\{\s*"sheet"\s*:/.test(span) && line.includes('\x60saveAs\x60')) {
+        add('saveAs', JSON.parse(span));
+      } else if (tool === 'pixel_render' && /^\{\s*"scale"\s*:/.test(span) && line.includes('"gif": {}')) {
+        add('gif', JSON.parse(span));
+      }
+    }
+  }
+  return cases;
+}
+
+// Both JSON configuration shapes, the TOML/YAML arrays and the Windows wrapper describe
+// the same server. Parse the written argv, check the launcher, then run this checkout's CLI.
+function clientLaunchers(text) {
+  const cases = [];
+  const add = (index, executable, args) => cases.push({ line: text.slice(0, index).split('\n').length,
+    command: [executable, ...args].join(' '), clientArgs: [executable, ...args] });
+  for (const block of text.matchAll(/^([ \t]*)\x60\x60\x60(json|toml|yaml)\n([\s\S]*?)^\1\x60\x60\x60/gm)) {
+    const [, , language, body] = block;
+    if (!body.includes('pixelbolt@latest') || !body.includes('mcp')) continue;
+    if (language === 'json') {
+      const config = JSON.parse(body);
+      if (config.mcpServers) add(block.index, config.mcpServers.pixelbolt.command, config.mcpServers.pixelbolt.args);
+      else {
+        assert.equal(config.mcp.pixelbolt.type, 'local');
+        add(block.index, config.mcp.pixelbolt.command[0], config.mcp.pixelbolt.command.slice(1));
+      }
+    } else {
+      const [, executable] = /^\s*command\s*[=:]\s*"?([\w-]+)"?\s*$/m.exec(body);
+      const [, args] = /^\s*args\s*[=:]\s*(\[[^\n]*\])/m.exec(body);
+      add(block.index, executable, JSON.parse(args.replaceAll("'", '"')));
+    }
+  }
+  for (const pair of text.matchAll(/\x60"command": "([^"]+)"\x60 with \x60"args": (\[[^\x60]+\])\x60/g)) {
+    add(pair.index, pair[1], JSON.parse(pair[2]));
+  }
+  return cases;
+}
+
+// The frame-edit guide calls for the same two changes through the CLI and MCP.
+function frameEditTools(text, line) {
+  const steps = [...text.matchAll(/^pixelbolt patch (\S+) --changes (\S+) --out (\S+) --image (\S+)$/gm)];
+  assert.equal(steps.length, 2);
+  const cases = steps.map(([, input, changesFile, result, image]) => ({
+    tool: 'pixel_patch', command: 'pixel_patch changes ' + changesFile, input, changesFile, result, image
+  }));
+  const selected = /\x60frames: (\[[^\x60]+\])\x60/.exec(line);
+  assert.ok(selected && line.includes('\x60grid: true\x60'));
+  cases.push({ tool: 'pixel_inspect', command: 'pixel_inspect ' + selected[0] + ' grid: true', frames: JSON.parse(selected[1]) });
+  return cases.map(item => ({ ...item, editExample: true }));
+}
+
+// Use the worked source when a guide supplies one. For a format reference, use one shipped
+// source of that kind. These are ordinary CLI/MCP inputs, including sources with relative assets.
+const compileExamples = {
+  poses: 'hero', autotile: 'meadow', fx: 'healing-circle', fluid: 'smoke-puff', wave: 'portal',
+  crystal: 'quartz-cluster', powder: 'stilt-hut', bodies: 'bouncing-pixel', stack: 'iso-barrel', normals: 'forest-spirit'
+};
+function compileToolExamples(page, line, text) {
+  const calls = [];
+  const tool = 'pixel_compile';
+  const add = (kind, extra = {}) => {
+    assert.ok(Object.hasOwn(compileExamples, kind), 'unhandled source format ' + kind);
+    calls.push({ tool, kind, command: tool + ' ' + kind, ...extra });
+  };
+  if (page === 'docs/wave-effects.md' && line.includes('\x60pixel_compile\x60 with \x60source\x60')) {
+    const source = /^## Small example\s+\x60\x60\x60json\n([\s\S]*?)\n\x60\x60\x60/m.exec(text);
+    assert.ok(source);
+    add('wave', { document: JSON.parse(source[1]), chain: 'save' });
+    for (const [, next] of line.matchAll(/\x60(pixel_inspect|pixel_render)\x60/g)) calls.push({ tool: next, command: next + ' wave revision', chain: 'use' });
+  } else if (page === 'README.md' && line.includes('compile them with MCP \x60pixel_compile\x60')) {
+    add(/\x60\*\.([\w-]+)\.json\x60/.exec(line)[1]);
+  } else if (page === 'README.md' && line.startsWith('- **\x60pixel_compile\x60**')
+      || page === 'docs/agent-guide.md' && line.startsWith('\x60pixel_compile\x60 turns a')) {
+    for (const [, kind] of line.matchAll(/\x60pixelforge-([\w-]+)\x60/g)) add(kind);
+  } else if (page === 'docs/agent-guide.md' && line.includes('\x60pixel_compile\x60 with the source or the')) {
+    const preset = /or the \x60([\w-]+)\x60 preset/.exec(line)[1];
+    add('stack', { filename: preset + '.stack.json' });
+    add('stack', { preset, command: 'pixel_compile preset ' + preset });
+  } else if (line.includes('\x60pixel_compile\x60 with \x60"slices": true\x60')) {
+    add('stack', { options: { slices: true } });
+  } else if (page === 'docs/art-workflow.md' && line.includes('MCP \x60pixel_compile\x60 returns it as a second image')) {
+    add('autotile', { secondImage: true });
+  } else if (page === 'docs/art-workflow.md' && line.includes('MCP \x60pixel_compile\x60 takes the same source')) {
+    add(/\x60topic: "([\w-]+)"\x60/.exec(line)[1]);
+  } else if (line.includes('\x60pixel_compile\x60 with') && line.includes('pixelbolt sequence ') && page === 'docs/art-workflow.md') {
+    const cli = /\x60pixelbolt sequence (\S+?\.(\w+)\.json) --out \S+ --fps (\d+) --size (\w+)\x60/.exec(line);
+    assert.ok(cli, 'the CLI shows the simulation and its sequence options');
+    const explicit = /\x60"sequence": (\{[^\x60]+\})\x60/.exec(line);
+    const sequence = explicit ? JSON.parse(explicit[1]) : { fps: Number(cli[3]), size: cli[4] };
+    add(cli[2], { suppliedFile: cli[1], options: { sequence } });
+  } else if (page === 'docs/art-workflow.md' && line.includes('\x60pixel_compile\x60') && line.includes('the recipe may also be \x60{"revision": id}')) {
+    calls.push({ tool: 'pixel_validate', command: 'pixel_validate normal pass input', chain: 'normal-base' });
+    add('normals', { chain: 'normal-use' });
+  } else if (page === 'docs/agent-guide.md' && line.includes('call \x60pixel_inspect\x60 with \x60source\x60 and the same object as \x60poseSheet\x60')) {
+    for (const mode of ['source', 'sourceRevision', 'revision']) calls.push({ tool: 'pixel_inspect', command: 'pixel_inspect ' + mode, study: mode });
+  }
+  return calls.map(item => ({ ...item, compileExample: true }));
+}
+
+function guideReviewExamples(page, line) {
+  const spans = [...line.matchAll(/\x60([^\x60]+)\x60/g)].map(match => match[1]);
+  const cases = [];
+  const add = (tool, options = {}, data = {}) => cases.push({ tool, options, command: tool + ' ' + JSON.stringify(options), reviewExample: true, ...data });
+  if (page === 'docs/agent-craft.md' && line.includes('A scene from pieces:')) {
+    const scene = JSON.parse(spans.find(span => span.startsWith('{"format": "pixelforge-scene"')));
+    const scale = Number(/\x60pixelbolt scene [^\x60]+--scale (\d+)\x60/.exec(line)[1]);
+    add('pixel_scene', { scale }, { camp: scene });
+    add('pixel_scene', { export: true }, { camp: scene });
+    add('pixel_scene', { gif: { scale: Number(/\x60pixelbolt gif [^\x60]+--scale (\d+)\x60/.exec(line)[1]) } }, { camp: scene });
+  }
+  if (spans.includes('pixel_render') && spans.includes('normal') && ['docs/agent-craft.md', 'docs/art-workflow.md'].includes(page)) {
+    const call = spans.find(span => span.includes(' --normal '));
+    if (call) {
+      const [, recipe, normal] = /\brender (\S+) --normal (\S+)/.exec(call);
+      add('pixel_render', {}, { material: [recipe, normal] });
+    }
+  }
+  if (page === 'docs/art-workflow.md' && line.startsWith('- **Guides.**')) {
+    const guides = spans.filter(span => span.startsWith('{"horizon":') || span.startsWith('{"tile":')).map(span => JSON.parse(span));
+    for (const guide of guides) for (const tool of ['pixel_inspect', 'pixel_scene'])
+      add(tool, { guides: guide.tile ? { iso: guide } : guide, scale: 2 });
+  }
+  if (page === 'docs/art-workflow.md' && line.startsWith('The CLI and MCP \x60pixel_inspect\x60 support')) {
+    const views = spans.find(span => span.startsWith('view: ')).slice(6).split('|');
+    for (const view of views) add('pixel_inspect', { view, native: true, diagnostics: true, ...(view === 'onion' && { animation: 'idle' }) });
+  }
+  if (page === 'docs/agent-craft.md' && spans.includes('draftViews') && spans.includes('pixel_compile')) {
+    const [, part, degrees] = /--draft-views (\w+):([\d,]+)/.exec(line);
+    add('pixel_compile', { draftViews: { [part]: degrees.split(',').map(Number) } }, { character: true });
+  }
+  if (page.startsWith('skills/') && spans.includes('pixel_inspect') && spans.includes('view: "walks"')) {
+    const [, preset] = /\x60presets ([\w-]+) --out actor\.poses\.json\x60/.exec(line);
+    add('pixel_inspect', { view: 'walks' }, { preset });
+  }
+  if (page.startsWith('skills/') && spans.includes('pixel_compile') && spans.includes('preset') && spans.includes('size')) {
+    const [, size] = /\x60--size (\d+x\d+)\x60/.exec(line), [, count] = /\x60--frames (\d+)\x60/.exec(line);
+    add('pixel_compile', { preset: 'smoke-puff', size, frames: Number(count) });
+  }
+  if (spans.includes('pixel_validate') && spans.includes('"fps": 30')) add('pixel_validate', { fps: 30 });
+  if (spans.includes('pixel_render') && spans.includes('scale') && line.includes('\x60pixelbolt render --scale ')) {
+    add('pixel_render', { scale: Number(/\x60pixelbolt render --scale (\d+)\x60/.exec(line)[1]) });
+  }
+  if (spans.includes('pixel_render') && spans.includes('expect') && spans.includes('{"rows": 1}')) {
+    const sheet = JSON.parse(spans.find(span => span.startsWith('{"rows"')));
+    const frames = JSON.parse(spans.find(span => span.startsWith('{"idle"')));
+    add('pixel_render', { expect: { frames, sheet } }, { frameCounts: frames });
+  }
+  return cases;
+}
+
+// Follow the data passed between tools in the text, including the alternative of sending
+// the same project by value or by its saved revision. Only revision files cross server restarts.
+function referenceToolExamples(page, line) {
+  const cases = [];
+  const add = (tool, input, more = {}) => cases.push({ tool, referenceExample: true, command: tool + ' ' + input, input, ...more });
+  if (line.includes('\x60pixel_help\x60') && (/call \x60pixel_help\x60|\x60pixel_help\x60 alone/.test(line))) {
+    cases.push({ tool: 'pixel_help', command: 'pixel_help without a topic', args: {}, check(_parts, answer) {
+      assert.match(answer, /^# Pixelbolt quick start/);
+    } });
+  }
+  if (page === 'llms.txt' && line.includes('Validate, inspect, patch and render take')) {
+    const templates = [...line.matchAll(/\{ "(project|revision)": <(?:recipe|id)> \}/g)].map(m => m[1]);
+    assert.deepEqual(templates, ['project', 'revision']);
+    for (const input of templates) for (const tool of ['pixel_validate', 'pixel_inspect', 'pixel_patch', 'pixel_render']) add(tool, input);
+  }
+  if (page === 'docs/agent-guide.md' && line.includes('\x60{ "project": <recipe> }\x60 to \x60pixel_inspect\x60')) {
+    for (const tool of ['pixel_inspect', 'pixel_validate']) add(tool, 'project');
+    assert.ok(line.includes('\x60{ "revision": <id> }\x60'));
+    for (const tool of ['pixel_inspect', 'pixel_validate', 'pixel_patch', 'pixel_render']) add(tool, 'revision');
+  }
+  if (page.startsWith('skills/') && line.includes('same steps are \x60pixel_compile\x60')) {
+    for (const [, tool] of line.matchAll(/\x60(pixel_\w+)\x60/g))
+      add(tool, tool === 'pixel_compile' ? 'preset' : tool === 'pixel_validate' ? 'project' : 'revision', { withGif: tool === 'pixel_render' });
+  }
+  if (['README.md', 'docs/agent-guide.md'].includes(page) && line.includes('\x60pixel_import\x60') && /base64/.test(line) && !line.includes('cutout')) {
+    add('pixel_import', 'path');
+    add('pixel_import', 'data');
+  }
+  if (['docs/art-workflow.md', 'docs/agent-craft.md'].includes(page) && line.includes('\x60pixel_scene\x60') && line.includes('\x60{"revision": id}\x60')) {
+    add('pixel_validate', 'project');
+    add('pixel_scene', 'revision-asset');
+  }
+  return cases;
+}
+
 function examples(page, text) {
   const found = [];
   let fence = null, start = 0, section;
@@ -239,6 +446,16 @@ function examples(page, text) {
       if (page === 'docs/agent-guide.md' || page === 'docs/art-workflow.md') {
         for (const item of poseToolExamples(line, section)) found.push({ line: i + 1, ...item });
       }
+      if (['README.md', 'docs/agent-guide.md', 'docs/agent-craft.md', 'docs/game-integration.md', 'docs/art-workflow.md'].includes(page)) {
+        for (const item of exportToolExamples(line)) found.push({ line: i + 1, ...item });
+      }
+      if (['README.md', 'docs/agent-guide.md', 'docs/art-workflow.md', 'docs/wave-effects.md'].includes(page)) {
+        for (const item of compileToolExamples(page, line, text)) found.push({ line: i + 1, ...item });
+      }
+      if (['docs/agent-guide.md', 'docs/agent-craft.md', 'docs/art-workflow.md', 'skills/pixelbolt-pixel-art/SKILL.md'].includes(page)) {
+        for (const item of guideReviewExamples(page, line)) found.push({ line: i + 1, ...item });
+      }
+      for (const item of referenceToolExamples(page, line)) found.push({ line: i + 1, ...item });
       if (page === 'docs/agent-quick-start.md' && section === 'The tools' && /^\d+\. /.test(line)) {
         for (const match of line.matchAll(/\*\*\x60(pixel_\w+)\x60\*\*(?: \x60(\{[^\x60]+\})\x60)?/g)) {
           const [, tool, shorthand] = match;
@@ -254,6 +471,14 @@ function examples(page, text) {
               found.push({ ...item, gif: gif[1] ? { scale: Number(gif[1]) } : {} });
           }
         }
+      }
+      if (page === 'docs/fix-one-frame.md' && section === 'The same edits through MCP' && line.startsWith('\x60pixel_patch\x60')) {
+        for (const item of frameEditTools(text, line)) found.push({ ...item, line: i + 1 });
+      }
+      if (page === 'README.md' && line.startsWith('- **\x60pixel_patch\x60**')) {
+        const example = /For example, \x60(\{[^\x60]+\})\x60/.exec(line);
+        assert.ok(example, 'supply a runnable paint example');
+        found.push({ tool: 'pixel_patch', line: i + 1, command: 'pixel_patch ' + example[1], paint: JSON.parse(example[1]), editExample: true });
       }
       if (page === 'README.md' && line.startsWith('- **`pixel_validate`**')) {
         found.push({ line: i + 1, ...readmeValidation(line) });
@@ -393,6 +618,7 @@ function examples(page, text) {
       }
     }
   }
+  if (page === 'README.md') found.push(...clientLaunchers(text));
   if (page === 'docs/art-workflow.md') found.push(workflowTilemap(text));
   remainingCli(page, text, found);
   return found.sort((a, b) => a.line - b.line);
@@ -542,7 +768,8 @@ async function userInputs(page, text, dir) {
     await copyFile(path.join(root, 'examples/hero.poses.json'), path.join(dir, 'character.poses.json'));
     await copyFile(path.join(root, 'examples/forest-spirit-lit.scene.json'), path.join(dir, 'room.scene.json'));
     for (const pass of ['forest-spirit.json', 'forest-spirit-normal.json']) await copyFile(path.join(root, 'examples', pass), path.join(dir, pass));
-    await copyFile(path.join(root, 'examples/forest-spirit.json'), path.join(dir, 'lamp.json'));
+    const lamp = await jsonFile(path.join(root, 'examples/forest-spirit.json'));
+    saved.set('lamp.json', JSON.stringify({ ...lamp, name: 'lamp' }));
     saved.set('lamp.normals.json', text.match(/\x60(\{ "format": "pixelforge-normals", "version": 1, "recipe": "lamp.json" \})\x60/)[1]);
     for (const name of ['base.json', 'rebuilt-base.json']) await copyFile(path.join(root, 'examples/forest-spirit.json'), path.join(dir, name));
     saved.set('edits.json', JSON.stringify([{ paint: 'frames[rest]', value: [{ x: 0, y: 0, color: 'k' }] }]));
@@ -626,7 +853,7 @@ async function runTool(item, cwd, products) {
     assert.ok(image && products.has(item.compareImage), 'expected both contact sheets');
     assert.deepEqual(Buffer.from(image.data, 'base64'), await readFile(products.get(item.compareImage).file));
   }
-  if (item.tool === 'pixel_compile' && args.draftViews === undefined) {
+  if (item.tool === 'pixel_compile' && args.draftViews === undefined && args.sequence === undefined) {
     const info = JSON.parse(answer);
     assert.equal(info.ok, true);
     assert.match(info.revision, /^[\da-f]{12}$/);
@@ -1011,6 +1238,238 @@ async function runPoseTool(item, cwd, supplied, products) {
   }
 }
 
+// Keep one short animation so the published GIF and saveAs examples have an unambiguous target.
+async function runExportExample(item, cwd) {
+  const project = { version: 1, name: 'spirit', width: 4, height: 3,
+    frames: [{ name: 'rest', duration: 100, ops: [{ op: 'pixel', x: 1, y: 1, color: '#fff' }] },
+      { name: 'blink', duration: 200, ops: [{ op: 'pixel', x: 2, y: 1, color: '#abc' }] }],
+    animations: { idle: { frames: ['rest', 'blink', 'rest'] } } };
+  const opts = item.options, scene = { format: 'pixelforge-scene', version: 1, name: 'room',
+    width: 8, height: 6, duration: 120, assets: { actor: project }, instances: [{ name: 'actor', asset: 'actor', at: [1, 1] }] };
+  const args = item.tool === 'pixel_scene' ? { scene, ...opts } : { project, ...opts };
+  if (opts.saveAs?.godot) {
+    await mkdir(inside(cwd, 'game'));
+    await writeFile(inside(cwd, 'game/project.godot'), 'config_version=5\n');
+  }
+  const report = JSON.parse(await runTool({ ...item, args }, cwd));
+  if (opts.saveAs) {
+    assert.equal(report.saved.length, Object.keys(opts.saveAs).length);
+    for (const [key, dest] of Object.entries(opts.saveAs)) {
+      const target = inside(cwd, dest), entry = report.saved.find(saved => saved.path === target);
+      assert.ok(entry, 'missing saved ' + key + ' at ' + target);
+      await checkOutput(target);
+      if (key === 'godot') assert.ok((await readFile(target, 'utf8')).includes(path.basename(opts.saveAs.sheet)));
+      else if (key === 'atlas') assert.equal((await jsonFile(target)).meta.image, path.basename(opts.saveAs.sheet));
+      else assert.deepEqual(await readFile(target), await readFile(inside(report.directory, entry.file)));
+    }
+  }
+  if (opts.share) assert.deepEqual((await readShareLink(report.share.link)).recipe, project);
+  if (opts.embedRecipe) assert.deepEqual((await readEmbeddedRecipe(await readFile(inside(report.directory, 'spirit.png')))).recipe, project);
+  if (opts.gif) {
+    if (args.scene) await checkOutput(inside(report.directory, report.gif.file));
+    else {
+      for (const animation of Object.keys(project.animations)) {
+        const bytes = await readFile(inside(report.directory, 'gifs/' + animation + '.gif'));
+        const scale = opts.gif.scale ?? 1;
+        assert.deepEqual([bytes.readUInt16LE(6), bytes.readUInt16LE(8)], [project.width * scale, project.height * scale]);
+      }
+    }
+  }
+  if (opts.sequence) {
+    const dir = inside(report.directory, report.sequence.directory), info = await jsonFile(inside(dir, 'sequence.json'));
+    assert.equal(info.frames, (await readdir(dir)).filter(name => name.endsWith('.png')).length);
+    assert.deepEqual([info.width, info.height], [report.sequence.width, report.sequence.height]);
+    if (opts.sequence.size === '1080p') assert.deepEqual([info.width, info.height], [1920, 1080]);
+  }
+  if (opts.export) await checkOutput(inside(report.directory, 'scene.tscn'));
+  if (opts.view === 'depth') assert.ok(report.depth);
+  if (opts.listFiles) assert.ok(report.files.includes('frames/blink.png'));
+  if (opts.animation) {
+    const timing = project.animations[opts.animation].frames.map(name => name + ': ' + project.frames.find(frame => frame.name === name).duration + ' ms');
+    assert.deepEqual(report.preview.cells, timing);
+  }
+}
+
+async function runEditExample(item, cwd, products) {
+  let args;
+  const prior = products.get('edited-revision');
+  if (prior) {
+    await copy(prior.file, inside(cwd, 'exports/.revisions/' + prior.id + '.json'));
+    args = { revision: prior.id };
+  } else if (item.paint) {
+    const project = { version: 1, name: 'actor', width: 16, height: 16, palette: { k: '#17191d' },
+      frames: [{ name: 'blink', ops: [{ op: 'fill', color: '#fff' }] }] };
+    args = { project, changes: [item.paint] };
+  } else args = { project: await jsonFile(inside(root, item.input)) };
+  if (item.changesFile) args.changes = await jsonFile(inside(root, item.changesFile));
+  if (item.frames) Object.assign(args, { frames: item.frames, grid: true });
+  let gridText;
+  const info = JSON.parse(await runTool({ ...item, args, check(parts) {
+    assert.ok(parts.some(part => part.type === 'image' && decodePNG(Buffer.from(part.data, 'base64')).height > 0));
+    if (item.frames) gridText = parts.find(part => part.type === 'text' && part.text.startsWith('Palette-key grids'))?.text;
+  } }, cwd));
+  const revisionFile = inside(cwd, 'exports/.revisions/' + info.revision + '.json');
+  if (item.paint) {
+    const saved = await jsonFile(revisionFile);
+    assert.deepEqual(saved.frames[0].pixels, item.paint.value);
+    assert.equal(info.frames.changed[0]?.pixels ?? info.frames.changed.pixels, 1);
+  } else if (item.changesFile) {
+    assert.ok(info.edits.length && info.frames.changed.length);
+    assert.deepEqual(await jsonFile(revisionFile), await jsonFile(products.get(item.result).file));
+    products.set('edited-revision', { id: info.revision, file: revisionFile });
+  } else {
+    assert.equal(info.revision, prior.id);
+    const cliGrid = JSON.parse(execFileSync(process.execPath, [cli, 'inspect', revisionFile, '--frames', item.frames.join(','), '--grid'], { cwd, encoding: 'utf8' }));
+    assert.ok(gridText, 'MCP must return the selected palette-key grids');
+    assert.deepEqual(cliGrid.grids.map(g => g.frame), item.frames);
+    for (const { frame, rows } of cliGrid.grids) {
+      const block = gridText.split('\n\n').find(text => text.startsWith(frame + '\n'));
+      const pixels = block.split('\n').slice(-rows.length).map(row => row.replace(/^\s*\d+  /, ''));
+      assert.deepEqual(pixels, rows);
+    }
+  }
+}
+
+async function runCompileExample(item, cwd, supplied, products) {
+  const args = { ...item.options };
+  const prior = products.get('compile-example');
+  if (item.study) {
+    if (item.study === 'source') args.source = await jsonFile(inside(supplied, 'model.stack.json'));
+    else {
+      const id = prior[item.study];
+      await copy(inside(prior.cwd, 'exports/.revisions/' + id + '.json'), inside(cwd, 'exports/.revisions/' + id + '.json'));
+      args.revision = id;
+    }
+    if (item.study !== 'revision') args.poseSheet = await jsonFile(inside(supplied, 'study.json'));
+  } else if (item.chain === 'normal-base') args.project = await jsonFile(path.join(root, 'examples/forest-spirit.json'));
+  else if (item.chain === 'use' || item.chain === 'normal-use') {
+    await copy(inside(prior.cwd, 'exports/.revisions/' + prior.revision + '.json'), inside(cwd, 'exports/.revisions/' + prior.revision + '.json'));
+    if (item.chain === 'use') args.revision = prior.revision;
+    else args.source = { format: 'pixelforge-normals', version: 1, recipe: { revision: prior.revision } };
+  } else if (item.preset) args.preset = item.preset;
+  else if (item.suppliedFile) args.source = await jsonFile(inside(supplied, item.suppliedFile));
+  else {
+    args.source = item.document ?? await jsonFile(path.join(root, 'examples', item.filename ?? compileExamples[item.kind] + '.' + item.kind + '.json'));
+    if (item.kind === 'normals') await copyFile(path.join(root, 'examples', args.source.recipe), inside(cwd, args.source.recipe));
+  }
+  const info = JSON.parse(await runTool({ ...item, args, check(parts) {
+    if (item.secondImage) assert.equal(parts.filter(part => part.type === 'image').length, 2);
+  } }, cwd));
+  if (item.chain === 'normal-base' || item.chain === 'save' || item.study === 'source') products.set('compile-example', { ...info, cwd });
+  if (item.study && item.study !== 'revision') {
+    assert.match(info.sourceRevision, /^[0-9a-f]{12}$/);
+    if (item.study === 'sourceRevision') assert.equal(info.revision, prior.revision);
+  }
+  if (item.options?.sequence) {
+    const sequence = await jsonFile(inside(info.directory, 'sequence/sequence.json'));
+    assert.equal(info.sequence.frames, sequence.frames);
+    assert.ok(item.kind === 'bodies' ? sequence.figures : sequence.ended);
+    const files = (await readdir(inside(info.directory, 'sequence'))).filter(name => name.endsWith('.png')).sort();
+    assert.equal(files.length, sequence.frames);
+    const image = decodePNG(await readFile(inside(info.directory, 'sequence/' + files[0])));
+    assert.deepEqual([image.width, image.height], [sequence.width, sequence.height]);
+  } else if (item.options?.slices) {
+    const recipe = await jsonFile(inside(cwd, 'exports/.revisions/' + info.revision + '.json'));
+    const names = recipe.frames.map(frame => frame.name);
+    assert.equal(names[0], 'slice-0');
+    assert.deepEqual(recipe.animations.slices.frames, names);
+  } else if (item.tool === 'pixel_render') {
+    assert.equal(info.revision, prior.revision);
+    await checkOutput(inside(info.directory, 'twin-ripple.png'));
+  }
+}
+
+async function runReviewExample(item, cwd, supplied) {
+  const args = { ...item.options };
+  let project = await jsonFile(path.join(root, 'examples/forest-spirit.json'));
+  if (item.camp) {
+    args.scene = item.camp;
+    for (const [source, dest] of [['meadow.autotile.json', 'meadow.json'], ['campfire.fluid.json', 'campfire.json']]) {
+      execFileSync(process.execPath, [cli, 'compile', path.join(root, 'examples', source), '--out', dest], { cwd });
+    }
+    for (const [src, dest] of [['forest-spirit.json', 'spirit.json'], ['forest-spirit-normal.json', 'spirit-normal.json']])
+      await copyFile(path.join(root, 'examples', src), inside(cwd, dest));
+  } else if (item.material) {
+    const [recipe, normal] = item.material;
+    project = await jsonFile(inside(supplied, recipe));
+    args.normal = await jsonFile(inside(supplied, normal));
+    await copyFile(inside(supplied, recipe), inside(cwd, recipe));
+    args.project = project;
+  } else if (item.frameCounts) {
+    project.animations = Object.fromEntries(Object.entries(item.frameCounts).map(([name, count]) =>
+      [name, { frames: Array.from({ length: count }, (_, index) => project.frames[index % project.frames.length].name) }]));
+    args.project = project;
+  } else if (item.character || item.preset) {
+    args.source = await jsonFile(path.join(root, 'examples', (item.preset ?? 'hero') + '.poses.json'));
+  } else if (item.tool === 'pixel_scene') {
+    args.scene = { format: 'pixelforge-scene', version: 1, name: 'room', width: 72, height: 48,
+      assets: { actor: project }, instances: [{ name: 'actor', asset: 'actor', at: [12, 16] }] };
+  } else if (item.tool !== 'pixel_compile') args.project = project;
+  const info = JSON.parse(await runTool({ ...item, args, check(parts) {
+    if (item.tool !== 'pixel_validate') assert.ok(parts.find(part => part.type === 'image'), item.command);
+  } }, cwd));
+  if (item.camp && args.export) await checkOutput(inside(info.directory, 'scene.tscn'));
+  if (item.camp && args.gif) await checkOutput(info.gif.file);
+  if (item.material) {
+    for (const suffix of ['.normal.png', '.normal_y_up.png', '.canvas.tres', '.tres']) await checkOutput(inside(info.directory, project.name + suffix));
+  }
+  if (args.draftViews) for (const [part, angles] of Object.entries(args.draftViews)) {
+    assert.deepEqual(Object.keys(info.drafts[part].views).sort(), angles.map(String).sort());
+  }
+  if (args.view === 'walks') assert.deepEqual(info.walkReview.clips.map(c => c.direction).sort(), ['down', 'left', 'right', 'up']);
+  if (args.frames) assert.equal(info.frames, args.frames);
+  if (args.expect) assert.equal(info.check.ok, true, JSON.stringify(info.check));
+  if (args.fps) assert.ok(info.frameGrid.animations);
+  if (args.scale && item.tool === 'pixel_render') {
+    const recipe = await jsonFile(inside(cwd, 'exports/.revisions/' + info.revision + '.json'));
+    assert.equal(recipe.sheet.scale, args.scale);
+  }
+}
+
+async function runReferenceExample(item, cwd, products) {
+  const project = { version: 1, name: 'badge', width: 2, height: 2, palette: { a: '#123456' },
+    frames: [{ name: 'on', duration: 100, ops: [{ op: 'pixel', x: 0, y: 0, color: 'a' }] },
+      { name: 'off', duration: 100, ops: [] }], animations: { idle: { frames: ['on', 'off'] } } };
+  const prior = products.get('reference-example');
+  const args = {};
+  if (item.input === 'data' || item.input === 'path') {
+    const src = path.join(root, 'examples/sprite-walk.png');
+    if (item.input === 'data') args.data = (await readFile(src)).toString('base64');
+    else { args.path = 'sprite-walk.png'; await copyFile(src, inside(cwd, args.path)); }
+  } else if (item.input === 'project') args.project = project;
+  else if (item.input === 'preset') args.preset = 'smoke-puff';
+  else {
+    await copy(prior.file, inside(cwd, 'exports/.revisions/' + prior.id + '.json'));
+    if (item.input === 'revision') args.revision = prior.id;
+    else args.scene = { format: 'pixelforge-scene', version: 1, name: 'room', width: 4, height: 4,
+      assets: { badge: { revision: prior.id } }, instances: [{ name: 'badge', asset: 'badge', at: [1, 1] }] };
+  }
+  if (item.tool === 'pixel_patch') args.changes = [{ paint: 'frames[on]', value: [{ x: 1, y: 1, color: 'a' }] }];
+  if (item.withGif) args.gif = {};
+  const info = JSON.parse(await runTool({ ...item, args, check(parts) {
+    if (item.tool !== 'pixel_validate') assert.ok(parts.some(part => part.type === 'image'));
+  } }, cwd));
+  if (item.tool === 'pixel_validate' || item.tool === 'pixel_patch') {
+    const file = inside(cwd, 'exports/.revisions/' + info.revision + '.json');
+    const result = await jsonFile(file);
+    if (item.tool === 'pixel_patch') assert.deepEqual(result.frames[0].pixels, args.changes[0].value);
+    else {
+      assert.deepEqual(result, args.project ?? await jsonFile(prior.file));
+      products.set('reference-example', { id: info.revision, file });
+    }
+    if (item.tool === 'pixel_patch' && item.input === 'revision') products.set('reference-example', { id: info.revision, file });
+  } else if (item.tool === 'pixel_import') {
+    const recipe = await jsonFile(inside(cwd, 'exports/.revisions/' + info.revision + '.json'));
+    const png = decodePNG(await readFile(path.join(root, 'examples/sprite-walk.png')));
+    const frame = renderProject(recipe).frames[0];
+    assert.deepEqual(Buffer.from(frame.data), Buffer.from(png.data));
+    assert.deepEqual([recipe.width, recipe.height], [png.width, png.height]);
+  } else if (item.tool === 'pixel_render') {
+    await checkOutput(inside(info.directory, project.name + '.png'));
+    if (item.withGif) await checkOutput(inside(info.directory, 'gifs/idle.gif'));
+  }
+}
+
 // Play the quick start with its own recipe and paint operation. Each call opens a fresh server
 // and receives only the earlier revision file and, for PNG import, the exported first frame.
 async function runQuickStep(item, cwd, supplied, products) {
@@ -1094,6 +1553,20 @@ async function runPage(page, text, tmp, skipsSeen) {
         count++;
         continue;
       }
+      if (item.clientArgs) {
+        const args = [...item.clientArgs];
+        if (args[0] === 'cmd') assert.deepEqual(args.splice(0, 2), ['cmd', '/c']);
+        if (args[0] === 'node') assert.deepEqual(args.splice(0, 2), ['node', '/absolute/path/to/Pixelbolt/bin/pixelbolt.js']);
+        else assert.deepEqual(args.splice(0, 3), ['npx', '-y', 'pixelbolt@latest']);
+        assert.deepEqual(args.slice(0, -1), ['mcp', '--out']);
+        assert.ok(path.posix.isAbsolute(args.at(-1)) || path.win32.isAbsolute(args.at(-1)));
+        args[args.length - 1] = inside(cwd, 'configured exports');
+        const project = { version: 1, name: 'one', width: 1, height: 1, frames: [{ name: 'one', ops: [] }] };
+        const reply = JSON.parse(await runTool({ ...item, tool: 'pixel_validate', launchArgs: args, args: { project } }, cwd));
+        assert.deepEqual(await jsonFile(inside(args.at(-1), '.revisions/' + reply.revision + '.json')), project);
+        count++;
+        continue;
+      }
       if (item.indexServer) {
         const out = inside(cwd, 'exports');
         const syntax = item.command.slice(item.command.indexOf('mcp --out '))
@@ -1123,6 +1596,31 @@ async function runPage(page, text, tmp, skipsSeen) {
       }
       if (item.poseTool) {
         await runPoseTool(item, cwd, supplied, products);
+        count++;
+        continue;
+      }
+      if (item.exportExample) {
+        await runExportExample(item, cwd);
+        count++;
+        continue;
+      }
+      if (item.editExample) {
+        await runEditExample(item, cwd, products);
+        count++;
+        continue;
+      }
+      if (item.compileExample) {
+        await runCompileExample(item, cwd, supplied, products);
+        count++;
+        continue;
+      }
+      if (item.reviewExample) {
+        await runReviewExample(item, cwd, supplied);
+        count++;
+        continue;
+      }
+      if (item.referenceExample) {
+        await runReferenceExample(item, cwd, products);
         count++;
         continue;
       }
