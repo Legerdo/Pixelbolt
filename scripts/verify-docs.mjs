@@ -145,6 +145,42 @@ function remainingCli(page, text, found) {
   }
 }
 
+// The pose walkthroughs print small JSON argument templates. Their four placeholders
+// refer to outputs of earlier calls. All remaining values come directly from the example.
+function poseToolExamples(line, section) {
+  const cases = [];
+  const cutout = section === 'Cutout walks from a PNG';
+  if (cutout && line.includes('call \x60pixel_import\x60 with')) {
+    for (const [, field] of line.matchAll(/\x60(path|data)\x60/g))
+      cases.push({ tool: 'pixel_import', form: field, command: 'pixel_import ' + field + ' with cutout' });
+  }
+  const spans = [...line.matchAll(/\x60([^\x60]+)\x60/g)].map(match => match[1]);
+  if (spans.includes('pixel_inspect')) {
+    for (const template of spans.filter(span => /^\{(?:source,|revision,|"source":|"revision":)/.test(span) && /\b(?:walks|motion)\b/.test(span))) {
+      const parsed = JSON.parse(template.replace('<pose source>', '"<source>"')
+        .replace(/([{,]\s*)(source|revision|metadata)(?=\s*[,}])/g, '$1"$2":"<$2>"')
+        .replace(/([{,]\s*)(\w+)\s*:/g, '$1"$2":'));
+      cases.push({ tool: 'pixel_inspect', template: parsed, command: 'pixel_inspect ' + template });
+    }
+    if (cutout && line.includes('as \x60track\x60 on')) {
+      const fields = spans.filter(span => /^(?:view|animation):/.test(span));
+      const template = Object.assign({ revision: '<sourceRevision>', track: JSON.parse(spans.find(s => s.startsWith('{"part":'))) },
+        ...fields.map(field => JSON.parse('{' + field.replace(/^(\w+):/, '"$1":') + '}')));
+      cases.push({ tool: 'pixel_inspect', template, command: 'pixel_inspect track ' + fields.join(', ') });
+    }
+  }
+  const metadata = spans.find(s => /^metadata:\s*true$/.test(s));
+  if (metadata && spans.includes('pixel_compile')) {
+    cases.unshift({ tool: 'pixel_compile', template: { source: '<source>', metadata: true }, command: 'pixel_compile ' + metadata });
+    if (cutout) cases.push({ tool: 'pixel_inspect', template: { revision: '<revision>', metadata: '<metadata>', view: 'walks' },
+      command: 'pixel_inspect walks with the compiled revision and companion metadata' });
+  }
+  const draft = spans.find(s => s.startsWith('draftViews: {'));
+  if (draft && spans.includes('pixel_compile')) cases.push({ tool: 'pixel_compile', command: 'pixel_compile ' + draft,
+    template: { source: '<source>', draftViews: JSON.parse(draft.slice(draft.indexOf(':') + 1)) } });
+  return cases.map(item => ({ ...item, poseTool: true, cutout }));
+}
+
 function examples(page, text) {
   const found = [];
   let fence = null, start = 0, section;
@@ -169,6 +205,9 @@ function examples(page, text) {
           found.push({ line: i + 1, tool: 'pixel_help', command: 'pixel_help topic ' + topic + ' with name all',
             args: { topic, name: 'all' }, check(_parts, answer) { assert.match(answer, /^# /); assert.ok(answer.includes('\n### ')); } });
         }
+      }
+      if (page === 'docs/agent-guide.md' || page === 'docs/art-workflow.md') {
+        for (const item of poseToolExamples(line, section)) found.push({ line: i + 1, ...item });
       }
       if (page === 'docs/agent-quick-start.md' && section === 'The tools' && /^\d+\. /.test(line)) {
         for (const match of line.matchAll(/\*\*\x60(pixel_\w+)\x60\*\*(?: \x60(\{[^\x60]+\})\x60)?/g)) {
@@ -394,8 +433,9 @@ async function userInputs(page, text, dir) {
     const manifest = chapter.match(/a cutout manifest for the bundled .*?`(examples\/[^`]+\.png)` is:\n\n```json\n([\s\S]*?)\n```/i);
     saved.set('cuts.json', manifest[2]);
     await copyFile(inside(root, manifest[1]), path.join(dir, 'sprite.png'));
-    // The reader supplies a mask of visible pixels on their own drawing.
-    saved.set('track.json', JSON.stringify({ part: 'body', rects: [[19, 9, 1, 1]] }));
+    const track = chapter.match(/\x60(\{[^\x60]+\})\x60 as \x60track\.json\x60/);
+    assert.ok(track, 'the walkthrough must supply a mask for its example sprite');
+    saved.set('track.json', track[1]);
     execFileSync(process.execPath, [cli, 'import', 'sprite.png', '--out', 'imported.pixel.json'], { cwd: dir });
   }
   if (page === 'docs/agent-quick-start.md') {
@@ -548,7 +588,7 @@ async function runTool(item, cwd, products) {
     assert.ok(image && products.has(item.compareImage), 'expected both contact sheets');
     assert.deepEqual(Buffer.from(image.data, 'base64'), await readFile(products.get(item.compareImage).file));
   }
-  if (item.tool === 'pixel_compile') {
+  if (item.tool === 'pixel_compile' && args.draftViews === undefined) {
     const info = JSON.parse(answer);
     assert.equal(info.ok, true);
     assert.match(info.revision, /^[\da-f]{12}$/);
@@ -562,7 +602,14 @@ async function checkReply(argv, reply, cwd, command) {
   assert.equal(reply.ok, true, command);
   if (argv[0] === 'inspect' && argv.includes('--motion')) {
     assert.equal(reply.motion.animation, atFlag(argv, '--motion'));
-    if (argv.includes('--track')) assert.ok(reply.motion.cutout.track, 'missing pixel tracking results');
+    if (argv.includes('--track')) {
+      const track = reply.motion.cutout.track;
+      assert.ok(track, 'missing pixel tracking results');
+      if (command.includes('hero.poses.json --motion walk-left --track track.json')) {
+        assert.equal(track.checked, 4);
+        assert.ok(track.passed && track.steps.every(step => step.visible === 4));
+      }
+    }
   }
   if (argv[0] === 'inspect' && argv.includes('--rotate')) {
     assert.equal(reply.frames, atFlag(argv, '--rotate').split(',').length - 2);
@@ -869,6 +916,63 @@ async function runShareExample(item, cwd) {
   }
 }
 
+async function runPoseTool(item, cwd, supplied, products) {
+  const prior = products.get('cutout-import'), compiled = products.get(item.cutout ? 'cutout-compiled' : 'rig-compiled');
+  const args = {};
+  if (item.tool === 'pixel_import') {
+    const bytes = await readFile(inside(supplied, 'sprite.png'));
+    if (item.form === 'data') args.data = bytes.toString('base64');
+    else { args.path = 'sprite.png'; await copyFile(inside(supplied, args.path), inside(cwd, args.path)); }
+    args.cutout = await jsonFile(inside(supplied, 'cuts.json'));
+    args.name = 'hero';
+  } else {
+    for (const [key, value] of Object.entries(item.template)) {
+      if (value === '<source>') args[key] = await jsonFile(item.cutout ? prior.sourceFile : path.join(root, 'examples/hero.poses.json'));
+      else if (value === '<metadata>') args[key] = compiled.metadata;
+      else if (value === '<sourceRevision>' || value === '<revision>') {
+        const stored = value === '<sourceRevision>' ? prior : compiled;
+        const id = value === '<sourceRevision>' ? stored.sourceRevision : stored.revision;
+        await copy(inside(stored.directory, 'exports/.revisions/' + id + '.json'), inside(cwd, 'exports/.revisions/' + id + '.json'));
+        args[key] = id;
+      } else args[key] = value;
+    }
+  }
+  const answer = JSON.parse(await runTool({ ...item, args, check(parts) {
+    assert.ok(parts.some(part => part.type === 'image' && decodePNG(Buffer.from(part.data, 'base64')).width > 0), item.command);
+  } }, cwd));
+  if (item.tool === 'pixel_import') {
+    assert.match(answer.revision, /^[0-9a-f]{12}$/);
+    assert.match(answer.sourceRevision, /^[0-9a-f]{12}$/);
+    const source = await jsonFile(answer.sourceFile);
+    assert.equal(source.format, 'pixelforge-poses');
+    assert.deepEqual(source, await jsonFile(inside(cwd, 'exports/.revisions/' + answer.sourceRevision + '.json')));
+    if (prior) assert.deepEqual([answer.revision, answer.sourceRevision], [prior.revision, prior.sourceRevision]);
+    products.set('cutout-import', { ...answer, directory: cwd });
+  } else if (args.metadata === true) {
+    assert.ok(answer.metadata);
+    products.set(item.cutout ? 'cutout-compiled' : 'rig-compiled', { ...answer, directory: cwd });
+  } else if (args.draftViews) {
+    for (const [name, degrees] of Object.entries(args.draftViews)) {
+      for (const degree of degrees) assert.ok(answer.drafts[name].views[degree].rows.length);
+    }
+    assert.equal(answer.revision, undefined);
+  } else if (args.view === 'walks') {
+    const cutout = await jsonFile(inside(supplied, 'cuts.json'));
+    const facings = Object.keys(cutout.views);
+    for (const [facing, view] of Object.entries(cutout.views)) {
+      if (view.mirror) facings.push({ left: 'right', right: 'left' }[facing]);
+    }
+    assert.deepEqual(answer.walkReview.clips.map(clip => clip.direction).sort(), facings.sort());
+  } else {
+    assert.equal(answer.motion.animation, args.animation);
+    if (args.track) {
+      const tracked = answer.motion.cutout.track;
+      assert.equal(tracked.checked, 4);
+      assert.ok(tracked.passed && tracked.steps.every(step => step.visible === 4));
+    }
+  }
+}
+
 // Play the quick start with its own recipe and paint operation. Each call opens a fresh server
 // and receives only the earlier revision file and, for PNG import, the exported first frame.
 async function runQuickStep(item, cwd, supplied, products) {
@@ -963,6 +1067,11 @@ async function runPage(page, text, tmp, skipsSeen) {
         assert.deepEqual(await readFile(expected), await readFile(inside(data, 'copy.png')));
         assert.equal(report.saved.length, 1);
         assert.ok(path.isAbsolute(report.saved[0].path) && path.isAbsolute(report.directory));
+        count++;
+        continue;
+      }
+      if (item.poseTool) {
+        await runPoseTool(item, cwd, supplied, products);
         count++;
         continue;
       }
