@@ -11,11 +11,9 @@ const shared = {
   crypto: 'readonly', btoa: 'readonly', atob: 'readonly'
 };
 const nodeGlobals = {
-  ...shared,
   process: 'readonly', Buffer: 'readonly', global: 'readonly', setImmediate: 'readonly', clearImmediate: 'readonly'
 };
 const browserGlobals = {
-  ...shared,
   window: 'readonly', document: 'readonly', navigator: 'readonly', location: 'readonly', history: 'readonly',
   localStorage: 'readonly', sessionStorage: 'readonly', requestAnimationFrame: 'readonly', cancelAnimationFrame: 'readonly',
   Image: 'readonly', ImageData: 'readonly', HTMLCanvasElement: 'readonly', OffscreenCanvas: 'readonly', Option: 'readonly',
@@ -26,22 +24,28 @@ const browserGlobals = {
   createImageBitmap: 'readonly', FileReader: 'readonly', self: 'readonly', postMessage: 'readonly'
 };
 
+const nodeFiles = ['src/**/*.js', 'bin/**/*.js', 'scripts/**/*.js', 'scripts/**/*.mjs'];
+const browserFiles = ['studio/**/*.js', 'src/runtime.js', 'src/mcp-app.js', 'playground/**/*.js'];
+const browserQA = 'scripts/qa-quality-lab.mjs';
+
 export default [
   {
-    files: ['src/**/*.js', 'bin/**/*.js', 'scripts/**/*.js', 'scripts/**/*.mjs'],
-    languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: nodeGlobals },
+    files: [...nodeFiles, ...browserFiles],
+    languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: shared },
     rules: { 'no-undef': 'error' }
   },
   {
-    // Browser scripts and QA scripts that pass functions evaluated inside a browser page.
-    files: ['studio/**/*.js', 'src/runtime.js', 'src/mcp-app.js', 'playground/**/*.js', 'scripts/qa-quality-lab.mjs'],
-    languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: { ...nodeGlobals, ...browserGlobals } },
-    rules: { 'no-undef': 'error' }
+    files: nodeFiles,
+    ignores: [...browserFiles, browserQA],
+    languageOptions: { globals: nodeGlobals }
   },
   {
-    // Pure browser files must never see Node-only globals (process, Buffer, global, setImmediate).
-    files: ['studio/**/*.js', 'src/runtime.js', 'src/mcp-app.js', 'playground/**/*.js'],
-    languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: browserGlobals },
-    rules: { 'no-undef': 'error' }
+    files: browserFiles,
+    languageOptions: { globals: browserGlobals }
+  },
+  {
+    // This Node script passes functions to a browser page for evaluation.
+    files: [browserQA],
+    languageOptions: { globals: { ...nodeGlobals, ...browserGlobals } }
   }
 ];

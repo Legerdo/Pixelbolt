@@ -60,7 +60,15 @@ jobs:
         if: runner.os != 'Linux' || matrix.node != 22
       - name: Check for undeclared identifiers (no-undef)
         if: runner.os == 'Linux' && matrix.node == 24
-        run: npm run lint:undef
+        run: |
+          npm run lint:undef
+          for file in studio/studio.js src/runtime.js src/mcp-app.js playground/render.js; do
+            if echo 'void document; void process;' | npx --yes eslint@10.0.0 --config scripts/eslint-undef.config.mjs --stdin --stdin-filename "$file" --format json > "$RUNNER_TEMP/browser-lint.json"; then
+              echo "The browser lint allowed process in $file"
+              exit 1
+            fi
+            node -e "const assert = require('node:assert/strict'); const [{messages}] = require(process.argv[1]); assert.equal(messages.length, 1); assert.equal(messages[0].ruleId, 'no-undef'); assert.match(messages[0].message, /'process'/);" "$RUNNER_TEMP/browser-lint.json"
+          done
       - name: Compile the large figure under a bounded heap
         run: node --max-old-space-size=48 --max-semi-space-size=4 scripts/bench-figure-memory.mjs
       - run: npm pack --dry-run
