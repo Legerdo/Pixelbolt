@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
+import { createBundle } from '../src/export.js';
 import { encodePNG } from '../src/png.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -339,6 +340,38 @@ try {
     await rm(manifest);
     await mkdir(manifest);
   });
+
+  await check('MCP refuses an existing saveAs destination before exporting', cwd =>
+    toolFailure('pixel_render', { project, saveAs: { sheet: 'art.png' } }, cwd, /saveAs\.sheet/, /already exists/, /overwrite/),
+    cwd => writeFile(path.join(cwd, 'art.png'), 'existing sheet'));
+
+  // Windows refuses the long component when placing a copy. Ordinary POSIX users can instead deny directory writes.
+  if (process.platform === 'win32' || process.getuid() !== 0) {
+    await check('failed optional MCP copies retain the verified export and revision', async (cwd, delivered) => {
+      const target = process.platform === 'win32' ? 'closed/' + 'x'.repeat(300) + '.png' : 'closed/frame.png';
+      const problem = toolFailure('pixel_render', { project, overwrite: true,
+        saveAs: { sheet: 'new/sprites/coin.png', atlas: 'atlas.json', 'frames/turn-0.png': target }
+      }, cwd, /saveAs\.frames\/turn-0\.png/, /use its files/, /revision/);
+      assert.equal(problem.path, 'saveAs.frames/turn-0.png');
+      assert.match(problem.revision, /^[0-9a-f]{12}$/);
+      assert.equal(path.dirname(problem.directory), path.join(cwd, 'output'));
+      const expected = await createBundle(project), prefix = 'output/' + path.basename(problem.directory);
+      delivered.add(prefix);
+      for (const [file, bytes] of expected.files) {
+        assert.deepEqual(await readFile(path.join(problem.directory, file)), Buffer.from(bytes), file);
+        for (let part = file; part !== '.'; part = path.posix.dirname(part)) delivered.add(prefix + '/' + part);
+      }
+      const filename = 'output/.revisions/' + problem.revision + '.json';
+      assert.deepEqual(JSON.parse(await readFile(path.join(cwd, filename), 'utf8')), project);
+      const again = mcpRequest('tools/call', { name: 'pixel_validate', arguments: { revision: problem.revision } }, cwd);
+      assert.equal(JSON.parse(again.result.content[0].text).revision, problem.revision);
+      delivered.add(filename);
+    }, async cwd => {
+      await writeFile(path.join(cwd, 'atlas.json'), JSON.stringify({ frames: [], meta: { image: 'previous.png' } }));
+      await mkdir(path.join(cwd, 'output', '.revisions'), { recursive: true });
+      await mkdir(path.join(cwd, 'closed'), { mode: 0o555 });
+    });
+  }
 
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));

@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { PixelError, MAX_REQUEST_BYTES, CANVAS_SIDE, errorReply, isObject, renderProject, inspectProject, briefCells, briefComparison } from './core.js';
 import { createRevisionStore } from './revisions.js';
-import { writeFailure } from './write-group.js';
+import { ensureOutputFolder, removeEmptyOutputFolders, writeFailure } from './write-group.js';
 import { prepareStack } from './stack.js';
 import { encodePNG } from './png.js';
 import { writeBundle, embedBundleRecipe, outputSummary, describeAnimations, formatJSON } from './export.js';
@@ -327,12 +327,12 @@ export function createToolRunner({ directory, root, version }) {
     return REFUSALS[error.code] ?? (error.code ? `${/^\w+: ([^,]+)/.exec(error.message)?.[1] ?? 'the system refused it'}, ${error.code}` : error.message);
   };
   const writeSaves = async (saves, replace, bytesOf) => {
-    const staged = [], placed = [], backups = new Set(), kept = [];
+    const staged = [], placed = [], backups = new Set(), kept = [], folders = new Set();
     let writing;
     try {
       for (const item of saves) {
         writing = item;
-        await mkdir(path.dirname(item.destination), { recursive: true });
+        await ensureOutputFolder(path.dirname(item.destination), folders);
         staged.push(temporaryIn(path.dirname(item.destination)));
         await writeFile(staged.at(-1), bytesOf(item), { flag: 'wx' });
       }
@@ -368,6 +368,7 @@ export function createToolRunner({ directory, root, version }) {
     } finally {
       const keep = new Set(kept.map(step => step.backup));
       await Promise.all([...staged, ...[...backups].filter(file => !keep.has(file))].map(file => rm(file, { force: true })));
+      await removeEmptyOutputFolders(folders);
     }
   };
   return async function runTool(name, args, ui = false) {

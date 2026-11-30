@@ -13,6 +13,26 @@ const readEntry = file => lstat(file, { bigint: true }).catch(error => {
 });
 const same = (a, b) => a && b && a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs;
 
+// Record newly created folders for writers that have to undo a whole group.
+export async function ensureOutputFolder(folder, folders) {
+  // Record each successful mkdir, so even a failure halfway through a new path leaves no empty parents.
+  const missing = [];
+  for (let dir = folder; ; dir = path.dirname(dir)) {
+    try { await stat(dir); break; }
+    catch (error) {
+      if (error.code !== 'ENOENT' || path.dirname(dir) === dir) throw error;
+      missing.push(dir);
+    }
+  }
+  for (const dir of missing.reverse()) {
+    try { await mkdir(dir); folders.add(dir); }
+    catch (error) { if (error.code !== 'EEXIST' || !(await stat(dir)).isDirectory()) throw error; }
+  }
+}
+export async function removeEmptyOutputFolders(folders) {
+  for (const dir of [...folders].sort((a, b) => b.length - a.length)) await rmdir(dir).catch(() => {});
+}
+
 // Keep exclusive creation on volumes that do not support hard links.
 async function linkOrCopy(source, target) {
   try { await link(source, target); return true; }
@@ -43,19 +63,7 @@ export async function writeFileGroup(entries, force, groups) {
   let current;
   async function temporaryFolder(folder) {
     if (scratch.has(folder)) return scratch.get(folder);
-    // Record each successful mkdir, so even a failure halfway through a new path leaves no empty parents.
-    const missing = [];
-    for (let dir = folder; ; dir = path.dirname(dir)) {
-      try { await stat(dir); break; }
-      catch (error) {
-        if (error.code !== 'ENOENT' || path.dirname(dir) === dir) throw error;
-        missing.push(dir);
-      }
-    }
-    for (const dir of missing.reverse()) {
-      try { await mkdir(dir); folders.add(dir); }
-      catch (error) { if (error.code !== 'EEXIST' || !(await stat(dir)).isDirectory()) throw error; }
-    }
+    await ensureOutputFolder(folder, folders);
     const temp = await mkdtemp(path.join(folder, '.pixelbolt-'));
     scratch.set(folder, temp);
     return temp;
@@ -80,7 +88,7 @@ export async function writeFileGroup(entries, force, groups) {
   async function close() {
     for (const dir of scratch.values()) if (!retain.has(dir)) await rm(dir, { recursive: true, force: true });
     // A successful write keeps its folders. Only empty folders created by this call can be removed.
-    for (const dir of [...folders].sort((a, b) => b.length - a.length)) await rmdir(dir).catch(() => {});
+    await removeEmptyOutputFolders(folders);
   }
 
   try {
