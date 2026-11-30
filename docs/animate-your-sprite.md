@@ -71,24 +71,13 @@ node bin/pixelbolt.js inspect output/sprite-walk/rest.pixel.json --reference out
 
 Each left pose is its right pose mirrored whole, for example `{"name": "walk-left-contact-a", "mirror": "walk-contact-a"}`; with the origin at x = 16, pixel x goes to 31 - x. The left motions declare the generated pose names, so these mirrors replace the poses the templates would make: the left frames are the right frames' exact mirrors, not a second solved gait.
 
-The motion review measures a walk against `rig.rest`, and this rest faces right, so the left walk's review reports `kneeLift: false` (170° against a limit of 45°) though its frames are exact mirrors of a walk that passes. Until the review mirrors the rest itself, review a copy whose rest is mirrored. Save this as `output/sprite-walk/left-review.mjs`:
-
-```js
-import fs from 'node:fs';
-const source = JSON.parse(fs.readFileSync('output/sprite-walk/expanded.poses.json', 'utf8'));
-source.poses.push({ name: 'walk-rest-left', mirror: source.rig.rest });
-source.rig.rest = 'walk-rest-left';
-fs.writeFileSync('output/sprite-walk/review-left.poses.json', JSON.stringify(source), { flag: 'wx' });
-```
+Run the same review on the left walk. It measures knee lift from the rig's rest pose in the facing of each frame:
 
 ```sh
-node bin/pixelbolt.js inspect examples/sprite-walk.poses.json --motion walk-left --out output/sprite-walk/left-original-rest.png
-node bin/pixelbolt.js compile examples/sprite-walk.poses.json --expand --out output/sprite-walk/expanded.poses.json
-node output/sprite-walk/left-review.mjs
-node bin/pixelbolt.js inspect output/sprite-walk/review-left.poses.json --motion walk-left --out output/sprite-walk/left-mirrored-rest.png
+node bin/pixelbolt.js inspect examples/sprite-walk.poses.json --motion walk-left --out output/sprite-walk/left-motion.png
 ```
 
-The copy's review reports a knee lift of 34° and passes all seven checks, and every frame it plays is unchanged. Use it only to review; edit and export the original recipe.
+Both directions pass all seven checks and have a maximum knee lift of 34°.
 
 `--speed` on `inspect --motion` reviews **the same gait** at another travel speed; it doesn't make a new one. Without it the review uses the speed stored with the walk, here 24 px/s (-24 for the left walk). At 32 px/s this walk's feet slide 2.24 px and the slide check fails, as it should:
 

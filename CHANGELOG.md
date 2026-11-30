@@ -10,6 +10,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Fixes
 
+- Mirroring a walk now preserves its knee-lift measurement. The sprite-walk tutorial reviews both directions against the original rig and measures 34° on each side.
 - The workflow's first scene tilemap now draws its water and shore cells. Its legend used a dot, which is reserved for an empty cell.
 - The forced-export test now checks whether the filesystem can actually keep names differing only in case. It exercises that behavior on case-sensitive Linux, macOS and Windows directories and always checks that a user's `photo.PNG` survives export.
 - CLI tests now check the reported file locations with temporary folders both inside and outside the checkout. Twelve tests expected absolute paths for files the CLI reports relative to its working directory.
