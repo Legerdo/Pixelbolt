@@ -6,12 +6,23 @@ import { execFile } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { previewSource } from '../scripts/verify-docs.mjs';
+import { previewSource, runPage } from '../scripts/verify-docs.mjs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const cli = fileURLToPath(new URL('../bin/pixelbolt.js', import.meta.url));
 const run = promisify(execFile);
+
+test('documentation runs literal MCP calls in compact and JSON-RPC fences', async t => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-doc-tools-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const call = { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'pixel_help', arguments: { topic: 'example' } } };
+  const page = ['\x60\x60\x60', 'pixel_help {"topic":"schema"}', '\x60\x60\x60', '', '\x60\x60\x60json', JSON.stringify(call, null, 2), '\x60\x60\x60'].join('\n');
+  const skipped = [];
+  assert.equal(await runPage('docs/example.md', page, cwd, skipped), 2);
+  assert.deepEqual(skipped, []);
+  await assert.rejects(runPage('docs/example.md', page.replace('schema', 'unknown-doc-topic'), cwd, []), /docs\/example\.md:2 pixel_help[\s\S]*topic: expected/);
+});
 
 test("the README's figure commands preview, expand, draft and review the shipped rig", async t => {
   const page = await readFile(new URL('../README.md', import.meta.url), 'utf8');

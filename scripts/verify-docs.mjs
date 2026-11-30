@@ -14,7 +14,7 @@ import { createBundle } from '../src/export.js';
 import { BLOB_MASKS } from '../src/autotile.js';
 import { readEmbeddedRecipe, readShareLink } from '../src/share.js';
 import { decodePNG } from '../src/import.js';
-import { HELP_TOPICS, isSchema } from '../src/help.js';
+import { HELP_TOPICS, isSchema, SECTIONED } from '../src/help.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cli = path.join(root, 'bin/pixelbolt.js');
@@ -418,20 +418,242 @@ function referenceToolExamples(page, line) {
   return cases;
 }
 
+// llms.txt uses prose for several invocations. Capture the associated CLI example's
+// arguments where the MCP form names its fields but leaves their values to the reader.
+function indexToolExamples(line) {
+  const cases = [];
+  const add = item => cases.push(item);
+  if (line.startsWith('Canvas corrections:')) {
+    const change = JSON.parse(/add (\{.+?\}) to patch changes/.exec(line)[1]);
+    add({ tool: 'pixel_patch', command: 'pixel_patch ' + JSON.stringify(change), editExample: true, paint: change });
+  }
+  if (line.includes('pixel_compile') && !line.startsWith('MCP:')) {
+    const kind = /^(?:Rigid bodies|Crystal growth|Falling sand|Looping interference|[-] \[Fluid effects)/.exec(line);
+    if (kind) {
+      const format = { 'Rigid bodies': 'bodies', 'Crystal growth': 'crystal', 'Falling sand': 'powder',
+        'Looping interference': 'wave', '- [Fluid effects': 'fluid' }[kind[0]];
+      add({ tool: 'pixel_compile', kind: format, compileExample: true, command: 'pixel_compile ' + format });
+      if (line.includes('pixel_compile with sequence')) add({ tool: 'pixel_compile', kind: format, suppliedFile: 'clip.' + format + '.json',
+        compileExample: true, command: 'pixel_compile with sequence', options: { sequence: { fps: 30 } } });
+    }
+    if (line.includes('pixel_compile draftViews')) {
+      const [, part, angles] = /--draft-views (\w+):([\d,]+)/.exec(line);
+      add({ tool: 'pixel_compile', command: 'pixel_compile draftViews', reviewExample: true, character: true,
+        options: { draftViews: { [part]: angles.split(',').map(Number) } } });
+    }
+  }
+  if (line.includes('pixel_inspect source + view: motion')) {
+    const [, animation, speed] = /--motion (\w+) --speed (\d+)/.exec(line);
+    add({ tool: 'pixel_inspect', command: 'pixel_inspect source + view: motion', reviewExample: true, character: true,
+      options: { view: 'motion', animation, speed: Number(speed) } });
+  }
+  if (line.startsWith('MCP:')) {
+    for (const input of ['path', 'data']) add({ tool: 'pixel_import', command: 'pixel_import ' + input, referenceExample: true, input });
+    add({ tool: 'pixel_compile', command: 'pixel_compile preset', compileExample: true, preset: 'smoke-puff', kind: 'fluid' });
+    add({ tool: 'pixel_scene', command: 'pixel_scene with revision asset', referenceExample: true, input: 'revision-asset' });
+  }
+  for (const match of line.matchAll(/MCP (pixel_render(?: \/ pixel_scene)?) with "(gif|sequence)": (\{[^}]*\})/g)) {
+    for (const tool of match[1].split(' / ')) add({ tool, command: match[0], exportExample: true, options: { [match[2]]: JSON.parse(match[3]) } });
+  }
+  if (line.includes('MCP pixel_validate "fps"')) add({ tool: 'pixel_validate', command: 'pixel_validate fps', reviewExample: true,
+    options: { fps: Number(/validate <recipe\.json> --fps (\d+)/.exec(line)[1]) } });
+  return cases;
+}
+
+// A few paragraphs direct the reader from an explanation to a tool without printing JSON.
+function proseTools(page, line) {
+  const cases = [];
+  const add = (tool, flags = {}) => cases.push({ tool, command: tool + ' (prose example)', ...flags });
+  if (page === 'README.md' && line.includes("MCP's \x60pixel_help\x60. Write a recipe")) {
+    add('pixel_help', { args: {} });
+    add('pixel_inspect', { referenceExample: true, input: 'project' });
+  }
+  if (page === 'README.md' && line.startsWith('- **\x60pixel_inspect\x60**')) add('pixel_inspect', { referenceExample: true, input: 'project' });
+  if (page === 'README.md' && line.startsWith('- **\x60pixel_scene\x60**')) add('pixel_scene', { exportExample: true, options: { export: true } });
+  if (page === 'docs/agent-craft.md' && line.startsWith('| Learn the format ')) {
+    for (const [, topic] of line.slice(line.indexOf('topics such as')).matchAll(/\x60(\w+)\x60/g)) add('pixel_help', { args: { topic } });
+  }
+  if (page === 'docs/agent-guide.md' && line.includes('Use \x60pixel_patch\x60\'s \x60paint\x60')) {
+    add('pixel_patch', { referenceExample: true, input: 'project' });
+  }
+  if (page === 'docs/agent-guide.md' && line.includes('Use \x60pixel_inspect\x60 with a narrower selection')) {
+    add('pixel_inspect', { reviewExample: true, options: { frames: ['rest'], maxCells: 1 } });
+  }
+  if (page === 'docs/agent-guide.md' && line.includes('\x60pixel_inspect\x60 with \x60view: "motion"\x60 and the \x60animation\x60')) {
+    add('pixel_inspect', { reviewExample: true, options: { view: 'motion', animation: 'idle' } });
+  }
+  if (line.includes('\x60pixel_compile\x60 accepts \x60pixelforge-wave\x60 sources')) {
+    add('pixel_compile', { compileExample: true, kind: 'wave' });
+  }
+  if (page === 'docs/art-workflow.md' && line.includes('\x60pixel_compile\x60 (or \x60pixelbolt compile\x60) builds it')) {
+    add('pixel_compile', { compileExample: true, kind: /\x60pixelforge-(\w+)\x60/.exec(line)[1] });
+  }
+  if (page === 'docs/agent-guide.md' && line.includes('or \x60sequence\x60 on \x60pixel_compile\x60')) {
+    for (const kind of ['bodies', 'powder']) add('pixel_compile', { compileExample: true, kind,
+      suppliedFile: 'clip.' + kind + '.json', options: { sequence: { fps: 30 } } });
+  }
+  if (page === 'docs/agent-guide.md' && line.includes('send to \x60pixel_compile\x60 as \x60source\x60')) {
+    for (const [name, tool] of [['smoke-puff', 'pixel_compile'], ['coin', 'pixel_validate']]) {
+      add('pixel_help', { presetExample: true, name });
+      add(tool, { presetExample: true, name });
+    }
+  }
+  if (page === 'docs/game-integration.md' && line.includes('\x60pixel_scene\x60') && line.includes('tileset.tsx')) {
+    add('pixel_scene', { exportExample: true, options: { export: true }, tiledAssets: true });
+  }
+  if (page === 'docs/art-workflow.md' && line.includes('Renders report \x60lights\x60:')) {
+    add('pixel_scene', { reviewExample: true, lighting: true, options: {} });
+  }
+  if (page.startsWith('skills/') && line.includes('\x60pixel_help\x60 with \x60topic\x60 and \x60name\x60')) {
+    add('pixel_help', { args: { topic: 'craft', name: 'Rules' }, check(_parts, answer) { assert.match(answer, /## Rules\b/); } });
+  }
+  return cases;
+}
+
+function patchTableExamples(page, section, text, line) {
+  const groups = [];
+  if (page === 'docs/art-workflow.md' && line.startsWith('\x60pixel_patch\x60, CLI \x60patch\x60')) {
+    const sample = /accept these canvas-coordinate changes:\s+\x60\x60\x60json\n([\s\S]*?)\n\x60\x60\x60/.exec(text);
+    assert.ok(sample, 'missing regional changes array');
+    groups.push(JSON.parse(sample[1]));
+  }
+  if (section === 'Patching' && line.startsWith('| ') || section === 'Regional corrections and scope' && line.startsWith('Another canvas change')) {
+    for (const [, value] of line.matchAll(/\x60(\{"(?:set|insert|remove|paint|grid|move|recolor|cleanup)":[^\x60]+\})\x60/g)) {
+      // The first three rows illustrate the syntax with path and v as metavariables.
+      const change = value.startsWith('{"insert": path') ? value.replace(': path', ': "frames[blink].ops[0]"').replace(': v', ': {"op":"pixel","x":4,"y":4,"color":"k"}')
+        : value.replace(': path', ': "frames[blink].duration"').replace(': v', ': 200');
+      groups.push([JSON.parse(change)]);
+    }
+  }
+  return groups.flatMap(changes => ['cli', 'mcp'].map(via => ({ patchTable: true, via, changes,
+    ...(via === 'mcp' && { tool: 'pixel_patch' }), command: (via === 'cli' ? 'patch' : 'pixel_patch') + ' ' + JSON.stringify(changes) })));
+}
+
+// A tool mentioned by name in an architecture note, a command cross-reference or a
+// description of return fields is not a sample invocation. New uses outside these
+// particular passages must have executable examples or an explicit reason to skip.
+const toolReferences = [
+  ['README.md', /^(?:Codex and other Agent Plugins|\x60pixel_patch\x60 also supports)/, 'describes client paths or capabilities without a call payload'],
+  ['docs/PUBLISHING.md', /^(?:Agent Plugins clients start|The workspace defaults)/, 'explains the launcher and the destinations of saved copies'],
+  ['docs/agent-craft.md', /^\| (?:Check a recipe|See the frames|Edit|Export|Compile a source or preset|Scenes|Import a PNG) \|/, 'CLI-to-MCP name in the lookup table'],
+  ['docs/agent-guide.md', /^(?:Change a recipe with small edits|Large \x60pixel_render\x60 previews)/, 'explains returned revisions or preview limits'],
+  ['docs/agent-quick-start.md', /^\x60pixel_help\x60 with \x60topic\x60/, 'introduces the topic calls run from the following list'],
+  ['docs/art-workflow.md', /^(?:With \x60--out review.png --native\x60|Four things that catch people out)/, 'describes preview sampling or compiler warnings'],
+  ['docs/competitive-review.md', /^1\. \*\*Inspection and targeted corrections/, 'comparison of tool capabilities'],
+  ['docs/modules.md', /^(?:- \x60src\/(?:core|stack|resize|export|help|check|presets)\.js\x60|  \x60draftViews\x60 drafts)/, 'module ownership and return-value reference'],
+  ['docs/physics-model.md', /^An effect with \x60loop\x60/, 'explains simulation looping'],
+  ['llms.txt', /^(?:Quality review:|[-] \[Agent quick start\])/, 'describes the quick start or preview sampling']
+];
+
+function remainingMentions(page, text, found) {
+  let fence = false;
+  for (const [index, line] of text.split('\n').entries()) {
+    if (/^\s*\x60{3}/.test(line)) { fence = !fence; continue; }
+    if (fence) continue;
+    const lineNumber = index + 1;
+    const tools = new Set([...line.matchAll(/\bpixel_[a-z][a-z_]*\b/g)].map(match => match[0]));
+    for (const tool of tools) {
+      if (found.some(item => item.line === lineNumber && item.tool === tool)) continue;
+      const reason = toolReferences.find(([file, matching]) => file === page && matching.test(line))?.[2];
+      assert.ok(reason, page + ':' + lineNumber + ' unclassified MCP reference: ' + tool);
+      found.push({ line: lineNumber, command: tool, skip: reason });
+    }
+  }
+}
+
+// Option-only code spans are attached to the command the surrounding example describes.
+// References to optional tools and incomplete fragments are reported by location.
+function optionFragments(page, line) {
+  const examples = [];
+  for (const [, span] of line.matchAll(/\x60(--[a-z][\w-]* [^\x60]+)\x60/g)) {
+    let kind, skip;
+    if (/^--(?:node-archive|base|godot|tiled) /.test(span)) skip = 'option of the packaging, engine verification or repository scripts';
+    else if (span === '--grid --region') skip = 'names two flags without region coordinates; the guide also shows the complete command';
+    else if (span.startsWith('--out <new folder>')) kind = 'scene-export';
+    else if (span.startsWith('--out new.poses.json')) kind = 'expand';
+    else if (/^--(?:changes|image) |^--out sprite-v2\.json/.test(span)) kind = 'patch';
+    else if (/^--metadata (?:character\.meta\.json|meta\.json)$/.test(span)) kind = line.includes('compile --metadata meta.json') ? 'compile' : 'review-metadata';
+    else if (span.startsWith('--ground ')) kind = 'motion';
+    else if (span.startsWith('--view depth') || span.startsWith('--sheet ') && line.includes('gif <scene.json>')) kind = span.startsWith('--view') ? 'scene' : 'scene-gif';
+    else if (span.startsWith('--preview ')) kind = 'autotile';
+    else if (span.startsWith('--normal ')) kind = 'normal';
+    else if (/^--(?:expect|columns|gif-scale) /.test(span)) kind = 'render';
+    else if (/^--(?:only|keep) /.test(span)) kind = 'build';
+    else if (/^--(?:frame|atlas|name) /.test(span) || span === '--frames N' && /(PNG|import|sheet takes)/.test(line)) kind = 'import';
+    else if (/^--(?:loops|seconds|fit) /.test(span) || span === '--offset x,y' || (page === 'README.md' && span === '--step 2')) kind = 'sequence';
+    else if (span.startsWith('--port ')) kind = 'preview';
+    else if (span.startsWith('--time-limit ')) kind = 'server';
+    else if (span.startsWith('--dir ')) kind = 'skill';
+    else if (span.startsWith('--preset ') || span.startsWith('--sheet ') || span.startsWith('--background ') || span === '--scale <1-16>') kind = 'gif';
+    else if (span.startsWith('--metadata ') || span.startsWith('--draft-views ') || span.startsWith('--size ') || /^--frames (?:8|N)$/.test(span)) kind = 'compile';
+    else if (span.startsWith('--animation <name>') && (line.includes('--gif') || line.includes('gif --preset '))) kind = 'gif';
+    else if (/^--(?:port|frames|animation|region|scale|view|grid|step|every|native|diagnostics|out|layers|reference|guides|stack|under|beside) /.test(span)) kind = 'inspect';
+    else assert.fail(page + ' unclassified documented option: ' + span);
+    const opts = span.includes('--view silhouette|') ? span.slice('--view '.length).split('|').map(view => '--view ' + view) : [span];
+    for (const option of opts) examples.push({ command: span, option, kind, ...(skip ? { skip } : { optionExample: true }) });
+  }
+  return examples;
+}
+
+// Shell fences and inline code cover the commands in the Markdown guides. The plain-text
+// index also names two bare launchers and two commands without operands. A new unquoted
+// invocation needs a runnable case so it cannot fall between the two extractors.
+function remainingPlainCli(page, text, found) {
+  let fence = false;
+  for (const [index, line] of text.split('\n').entries()) {
+    if (/^\s*\x60{3}/.test(line)) { fence = !fence; continue; }
+    if (fence) continue;
+    const prose = line.replace(/\x60[^\x60]*\x60/g, ' ');
+    for (const match of prose.matchAll(/\b(?:node (?:bin\/|\/absolute\/[^ ]*\/)?pixelbolt\.js(?: [\w-]+)?|npx (?:-y )?pixelbolt@(?:<[^>]+>|[\w.-]+)|pixelbolt (?:validate|help|compile|inspect|render|mcp|build|presets|scene|skill|sequence|gif|share|import)\b)/g)) {
+      const command = match[0], number = index + 1;
+      if (found.some(item => item.line === number && item.command === command)) continue;
+      let reason;
+      if (page === 'llms.txt' && /^npx (?:-y )?pixelbolt@/.test(command) && /^(?: and reads the guides|, and never replaces)/.test(prose.slice(match.index + command.length))) {
+        reason = 'package launcher without a subcommand';
+      } else if (page === 'llms.txt' && /^(?:pixelbolt sequence|pixelbolt compile)$/.test(command) && /^(?:, or | or MCP)/.test(prose.slice(match.index + command.length))) {
+        reason = 'command name used as a cross-reference without its input';
+      }
+      assert.ok(reason, page + ':' + number + ' unclassified command in prose: ' + prose.slice(match.index, match.index + 95));
+      found.push({ line: number, command, skip: reason });
+    }
+  }
+}
+
+// Fenced tool examples may use the compact help form or the JSON-RPC tools/call envelope.
+// An unrecognized example that mentions a tool must be classified at its source location.
+function fencedTools(body, page, line) {
+  if (!/\bpixel_[a-z]/.test(body)) return [];
+  const compact = /^\s*(pixel_[\w]+)(?:\s+(\{[\s\S]*\}))?\s*$/.exec(body);
+  const json = value => {
+    try { return JSON.parse(value); }
+    catch (error) { throw new Error(page + ':' + line + ' invalid fenced MCP example: ' + error.message); }
+  };
+  const data = compact ? { name: compact[1], arguments: json(compact[2] ?? '{}') } : json(body);
+  return (Array.isArray(data) ? data : [data]).map(message => {
+    const call = message?.method === 'tools/call' ? message.params : message;
+    assert.match(call?.name ?? '', /^pixel_[a-z_]+$/, page + ':' + line + ' unclassified fenced MCP example');
+    return { line, command: call.name, tool: call.name, args: call.arguments ?? {} };
+  });
+}
+
 function examples(page, text) {
   const found = [];
   let fence = null, start = 0, section;
-  for (const [i, line] of text.split(/\r?\n/).entries()) {
+  const lines = text.split(/\r?\n/);
+  for (const [i, line] of lines.entries()) {
     if (/^```/.test(line)) {
+      if (fence !== null) found.push(...fencedTools(lines.slice(start + 1, i).join('\n'), page, start + 2));
       fence = fence === null ? line.slice(3).trim() : null;
       start = i;
-    } else if (['sh', 'bash', 'shell', 'console'].includes(fence) && line.trim() && !line.trimStart().startsWith('#')) {
+    } else if ((['sh', 'bash', 'shell', 'console'].includes(fence) || (fence === '' && /^\s*(?:node |npx |pixelbolt |claude |codex |npm |git )/.test(line)))
+        && line.trim() && !line.trimStart().startsWith('#')) {
       found.push({ line: i + 1, block: start, command: line.trim() });
     } else if (fence === 'yaml' && /^- run: npx pixelbolt@<version> build\b/.test(line.trim())) {
       found.push({ line: i + 1, command: line.trim().slice(7), build: true,
         ...(page === 'docs/game-integration.md' && { checkGuide: text.match(/^`--check` exits .*$/m)[0] }) });
     } else if (fence === null) {
       if (line.startsWith('## ')) section = line.slice(3).trim();
+      for (const item of optionFragments(page, line)) found.push({ line: i + 1, ...item });
       if (page === 'README.md' && line.startsWith('- **\x60pixel_help\x60**')) {
         const schema = /\x60(pixel_help \{[^\x60]+\})\x60 returns the complete recipe JSON Schema/.exec(line);
         assert.ok(schema, 'show how to get the whole recipe schema in the tool reference');
@@ -456,6 +678,42 @@ function examples(page, text) {
         for (const item of guideReviewExamples(page, line)) found.push({ line: i + 1, ...item });
       }
       for (const item of referenceToolExamples(page, line)) found.push({ line: i + 1, ...item });
+      if (page === 'docs/agent-quick-start.md' && section === 'More help' && line.startsWith('- \x60')) {
+        const spans = [...line.matchAll(/\x60([^\x60]+)\x60/g)].map(match => match[1]);
+        const topic = spans[0];
+        const help = (args, flags = {}) => found.push({ line: i + 1, tool: 'pixel_help', command: 'pixel_help ' + JSON.stringify(args), args, ...flags });
+        if (topic === 'workflow') {
+          for (const sample of spans.filter(s => s.startsWith('"'))) {
+            const name = JSON.parse(sample);
+            help({ topic, name }, { check(_parts, answer) { assert.ok(answer.toLowerCase().includes(name.toLowerCase()), name); } });
+          }
+        } else if (topic === 'schema') {
+          help({ topic }, { outline: true });
+          const key = /as JSON \(\x60([^\x60]+)\x60\)/.exec(line)[1];
+          help({ topic, name: key }, { check(_parts, answer) { assert.equal(JSON.parse(answer).type, 'array'); } });
+          help({ topic, name: 'all' }, { fullSchema: true });
+        } else if (topic === 'presets') {
+          const find = JSON.parse(spans.find(s => s.startsWith('"')));
+          help({ topic, find }, { check(_parts, answer) { assert.ok(answer.toLowerCase().includes(find)); } });
+          help({ topic: 'preset', name: 'smoke-puff' }, { check(_parts, answer) { assert.equal(JSON.parse(answer).source.format, 'pixelforge-fluid'); } });
+        } else if (topic === 'example') {
+          help({ topic }, { check(_parts, answer) { assert.ok(renderProject(JSON.parse(answer)).frames.length > 1); } });
+        } else if (isSchema(topic)) {
+          for (const schema of spans.slice(0, line.split(': the JSON Schema')[0].split(',').length)) {
+            assert.ok(isSchema(schema));
+            help({ topic: schema }, { outline: true });
+          }
+          const pair = /\x60(\w+)\x60 with \x60name: "([^"]+)"\x60/.exec(line);
+          help({ topic: pair[1], name: pair[2] }, { check(_parts, answer) { assert.ok(JSON.parse(answer).items.properties.shape); } });
+        } else {
+          assert.ok(SECTIONED.has(topic), 'unhandled quick start topic ' + topic);
+          help({ topic });
+        }
+      }
+      for (const item of proseTools(page, line)) found.push({ line: i + 1, ...item });
+      if (page === 'docs/agent-guide.md' || page === 'docs/art-workflow.md') {
+        for (const item of patchTableExamples(page, section, text, line)) found.push({ line: i + 1, ...item });
+      }
       if (page === 'docs/agent-quick-start.md' && section === 'The tools' && /^\d+\. /.test(line)) {
         for (const match of line.matchAll(/\*\*\x60(pixel_\w+)\x60\*\*(?: \x60(\{[^\x60]+\})\x60)?/g)) {
           const [, tool, shorthand] = match;
@@ -516,6 +774,7 @@ function examples(page, text) {
         assert.ok(saved, 'the index should show how to save an expanded pose source');
         found.push({ line: i + 1, command: saved[1], inline: true, expansion: true });
       }
+      if (page === 'llms.txt') for (const item of indexToolExamples(line)) found.push({ line: i + 1, ...item });
       if (page === 'llms.txt' && line.startsWith('Project builds:')) {
         for (const match of line.matchAll(/node bin\/pixelbolt\.js build\b|\bbuild --[\w-]+/g)) {
           found.push({ line: i + 1, command: match[0], build: true });
@@ -621,6 +880,8 @@ function examples(page, text) {
   if (page === 'README.md') found.push(...clientLaunchers(text));
   if (page === 'docs/art-workflow.md') found.push(workflowTilemap(text));
   remainingCli(page, text, found);
+  remainingMentions(page, text, found);
+  remainingPlainCli(page, text, found);
   return found.sort((a, b) => a.line - b.line);
 }
 
@@ -1282,6 +1543,13 @@ async function runExportExample(item, cwd) {
     if (opts.sequence.size === '1080p') assert.deepEqual([info.width, info.height], [1920, 1080]);
   }
   if (opts.export) await checkOutput(inside(report.directory, 'scene.tscn'));
+  if (item.tiledAssets) {
+    const alignment = await jsonFile(inside(report.directory, 'alignment.json'));
+    assert.match(await readFile(inside(report.directory, alignment.tiled), 'utf8'), /<map\b/);
+    for (const asset of Object.values(alignment.assets)) {
+      assert.match(await readFile(inside(report.directory, asset.tiled), 'utf8'), /<image source="color\.png"/);
+    }
+  }
   if (opts.view === 'depth') assert.ok(report.depth);
   if (opts.listFiles) assert.ok(report.files.includes('frames/blink.png'));
   if (opts.animation) {
@@ -1405,6 +1673,10 @@ async function runReviewExample(item, cwd, supplied) {
     args.scene = { format: 'pixelforge-scene', version: 1, name: 'room', width: 72, height: 48,
       assets: { actor: project }, instances: [{ name: 'actor', asset: 'actor', at: [12, 16] }] };
   } else if (item.tool !== 'pixel_compile') args.project = project;
+  if (item.lighting) {
+    args.scene = await jsonFile(path.join(root, 'examples/forest-spirit-lit.scene.json'));
+    for (const pass of ['forest-spirit.json', 'forest-spirit-normal.json']) await copyFile(path.join(root, 'examples', pass), inside(cwd, pass));
+  }
   const info = JSON.parse(await runTool({ ...item, args, check(parts) {
     if (item.tool !== 'pixel_validate') assert.ok(parts.find(part => part.type === 'image'), item.command);
   } }, cwd));
@@ -1417,7 +1689,10 @@ async function runReviewExample(item, cwd, supplied) {
     assert.deepEqual(Object.keys(info.drafts[part].views).sort(), angles.map(String).sort());
   }
   if (args.view === 'walks') assert.deepEqual(info.walkReview.clips.map(c => c.direction).sort(), ['down', 'left', 'right', 'up']);
-  if (args.frames) assert.equal(info.frames, args.frames);
+  if (args.view === 'motion') assert.equal(info.motion.animation, args.animation);
+  if (item.lighting) assert.equal(info.lights.length, args.scene.lighting.lights.length);
+  if (typeof args.frames === 'number') assert.equal(info.frames, args.frames);
+  if (Array.isArray(args.frames)) assert.equal(info.cells.length, args.frames.length);
   if (args.expect) assert.equal(info.check.ok, true, JSON.stringify(info.check));
   if (args.fps) assert.ok(info.frameGrid.animations);
   if (args.scale && item.tool === 'pixel_render') {
@@ -1467,6 +1742,135 @@ async function runReferenceExample(item, cwd, products) {
   } else if (item.tool === 'pixel_render') {
     await checkOutput(inside(info.directory, project.name + '.png'));
     if (item.withGif) await checkOutput(inside(info.directory, 'gifs/idle.gif'));
+  }
+}
+
+async function runPresetExample(item, cwd, products) {
+  if (item.tool === 'pixel_help') {
+    const info = JSON.parse(await runTool({ ...item, args: { topic: 'preset', name: item.name } }, cwd));
+    assert.equal(info.name, item.name);
+    products.set('help-preset', info.source);
+  } else {
+    const source = products.get('help-preset');
+    const args = item.tool === 'pixel_compile' ? { source } : { project: source };
+    const info = JSON.parse(await runTool({ ...item, args }, cwd));
+    assert.match(info.revision, /^[0-9a-f]{12}$/);
+  }
+}
+
+async function runPatchTable(item, cwd, products) {
+  const frames = ['still', 'blink', 'run-2'].map(name => ({ name, duration: 100,
+    ops: [{ op: 'rect', x: 9, y: 7, w: 3, h: 2, color: 'g' }, { op: 'pixel', x: 10, y: 7, color: 'k' }, { op: 'pixel', x: 22, y: 18, color: 'h' }],
+    layers: [{ name: 'plume', ops: [{ op: 'pixel', x: 1, y: 2, color: 's' }] }] }));
+  const project = { version: 1, name: 'actor', width: 32, height: 54, palette: { k: '#212', g: '#389', h: '#edc', s: '#345' }, symbols: { stump: ['k'] }, frames };
+  const key = 'table-' + JSON.stringify(item.changes);
+  if (item.via === 'cli') {
+    await writeFile(inside(cwd, 'actor.json'), JSON.stringify(project));
+    await writeFile(inside(cwd, 'edits.json'), JSON.stringify(item.changes));
+    const report = JSON.parse(execFileSync(process.execPath, [cli, 'patch', 'actor.json', '--changes', 'edits.json', '--out', 'edited.json'], { cwd, encoding: 'utf8' }));
+    assert.ok(report.ok && report.edits.length === item.changes.length);
+    const edited = await jsonFile(inside(cwd, 'edited.json'));
+    assert.notDeepEqual(edited, project);
+    products.set(key, edited);
+  } else {
+    const report = JSON.parse(await runTool({ ...item, args: { project, changes: item.changes } }, cwd));
+    assert.deepEqual(await jsonFile(inside(cwd, 'exports/.revisions/' + report.revision + '.json')), products.get(key));
+    assert.equal(report.edits.length, item.changes.length);
+  }
+}
+
+// One input exposes every selector in the inspection syntax. Auxiliary examples live in
+// the call's folder, so standard input, relative paths and protected outputs work as published.
+async function runOptionExample(item, cwd) {
+  const write = (name, value) => writeFile(inside(cwd, name), JSON.stringify(value));
+  const names = ['a', 'b', 'flash-1', 'walk-1', 'body', 'plate', 'fin', 'tile'];
+  const frames = names.map((name, index) => ({ name, duration: 100, layers: [
+    { name: 'body', ops: [{ op: 'rect', x: index, y: 2, w: 3, h: 4, color: 'm' }] },
+    { name: 'head', ops: [{ op: 'pixel', x: index + 1, y: 1, color: 'm' }] }] }));
+  const project = { version: 1, name: 'sample', width: 32, height: 32, palette: { m: '#452' }, frames,
+    animations: Object.fromEntries(['idle', 'walk', 'run'].map(name => [name, { frames: names }])) };
+  await write('sample.json', project);
+  const rig = path.join(root, 'examples/hero.poses.json');
+  const sprite = 'sample.json';
+  let option = item.option;
+  const bindings = { '<json>': '{"horizon":3}', '<n>': '4', '<frame count>': '8', '<frame>': 'body', '<1-16>': '2',
+    '<atlas.json>': 'sheet.atlas.json', '<file>': 'normal.json', '<new.png>': 'preview.png', '<seconds>': '30',
+    '<new.json>': 'metadata.json', '<new folder>': 'exported', '<frames.png>': 'frames.png', '<name>': item.kind === 'gif' && option.startsWith('--preset ') ? 'smoke-puff' : 'idle',
+    '<folder>': 'kept', '<ground.json>': 'ground.json', '<tile>': 'tile', '<colour>': '"#17191d"' };
+  option = option.replace(/<[^>]+>/g, key => { assert.ok(Object.hasOwn(bindings, key), key); return bindings[key]; })
+    .replace('x,y,w,h', '4,6,8,6').replace('--offset x,y', '--offset 0,0').replace('--step n', '--step 2')
+    .replace('--offset k', '--offset 1').replace('--loops n', '--loops 1').replace('--seconds s', '--seconds 0.2')
+    .replace('--ground row', '--ground 31').replace('--frames N', '--frames 2').replace('--port N', '--port 0');
+  const flags = words(option), kind = item.kind;
+  const call = (args, input) => JSON.parse(execFileSync(process.execPath, [cli, ...args], {
+    cwd, encoding: 'utf8', input, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, HOME: cwd, USERPROFILE: cwd }
+  }));
+  let argv, stdin;
+  if (kind === 'inspect') {
+    argv = ['inspect', sprite];
+    if ((flags.includes('onion') || flags.includes('--every')) && !flags.includes('--animation')) argv.push('--animation', 'run');
+    for (const name of ['earlier.json', 'previous.json', 'ground.json', 'blue.json', 'green.json']) {
+      if (option.includes(name)) await write(name, { ...project, name: 'variant', palette: { m: '#8ab' } });
+    }
+  } else if (kind === 'render' || kind === 'normal') {
+    argv = ['render', sprite, '--out', 'bundle'];
+    if (kind === 'normal') await write('normal.json', { format: 'pixelforge-normals', version: 1, recipe: sprite });
+  } else if (kind.startsWith('scene')) {
+    const scene = { format: 'pixelforge-scene', version: 1, name: 'room', width: 32, height: 32, duration: 160,
+      assets: { actor: project }, instances: [{ name: 'actor', asset: 'actor', at: [0,0] }] };
+    await write('room.json', scene);
+    argv = kind === 'scene-gif' ? ['gif', 'room.json', '--out', 'room.gif'] : ['scene', 'room.json'];
+    if (kind === 'scene') argv.push('--image', 'scene.png');
+  } else if (kind === 'gif') argv = ['gif', ...(flags.includes('--preset') ? [] : [sprite]), '--out', 'clip.gif'];
+  else if (kind === 'sequence') argv = ['sequence', sprite, '--out', 'frames', '--fps', '30', '--size', '64x64'];
+  else if (kind === 'compile' || kind === 'expand') {
+    argv = ['compile', rig];
+    if (kind === 'expand') argv.push('--expand');
+    else if (!flags.includes('--draft-views')) argv.push('--out', 'compiled.json');
+  } else if (kind === 'autotile') argv = ['autotile', path.join(root, 'examples/meadow.autotile.json'), '--out', 'tiles.json'];
+  else if (kind === 'review-metadata' || kind === 'motion') {
+    if (kind === 'review-metadata') call(['compile', rig, '--out', 'compiled.json', ...flags]);
+    argv = ['inspect', kind === 'motion' ? rig : 'compiled.json', '--motion', 'run'];
+  } else if (kind === 'import') {
+    const strip = { ...project, width: 24, height: 24, frames: frames.slice(0, 2), animations: { idle: { frames: names.slice(0, 2) } } };
+    const bundle = await createBundle(strip);
+    for (const [key, file] of [['sample.png', 'sheet.png'], ['sample.atlas.json', 'sheet.atlas.json']])
+      await writeFile(inside(cwd, file), bundle.files.get(key));
+    argv = ['import', 'sheet.png', '--out', 'restored.json'];
+    if (flags.includes('--frames')) argv.push('--frame', '24x24');
+  } else if (kind === 'patch') {
+    const changes = [{ paint: 'frames[a]', value: [{ x: 7, y: 7, color: 'm' }] }];
+    argv = ['patch', sprite];
+    if (flags.includes('--changes')) stdin = JSON.stringify(changes);
+    else { await write('changes.json', changes); argv.push('--changes', 'changes.json'); }
+  } else if (kind === 'build') {
+    const entries = ['hero', 'torch', 'icon'].map(name => ({ name, file: name + '.json', outputs: [{ still: name + '.png', frame: 'a' }] }));
+    for (const entry of entries) await write(entry.file, { ...project, name: entry.name });
+    await write('pixelbolt.build.json', { entries });
+    argv = ['build'];
+  } else if (kind === 'server') {
+    const answer = JSON.parse(await runTool({ ...item, tool: 'pixel_validate', launchArgs: ['mcp', '--out', 'exports', ...flags], args: { project } }, cwd));
+    assert.deepEqual(await jsonFile(inside(cwd, 'exports/.revisions/' + answer.revision + '.json')), project);
+    return;
+  } else if (kind === 'preview') {
+    assert.deepEqual(await previewSource(['preview', sprite, ...flags], cwd), project);
+    return;
+  } else if (kind === 'skill') {
+    const dir = inside(cwd, '.agents/skills');
+    assert.deepEqual(flags, ['--dir', '%USERPROFILE%\\.agents\\skills']);
+    const reply = call(['skill', 'install', '--dir', dir]);
+    assert.equal(path.dirname(reply.skill), dir);
+    return;
+  } else assert.fail('unknown option example ' + kind);
+  argv.push(...flags);
+  const reply = call(argv, stdin);
+  assert.equal(reply.ok, true, item.command);
+  for (const flag of outputFlags.filter(flag => argv.includes(flag))) await checkOutput(inside(cwd, atFlag(argv, flag)));
+  if (flags.includes('--expect')) assert.equal(reply.check.ok, true);
+  if (flags.includes('--native') && flags.includes('--out')) await checkOutput(inside(cwd, 'review.native.png'));
+  if (kind === 'build') {
+    for (const entry of flags.includes('--only') ? ['hero', 'torch'] : ['hero', 'torch', 'icon']) await checkOutput(inside(cwd, entry + '.png'));
+    if (flags.includes('--keep')) assert.equal((await readdir(inside(cwd, 'kept'))).length, 3);
   }
 }
 
@@ -1530,7 +1934,7 @@ async function runQuickStep(item, cwd, supplied, products) {
   }
 }
 
-async function runPage(page, text, tmp, skipsSeen) {
+export async function runPage(page, text, tmp, skipsSeen) {
   const cases = examples(page, text);
   if (!cases.length) return 0;
   const supplied = await mkdtemp(path.join(tmp, 'inputs-'));
@@ -1624,6 +2028,21 @@ async function runPage(page, text, tmp, skipsSeen) {
         count++;
         continue;
       }
+      if (item.presetExample) {
+        await runPresetExample(item, cwd, products);
+        count++;
+        continue;
+      }
+      if (item.patchTable) {
+        await runPatchTable(item, cwd, products);
+        count++;
+        continue;
+      }
+      if (item.optionExample) {
+        await runOptionExample(item, cwd);
+        count++;
+        continue;
+      }
       if (item.quickStep) {
         await runQuickStep(item, cwd, supplied, products);
         count++;
@@ -1639,6 +2058,98 @@ async function runPage(page, text, tmp, skipsSeen) {
     } catch (cause) {
       throw new Error(where + ' ' + item.command + '\n' + cause.message, { cause });
     }
+  }
+  return count;
+}
+
+// Run the instructions from each guide's header. Every offered heading, part and whole-section
+// form must return that section of the shipped document, on the interface that printed it.
+async function generatedGuideHelp(tmp) {
+  let count = 0;
+  for (const topic of SECTIONED) {
+    const source = (await readFile(new URL(HELP_TOPICS[topic], new URL('../src/help.js', import.meta.url)), 'utf8')).replace(/\r\n/g, '\n');
+    const title = source.split('\n')[0];
+    for (const via of ['cli', 'mcp']) {
+      let printedTopic = topic;
+      const ask = async name => {
+        const cwd = await mkdtemp(path.join(tmp, 'guide-'));
+        count++;
+        return via === 'cli'
+          ? execFileSync(process.execPath, [cli, 'help', printedTopic, ...(name ? [name] : [])], { cwd, encoding: 'utf8' }).replace(/\r\n/g, '\n')
+          : await runTool({ tool: 'pixel_help', command: 'pixel_help ' + printedTopic + ' ' + (name ?? ''), args: { topic: printedTopic, name } }, cwd);
+      };
+      const outline = await ask();
+      const instruction = outline.split('\n').find(line => line.startsWith('> '));
+      const invocation = via === 'cli' ? /run pixelbolt help ([\w-]+) "<heading>"/ : /call pixel_help with topic "([\w-]+)" and name set to its heading/;
+      assert.ok(invocation.test(instruction), 'missing ' + via + ' heading instruction for ' + topic);
+      printedTopic = instruction.match(invocation)[1];
+      const headings = list => [...list.matchAll(/(?:^|; )([^;]+?) \(\d+ KB\)/g)].map(match => match[1]);
+      const sectionNames = headings(instruction.split(': ').at(-1));
+      assert.ok(sectionNames.length, instruction);
+      assert.equal((await ask('all')).trimEnd(), source.trimEnd());
+      for (const name of sectionNames) {
+        const answer = await ask(name);
+        assert.ok(answer.startsWith(title + '\n\n## ' + name + '\n'), via + ' ' + topic + ' ' + name);
+        const next = answer.split('\n').find(line => line.startsWith('> ') && line.includes('Its parts,'));
+        if (!next) continue;
+        const partNames = headings(next.split('as a section is: ')[1]);
+        assert.ok(partNames.length, next);
+        const wholeName = /\. "([^"]+ all)" is the whole section\./.exec(next)?.[1];
+        assert.ok(wholeName, next);
+        const whole = await ask(wholeName);
+        assert.ok(whole.startsWith(title + '\n\n## ' + name + '\n'));
+        for (const part of partNames) {
+          const section = await ask(part);
+          assert.ok(section.startsWith(title + '\n\n## ' + name + '\n\n### ' + part + '\n'),
+            via + ' help ' + topic + ' "' + part + '" opened a different section from "' + name + '"');
+          assert.ok(whole.includes('\n### ' + part + '\n'));
+        }
+      }
+    }
+  }
+  return count;
+}
+
+// Try the two ways a reader can look for a command or topic under the wrong heading,
+// then execute the corrective instruction returned by that interface.
+async function generatedHelpRedirects(tmp) {
+  let count = 0;
+  const fresh = () => mkdtemp(path.join(tmp, 'redirect-'));
+  const usage = execFileSync(process.execPath, [cli, 'help'], { cwd: await fresh(), encoding: 'utf8' });
+  count++;
+  const commands = new Set([...usage.matchAll(/^  pixelbolt ([a-z-]+)\b/gm)].map(match => match[1]));
+  assert.ok(commands.has('inspect'));
+  for (const command of commands) {
+    const result = spawnSync(process.execPath, [cli, 'help', command], { cwd: await fresh(), encoding: 'utf8' });
+    count++;
+    if (result.status === 0) continue;
+    assert.equal(result.status, 1);
+    if (command === 'help') {
+      const topic = /; topics: ([^,]+)/.exec(JSON.parse(result.stderr).error)?.[1];
+      assert.equal(topic, 'quickstart');
+      const quick = execFileSync(process.execPath, [cli, 'help', topic], { cwd: await fresh(), encoding: 'utf8' });
+      assert.match(quick, /^# /);
+      count++;
+      continue;
+    }
+    const hint = /run pixelbolt ([\w-]+) (--help)$/.exec(JSON.parse(result.stderr).error);
+    assert.ok(hint, result.stderr);
+    const output = execFileSync(process.execPath, [cli, ...hint.slice(1)], { cwd: await fresh(), encoding: 'utf8' });
+    count++;
+    assert.ok(output.includes('pixelbolt ' + command), command);
+  }
+  for (const mistaken of ['scenes', 'terrain']) {
+    const folder = await fresh();
+    const lines = [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'docs', version: '1' } } },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'pixel_help', arguments: { topic: 'schema', name: mistaken } } }];
+    const wire = execFileSync(process.execPath, [cli, 'mcp', '--out', 'exports'], { cwd: folder, input: lines.map(msg => JSON.stringify(msg)).join('\n') + '\n', encoding: 'utf8' });
+    const message = wire.trim().split('\n').map(line => JSON.parse(line)).find(msg => msg.id === 2);
+    assert.equal(message.result.isError, true);
+    const hint = /call pixel_help with topic "([^"]+)"(?: and name "([^"]+)")?$/.exec(JSON.parse(message.result.content[0].text).error);
+    assert.ok(hint, message.result.content[0].text);
+    const result = await runTool({ tool: 'pixel_help', command: 'pixel_help ' + hint[1], args: { topic: hint[1], name: hint[2] } }, await fresh());
+    assert.ok(result.startsWith('# ') || JSON.parse(result).type);
+    count += 2;
   }
   return count;
 }
@@ -1665,6 +2176,23 @@ async function generatedSchemaHelp(tmp) {
           assert.ok(name, 'the root schema should have an outline');
           terminal.push({ name, schema: JSON.parse(answer) });
           break;
+        }
+        if (!name) {
+          const sources = answer.split('\n').find(line => line.startsWith('Shipped sources in this format,'));
+          if (sources) {
+            const command = via === 'cli' ? /\(pixelbolt presets <name>\): (.+)\.$/ : /\(pixel_help with topic "preset" and name\): (.+)\.$/;
+            const names = command.exec(sources)?.[1].split(', ');
+            assert.ok(names?.length, sources);
+            for (const preset of names) {
+              const folder = await mkdtemp(path.join(tmp, 'preset-'));
+              const result = via === 'cli' ? execFileSync(process.execPath, [cli, 'presets', preset], { cwd: folder, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+                : await runTool({ tool: 'pixel_help', command: 'pixel_help preset ' + preset, args: { topic: 'preset', name: preset } }, folder);
+              const info = JSON.parse(result);
+              assert.equal(info.name, preset);
+              assert.equal(info.source.format, 'pixelforge-' + (topic === 'scenes' ? 'scene' : topic));
+              count++;
+            }
+          }
         }
         const heading = answer.split('\n').find(line => line.startsWith('> A schema'));
         const form = /To read one part as (JSON|an outline), /.exec(heading);
@@ -1695,7 +2223,7 @@ async function main() {
     let count = 0;
     for (const page of requested.length ? requested : files) {
       const text = (await readFile(path.join(root, page), 'utf8')).replace(/\r\n/g, '\n');
-      const checked = page === 'src/help.js' ? await generatedSchemaHelp(tmp) : await runPage(page, text, tmp, skipped);
+      const checked = page === 'src/help.js' ? await generatedSchemaHelp(tmp) + await generatedGuideHelp(tmp) + await generatedHelpRedirects(tmp) : await runPage(page, text, tmp, skipped);
       if (checked) console.log(page + ': ' + checked + ' passed');
       count += checked;
     }
