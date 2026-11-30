@@ -112,7 +112,9 @@ function examples(page, text) {
         const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
         const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
         const quick = page === 'docs/agent-quick-start.md' && /^(?:pixelbolt presets$|<command> --help|(?:pixelbolt |node bin\/pixelbolt\.js )?(?:validate|inspect|patch|render|gif|sequence|compile|autotile|scene|import|presets) )/.test(span);
-        if (page === 'docs/agent-guide.md' && section === 'Cutout walks from a PNG' && span.startsWith('pixelbolt ')) {
+        const tutorial = page === 'docs/animate-your-sprite.md' || page === 'docs/fix-one-frame.md'
+          || (page === 'docs/agent-guide.md' && section === 'Cutout walks from a PNG');
+        if (tutorial && span.startsWith('pixelbolt ')) {
           found.push({ line: i + 1, block: section, command: span });
         } else if (tool) found.push({ line: i + 1, tool: tool[1], command: span, args: JSON.parse(tool[2]) });
         else if (quick || help) found.push({ line: i + 1, block: 'inline-' + found.length, inline: true, command: span });
@@ -308,7 +310,17 @@ async function executeCommand(page, item, cwd, argv, script) {
   if (argv[0] === 'help' || argv.includes('--help') || argv[0] === 'presets') {
     assert.ok(stdout.trim(), 'expected help or preset text');
   } else if (script === cli) {
-    await checkReply(argv, JSON.parse(stdout), cwd, item.command);
+    const reply = JSON.parse(stdout);
+    await checkReply(argv, reply, cwd, item.command);
+    if (page === 'docs/animate-your-sprite.md' && atFlag(argv, '--view') === 'walks') {
+      const directions = reply.walkReview.clips.map(clip => clip.direction).sort();
+      assert.deepEqual(directions, ['down', 'left', 'right', 'up']);
+    }
+    if (page === 'docs/animate-your-sprite.md' && item.block === 'Four-direction walks from drawn parts' && argv[0] === 'render') {
+      const folder = inside(cwd, atFlag(argv, '--out'));
+      const resource = await readFile(inside(folder, reply.name + '.tres'), 'utf8');
+      for (const name of ['walk-down', 'walk-left', 'walk-right', 'walk-up']) assert.ok(resource.includes('"' + name + '"'), name);
+    }
   }
 }
 
