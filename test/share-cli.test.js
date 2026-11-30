@@ -91,6 +91,20 @@ function session(t, directory, baseDir = directory) {
   return { request, call, init: () => request('initialize', { protocolVersion: '2025-11-25' }) };
 }
 
+test('the share error for a sprite stack gives a working route to a link', async t => {
+  const cwd = await temp(t);
+  const stack = { format: 'pixelforge-stack', version: 1, name: 'block', palette: { k: '#123456' }, headings: [0], slices: [['kk', 'kk']] };
+  await writeFile(path.join(cwd, 'block.json'), JSON.stringify(stack));
+  const message = JSON.parse(cli(['share', 'block.json'], { cwd, status: 1 }).stderr).error;
+  const commands = /Run pixelbolt (compile <stack\.json> --out <new\.json>), then pixelbolt (share <new\.json>)\./.exec(message);
+  assert.ok(commands, message);
+  const args = template => template.replace('<stack.json>', 'block.json').replace('<new.json>', 'baked.json').split(' ');
+  cli(args(commands[1]), { cwd });
+  const shared = JSON.parse(cli(args(commands[2]), { cwd }).stdout);
+  const expected = JSON.parse(await readFile(path.join(cwd, 'baked.json'), 'utf8'));
+  assert.deepEqual(await readShareLink(shared.link), { version, kind: 'project', recipe: expected });
+});
+
 test('CLI render embeds source in every PNG only on request, preserving every other byte and plain stdout', async t => {
   const dir = await temp(t), coinFile = path.join(root, 'examples/coin.json'), coin = JSON.parse(await readFile(coinFile, 'utf8'));
   for (const [recipe, source] of [[coin, coinFile], [blink, '-']]) {
