@@ -566,6 +566,22 @@ test('a manifest named inside a folder that is not there says so', async t => {
   await assert.rejects(build(f.at('nowhere'), { init: true }), /does not exist/);
 });
 
+test('a recipe error found while rendering names its input and the field to fix', async t => {
+  const f = await fixture(t);
+  await f.put('art.json', { ...recipe, frmaes: [] });
+  for (const output of [{ sheet: 'out', scale: 2 }, { bundle: 'out' }, { still: 'one.png' }, { gif: 'one.gif' }]) {
+    await f.manifest([entry([output])]);
+    const report = f.command(1, 'build');
+    assert.equal(report.failed.length, 1);
+    const [problem] = report.failed;
+    assert.equal(problem.file, 'art.json');
+    assert.equal(problem.path, 'project.frmaes');
+    assert.match(problem.error, /unknown field/);
+    assert.equal(problem.entry, 'hero');
+    assert.equal(f.exists(Object.values(output)[0]), false);
+  }
+});
+
 test('a failed input retains its record, protects its references, and allows independent entries to finish', async t => {
   const f = await fixture(t), bad = entry([{ bundle: 'out' }]);
   await f.manifest([bad]);

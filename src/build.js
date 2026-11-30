@@ -437,7 +437,17 @@ async function renderEntry(entry, directory, options, result) {
   for (const out of entry.outputs.filter(out => out.inputs)) {
     try {
       out.bytes = await renderOutput(recipe, out, cache, result.stats);
-    } catch (error) { result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, out.where, out.options)) }); }
+    } catch (error) {
+      // Rendering can discover a bad recipe for the first time. Check the unmodified input
+      // on this error path so a scale or column override that alone broke export keeps its own path.
+      if (error instanceof PixelError && /^project(?:\.|$)/.test(error.path)) {
+        try { renderProject(recipe); } catch (cause) {
+          result.failed.push({ entry: entry.name, [entry.kind]: entry.input, ...errorReply(cause) });
+          continue;
+        }
+      }
+      result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, out.where, out.options)) });
+    }
   }
   if (cache.size) result.rendered.push(entry.name);
 }

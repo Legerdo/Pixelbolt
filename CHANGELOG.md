@@ -26,6 +26,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The runtime stacking guide now explains why a ramp-lit slice stack can match a baked heading’s outline and have different tones.
 - The effects guide shows how to align two slash layers so transparent pinholes stay closed as the effect fades.
 - A build check that finds a hand-edited or unrecorded file tells you how to keep it or deliberately replace it on a subsequent build.
+- Build errors found while rendering an invalid recipe identify its input and preserve the recipe field that needs correcting.
 - The skill and craft guide now pass the scene file when exporting a bundle. Their examples check the previews, GIF, Godot parallax planes and Tiled map.
 - The skill and authoring guide now use Lodekeeper’s shipped axle for their socket sweep. The CLI and MCP examples produce the same four-angle contact sheet.
 - The colour and normal passes of a shipped scene can now be retrieved by their filenames with `pixel_compile` or `pixelbolt presets`. The lit forest-spirit scene renders identically through either route.
