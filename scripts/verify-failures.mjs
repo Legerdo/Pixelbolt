@@ -378,6 +378,11 @@ try {
       cliFailure(args, cwd, /\.png/i, /\.json/i, /pixelbolt render/i));
   }
 
+  for (const flag of [[], ['--help'], ['-h']]) {
+    await check('unknown CLI command ' + ['vaildate', ...flag].join(' '), cwd =>
+      cliFailure(['vaildate', ...flag], cwd, /Unknown command: vaildate/, /pixelbolt (?:validate --)?help/));
+  }
+
   const tools = mcpRequest('tools/list', {}, root).result.tools;
   assert.ok(tools.some(tool => tool.name === 'pixel_render'));
   for (const { name } of tools) {

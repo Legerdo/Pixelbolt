@@ -237,8 +237,11 @@ function asksForHelp(args) {
 const NOTES = [['Options:', null], ['--embed-recipe on render', ['render', 'scene']], ['render and scene reply', ['render', 'scene', 'compile', 'autotile', 'import']],
 ['Palette references', null], ['Inspect:', ['inspect']], ['Patch accepts', ['patch']], ['GIF keeps', ['gif', 'render']], ['gif-frames reads', ['gif-frames']],
 ['Sequence writes', ['sequence']], ['Command results', null], ['Patch: --changes', ['patch']], ['Build reads', ['build']]];
-// One command's help: its usage lines and the notes about it. The whole help is 11 KB, which every `<command> --help`
-// used to print; a name that is no command gets all of it.
+function unknownCommand(command) {
+  const guess = meant(command, Object.keys(OPTIONS));
+  return new Error(`Unknown command: ${command}. ${guess ? 'Run pixelbolt ' + guess + ' --help.' : 'Run pixelbolt help.'}`);
+}
+// A recognized command's help contains its usage lines and the notes that apply to it.
 function commandHelp(command) {
   const lines = HELP.split('\n'), notesAt = lines.findIndex(line => line.startsWith('Options:')), usage = [], notes = [];
   let mine = false, about = null;
@@ -246,7 +249,7 @@ function commandHelp(command) {
     if (line.startsWith('  pixelbolt ')) mine = line.startsWith(`  pixelbolt ${command} `) || line.trimEnd() === `  pixelbolt ${command}`;
     if (mine && line.trim()) usage.push(line);
   }
-  if (!usage.length) return HELP;
+  if (!usage.length) throw unknownCommand(command);
   for (const line of lines.slice(notesAt)) {
     const start = NOTES.find(([words]) => line.startsWith(words));
     if (start) about = start[1];
@@ -521,7 +524,7 @@ try {
     // presets --find water splash: the words after the first belong to the search, quoted or not.
     if (command === 'presets' && typeof options.find === 'string' && positional.length) options.find = [options.find, ...positional.splice(0)].join(' ');
     if (positional.length > 1 && command !== 'validate') throw new Error(`Too many positional arguments for ${command}: ${positional.map(value => JSON.stringify(value)).join(' ')}. Quote a path that contains spaces. ${usageFor(command)}`);
-    if (!Object.hasOwn(OPTIONS, command)) throw new Error(`Unknown command: ${command}. Run pixelbolt help.`);
+    if (!Object.hasOwn(OPTIONS, command)) throw unknownCommand(command);
     for (const key of Object.keys(options)) if (!OPTIONS[command].includes(key)) throw new Error(`--${key} is not supported by ${command}${optionMiss(key, command)}`);
     if (['schema', 'mcp'].includes(command) && positional.length) throw new Error(`${command} does not accept a filename`);
     // Two inputs named - are refused before anything is read or made (import's file is a PNG, never stdin).
