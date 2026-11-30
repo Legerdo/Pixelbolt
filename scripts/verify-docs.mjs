@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBundle } from '../src/export.js';
 import { BLOB_MASKS } from '../src/autotile.js';
 import { decodePNG } from '../src/import.js';
+import { HELP_TOPICS } from '../src/help.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cli = path.join(root, 'bin/pixelbolt.js');
@@ -93,6 +94,20 @@ function examples(page, text) {
       found.push({ line: i + 1, block: start, command: line.trim() });
     } else if (fence === null) {
       if (line.startsWith('## ')) section = line.slice(3).trim();
+      // These guides show MCP arguments in consecutive code spans, e.g. pixel_help with
+      // topic "wave" and name "all". Run the printed combination and check its promised format.
+      const helpCalls = /`pixel_help` (?:topic `([\w-]+)`|with `topic: "([\w-]+)"`)(?: and `(name|find)(?:: "([^"]+)")?`)?/g;
+      for (const match of line.matchAll(helpCalls)) {
+        const [, bare, quoted, key, value] = match;
+        const args = { topic: bare ?? quoted };
+        if (key) args[key] = value ?? (key === 'find' ? 'torch' : 'Rules');
+        const promise = line.slice(match.index + match[0].length);
+        const fullSchema = /^ returns (?:their|the) (?:JSON )?schema\b/.test(promise);
+        found.push({ line: i + 1, tool: 'pixel_help', command: match[0], args, fullSchema });
+        if (fullSchema && /Omit `name` for an outline|The topic alone gives an outline/.test(promise)) {
+          found.push({ line: i + 1, tool: 'pixel_help', command: 'pixel_help topic ' + args.topic, args: { topic: args.topic }, outline: true });
+        }
+      }
       for (const [, span] of line.matchAll(/`([^`]+)`/g)) {
         const help = /^(?:pixelbolt |node bin\/pixelbolt\.js |npx -y pixelbolt@\S+ )?help(?: |$)/.test(span);
         const tool = /^(pixel_\w+) (\{.*\})$/.exec(span);
@@ -226,6 +241,12 @@ async function runTool(item, cwd) {
   assert.ok(reply?.result && !reply.result.isError, item.command + ': ' + String(JSON.stringify(reply)).slice(0, 500));
   const answer = reply.result.content.find(part => part.type === 'text')?.text;
   assert.ok(answer?.trim(), item.command);
+  if (item.fullSchema) {
+    const schema = new URL(HELP_TOPICS[item.args.topic], new URL('../src/help.js', import.meta.url));
+    assert.ok(answer.startsWith('{'), item.command + ' promises the schema but returned ' + answer.split('\n')[0]);
+    assert.deepEqual(JSON.parse(answer), await jsonFile(schema));
+  }
+  if (item.outline) assert.match(answer, /^# [^\n]+\n\n> A schema .*outlined\./);
   if (item.check) item.check(reply.result.content, answer);
   if (item.tool === 'pixel_compile') {
     const info = JSON.parse(answer);

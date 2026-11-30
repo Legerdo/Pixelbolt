@@ -4,7 +4,7 @@ Create a small, editable JSON recipe; validate it; render it; inspect the PNG pr
 
 For visual quality decisions, regional corrections, pose compilation, scenes, material passes and PNG interchange, follow the [art workflow](art-workflow.md). These are supported extensions around version-1 recipes, not permission prompts or aesthetic guarantees.
 
-For looping interference and portal interiors, see [baked wave effects](wave-effects.md). `pixel_compile` accepts `pixelforge-wave` sources, and `pixel_help` topic `wave` returns their schema. The studio preserves the editable source while exports contain ordinary sprite frames.
+For looping interference and portal interiors, see [baked wave effects](wave-effects.md). `pixel_compile` accepts `pixelforge-wave` sources, and `pixel_help` with `topic: "wave"` and `name: "all"` returns the JSON schema. The topic alone gives an outline. The studio preserves the editable source while exports contain ordinary sprite frames.
 
 ## Project
 
