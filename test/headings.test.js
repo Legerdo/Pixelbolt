@@ -57,6 +57,8 @@ test('a game picks the nearest heading, its frame, an animation there, and the h
   assert.deepEqual([[0, 1], [0, 5], [-1, 0], [0, -1], [3, 0], [-2, 1], [1, 2], [1, -3]].map(([x, y]) => headingToward(atlas, x, y)), [0, 0, 90, 180, 270, 90, 0, 180]);
   assert.deepEqual([[0, 1], [-1, 0], [1, 0], [0, -1], [-1, -5]].map(([x, y]) => headingToward(atlas, x, y, 'walk')), [0, 90, 0, 90, 90]);
   assert.throws(() => nearestHeading(atlas, NaN), /A heading is a number of degrees/);
+  const inherited = { meta: { headings: { animations: Object.create({ run: { 0: 'run-south' } }) } } };
+  assert.throws(() => headingAnimation(inherited, 'run', 0), /lists no headings for the animation: run/);
   assert.throws(() => headingAnimation(atlas, 'run', 0), /lists no headings for the animation: run/);
   assert.throws(() => headingToward(atlas, 0, 0), /not both zero/);
   const plain = { ...drawn }; delete plain.headings;

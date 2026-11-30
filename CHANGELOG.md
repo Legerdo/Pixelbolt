@@ -31,6 +31,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - A build that cannot replace an output identifies the affected file and tells how to retry in a writable location.
 - Closing an MCP connection after the last tool result lets the idle worker exit normally.
 - CI checks the error reply and the complete output folder for 194 failure cases across every CLI command and MCP tool.
+- Canvas heading lookups now reject animation names absent from the atlas, including names inherited from JavaScript objects.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
