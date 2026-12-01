@@ -370,6 +370,8 @@ claude plugin install pixelbolt --marketplace skulitom/Pixelbolt
 
 Inside a session, `/plugin install pixelbolt --marketplace skulitom/Pixelbolt` does the same from Claude Code 2.1.275. On older versions, add the marketplace first with `claude plugin marketplace add skulitom/Pixelbolt`, then run `claude plugin install pixelbolt@pixelbolt`. The plugin runs its own copy of `bin/pixelbolt.js` with your Node.js (20 or later), in the project folder you open in Claude Code: file references resolve inside that folder and exports go to its `output/` folder. Restart Claude Code after installing.
 
+**Gemini CLI extension.** Run `gemini extensions install https://github.com/skulitom/Pixelbolt` to install the MCP server and the pixel art skill. The extension uses Node.js 20 or newer and writes exports in your project's `output/` folder.
+
 **Codex plugin.** Codex installs the same repository as a plugin (checked with Codex 0.164):
 
 ```

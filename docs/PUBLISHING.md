@@ -74,7 +74,7 @@ Agent Plugins clients start a plugin's server in the plugin's own folder when it
 
 The [Gemini CLI gallery](https://geminicli.com/extensions/) lists public repositories that carry the `gemini-cli-extension` topic by itself: it crawls tagged repositories daily and reads `gemini-extension.json` at the root of the repository or the release archive. Its `version` should match the tag, as Gemini's docs ask, since Gemini CLI shows it; the tag check enforces that. `gemini extensions install https://github.com/skulitom/Pixelbolt` installs the latest release. Gemini CLI uses a release asset only when its name starts with the user's platform (`win32.`, `darwin.`, `linux.`) or when it is the release's only asset; otherwise it unpacks the tag's source archive, which carries `bin/pixelbolt.js`, the skill and the manifest. Keep two or more assets with no platform prefix: a lone `pixelbolt.mcpb` can't be unpacked, and Gemini CLI then installs a clone of `main` instead of the release. `gemini extensions validate .` checks the manifest in a checkout (checked with Gemini CLI 0.67.0 in November 2026).
 
-0.15.0 is the first release that carries the manifest: an install of 0.14.0's archive, which has none, fails. So add the `gemini-cli-extension` topic only once 0.15.0 is Latest, then add the install line to README.md and llms.txt.
+The first release with the extension manifest was 0.15.0. The repository carries the gallery topic, and README.md and llms.txt give the install command.
 
 ## Local build
 

@@ -73,6 +73,10 @@ test('the Gemini CLI extension runs its own copy of the server in the user\'s fo
   // and `gemini extensions install` unpacks that archive; the name is the installed folder's and the one users type.
   const gemini = JSON.parse(await readFile(path.join(root, 'gemini-extension.json')));
   assert.equal(gemini.name, 'pixelbolt');
+  for (const file of ['README.md', 'llms.txt']) {
+    const guide = await readFile(path.join(root, file), 'utf8');
+    assert.ok(guide.includes('gemini extensions install https://github.com/skulitom/Pixelbolt'), `${file} gives the Gemini CLI install command`);
+  }
   assert.ok(gemini.description.length > 0);
   // No cwd: the server then starts in the folder Gemini CLI was opened in, so exports go to that project's output/,
   // as with the Claude Code plugin, and never into the installed extension.
