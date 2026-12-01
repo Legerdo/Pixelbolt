@@ -48,6 +48,16 @@ test('liquid emitter density rounds the local target to quarter cells', async ()
   assert.match(emitter.properties.density.description, /coverage/i);
 });
 
+test('a submerged rate emitter adds water only when a cell has room', async () => {
+  const emitter = { at: [8.5, 8.5], area: [1, 1], rate: 1, density: 1, velocity: [0.5, 0] };
+  const dry = waterWithEmitter(emitter), full = waterWithEmitter(emitter, [{ x: 0, y: 0, w: 16, h: 16 }]);
+  const before = full.particles;
+  assert.equal(dry.step().particles, 4);
+  assert.equal(full.step().particles, before);
+  const schema = await read('fluid.schema.json'), properties = schema.properties.effects.additionalProperties.properties.emitters.items.properties;
+  assert.match(properties.velocity.description, /full liquid cell.*no water/i);
+});
+
 golden.test('every fluid example compiles to its golden recipe, using only its palette and grid operations', async () => {
   const sources = (await readFile(path.join(root, 'scripts/generate-examples.js'), 'utf8')).match(/\.fluid\b/g);
   assert.ok(sources.length >= 1);
