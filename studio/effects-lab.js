@@ -5,7 +5,7 @@ import { compileEffects } from '/fx.js';
 import { renderProject, buildAtlas } from '/core.js';
 import { animationGIF } from '/gif.js';
 import { EFFECT_PRESETS, EFFECT_SLIDERS, effectOf, editedEffects } from '/effects-controls.js';
-import { $, toast, download, playButton } from '/page.js';
+import { $, toast, download, playButton, labControls, labError } from '/page.js';
 
 const canvas = $('canvas'), context = canvas.getContext('2d');
 const HOLD = 600, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -67,24 +67,26 @@ function showFrames() {
   $('warnings').textContent = mine.join('\n'); $('warnings').hidden = !mine.length;
   commands(); draw();
 }
+function failedRender(error) {
+  project = null; recipe = null; frames = []; metadata = null; warnings = []; $('warnings').hidden = true;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  labError(error, Boolean(preset), false);
+}
 // Compiles the source with the current settings. It runs on this page's thread; the presets take well under a second.
 function compile() {
   clearTimeout(timer);
-  const source = edited(), started = performance.now();
   try {
+    const source = edited(), started = performance.now();
     const compiled = compileEffects(source);
     $('status').dataset.ms = String(Math.round(performance.now() - started));
     recipe = compiled.recipe; metadata = compiled.metadata; warnings = compiled.warnings ?? []; project = renderProject(recipe);
     if (!project.animations[animation]) animation = Object.keys(project.animations)[0];
     $('error').hidden = true;
-    for (const id of ['gif', 'sheet', 'recipe']) $(id).disabled = false;
+    labControls(true, true);
     showAnimations(); showFrames();
-  } catch (error) {
-    $('error').textContent = error.message; $('error').hidden = false; $('warnings').hidden = true;
-    for (const id of ['gif', 'sheet', 'recipe']) $(id).disabled = true;
-  }
+  } catch (error) { failedRender(error); }
 }
-const later = () => { clearTimeout(timer); $('status').textContent = 'Compiling…'; timer = setTimeout(compile, 150); };
+const later = () => { clearTimeout(timer); project = null; recipe = null; frames = []; labControls(true, false); $('status').textContent = 'Compiling…'; timer = setTimeout(compile, 150); };
 
 function showSliders() {
   const values = settingsOf(base());
@@ -100,11 +102,13 @@ function showSliders() {
 }
 async function choose(entry) {
   const mine = ++version;
+  let installing = false;
   try {
     const response = await fetch(`/examples/${entry.file}.fx.json`);
     if (!response.ok) throw new Error(`Could not load ${entry.title}: HTTP ${response.status}`);
     const source = await response.json();
     if (mine !== version) return;
+    clearTimeout(timer); installing = true;
     preset = { ...entry, source }; settings = {}; metadata = null; position = 0;
     animation = Object.keys(source.effects)[0];
     $('name').textContent = entry.title; $('kind').textContent = entry.note;
@@ -112,7 +116,11 @@ async function choose(entry) {
     document.querySelectorAll('#presets .example').forEach(button => { const active = button.dataset.file === entry.file; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); });
     history.replaceState(null, '', `#${entry.file}`);
     showSliders(); compile();
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    if (mine !== version) return;
+    if (installing) { preset = null; failedRender(error); }
+    else labError(error, Boolean(preset), Boolean(project));
+  }
 }
 
 for (const entry of EFFECT_PRESETS) {

@@ -1447,6 +1447,48 @@ try {
     return `the grid at ${shown} px`;
   });
 
+  for (const [lab, suffix, sourceButton] of [['fluid', '.fluid.json', 'fluid-source'], ['effects', '.fx.json', 'fx-source']]) {
+    await check(`the ${lab} lab recovers from failed loads and invalid compiles without offering stale exports`, async () => {
+      const page = await openPage();
+      try {
+        await page.page('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+          const fetchFile = window.fetch; let attempt = 0;
+          window.fetch = async (...args) => {
+            if (!new URL(args[0], location.href).pathname.endsWith(${JSON.stringify(suffix)})) return fetchFile(...args);
+            const mine = ++attempt;
+            if (mine === 1) return new Response('', { status: 503 });
+            if (mine === 4) await new Promise(resolve => { window.failEarlierLoad = () => resolve(); });
+            if (mine === 4) return new Response('', { status: 409 });
+            const response = await fetchFile(...args);
+            if (mine !== 3) return response;
+            const invalid = await response.json(); invalid.version = 0;
+            return Response.json(invalid);
+          };
+        })()` });
+        await page.goto(origin + '/' + lab + '.html');
+        const message = "document.querySelector('#error').textContent + ' ' + document.querySelector('#toast').textContent";
+        await page.until('(' + message + ").includes('503')", 'the initial HTTP failure');
+        const controls = ids => page.evaluate(JSON.stringify(ids) + ".map(id => document.getElementById(id).disabled)");
+        const outputs = ['gif', 'sheet', 'recipe', 'play'];
+        assert.ok((await controls([...outputs, 'reset', 'seed', sourceButton])).every(Boolean), 'the empty lab must disable controls that need a preset');
+        const first = '#presets button:first-child', second = '#presets button:nth-child(2)';
+        await page.click(first);
+        await page.until("!document.querySelector('#gif').disabled && document.querySelector('#error').hidden", 'a usable preset after the failed fetch');
+        assert.ok((await controls([...outputs, 'reset', 'seed', sourceButton])).every(off => !off));
+        await page.click(second);
+        await page.until("!document.querySelector('#error').hidden && document.querySelector('#error').textContent.includes('version')", 'the invalid source version to be identified');
+        assert.ok((await controls(outputs)).every(Boolean), 'a failed compile must not export or play the old result');
+        await page.click(first);
+        await page.until("typeof failEarlierLoad === 'function'", 'the earlier preset request to be held');
+        await page.click(second);
+        await page.until("document.querySelector('#error').hidden && !document.querySelector('#gif').disabled", 'the later preset to render');
+        await page.evaluate('failEarlierLoad()');
+        assert.equal(await page.evaluate('(' + message + ").includes('409')"), false);
+        assert.equal(await page.evaluate("document.querySelector('#presets button:nth-child(2)').getAttribute('aria-pressed')"), 'true');
+      } finally { await page.close(); await studio.page('Page.bringToFront'); }
+    });
+  }
+
   console.log('Playground');
   await walkPlayground({ check, openPage, root, app: options.app, origins });
 
