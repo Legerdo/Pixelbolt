@@ -1093,6 +1093,17 @@ try {
     }
     return seen.join(', ');
   });
+  await check('the Fluid lab names the canvas edge reached by the edited explosion', async () => {
+    await click('#presets .example[data-file="explosion"]');
+    await until(`location.hash === '#explosion' && document.getElementById('status').textContent.includes('simulated in')`, 'the explosion to simulate');
+    await evaluate(`(() => {
+      for (const [id, value] of Object.entries({ 'slider-strength': 1.5, 'slider-buoyancy': 0.28, 'slider-vorticity': 0.2, 'slider-dissipation': 0.1575, seed: 18 })) {
+        const input = document.getElementById(id); input.value = value; input.dispatchEvent(new Event(id === 'seed' ? 'change' : 'input', { bubbles: true }));
+      }
+    })()`);
+    await simulated();
+    assert.match(await text('status'), /Gas reaches the top edge\. For more margin, lower Strength or Rise/);
+  });
   await check('a slider reruns the simulation, and the GIF, sheet and edited source download', async () => {
     await click('#presets .example[data-file="torch"]');
     await until(`location.hash === '#torch' && document.getElementById('slider-buoyancy') !== null && document.getElementById('status').textContent.includes('simulated in')`, 'the torch to simulate');

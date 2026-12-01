@@ -86,6 +86,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Oversized fluid grids now explain how to export their pixels at a larger scale. Effects with more than 16 emitters explain how to split independent groups.
 - The fluid guide now explains the per-substep lightning growth, repeating live voltage schedule, supply resistance with several targets and initial water temperature limit.
 - A CLI render gives shell commands for patching and inspecting its delivery. Patch suggestions include the JSON list to save and the exported recipe to edit.
+- The Fluid lab names the canvas edges reached by visible gas and suggests slider or emitter changes to leave a margin.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

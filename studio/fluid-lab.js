@@ -4,7 +4,7 @@
 import { compileFluid } from '/fluid.js';
 import { renderProject, buildAtlas } from '/core.js';
 import { animationGIF } from '/gif.js';
-import { FLUID_PRESETS, fluidEffect, fluidSliders, editedSource } from '/fluid-controls.js';
+import { FLUID_PRESETS, fluidEffect, fluidSliders, editedSource, gasEdgeNote } from '/fluid-controls.js';
 import { $, toast, download, playButton } from '/page.js';
 
 const canvas = $('canvas'), context = canvas.getContext('2d');
@@ -61,6 +61,8 @@ function compile() {
     const animation = project.animations[effectName], effect = compiled.metadata.effects[effectName], colors = new Set();
     for (const frame of project.frames) for (let i = 0; i < frame.data.length; i += 4) if (frame.data[i + 3]) colors.add(frame.data[i] << 16 | frame.data[i + 1] << 8 | frame.data[i + 2]);
     $('status').textContent = `${animation.frames.length} frames of ${project.frames[0].duration} ms · ${animation.loop ? 'loops seamlessly' : 'plays once'} · ${colors.size} palette colours · ${effect.particles ? `${effect.particles} particles · ` : ''}simulated in ${ms} ms in this browser`;
+    const edge = gasEdgeNote(effect, source.width, source.height);
+    if (edge) $('status').textContent += ` · ${edge}`;
     $('error').hidden = true;
     for (const id of ['gif', 'sheet', 'recipe']) $(id).disabled = false;
     draw();

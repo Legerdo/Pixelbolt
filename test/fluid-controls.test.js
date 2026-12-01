@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FLUID_PRESETS, FLUID_SLIDERS, fluidEffect, fluidSliders, sliderValue, editedSource } from '../studio/fluid-controls.js';
+import { FLUID_PRESETS, FLUID_SLIDERS, fluidEffect, fluidSliders, sliderValue, editedSource, gasEdgeNote } from '../studio/fluid-controls.js';
 import { compileFluid } from '../src/fluid.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,6 +49,19 @@ test('sliderValue clamps and snaps as a range input does', () => {
   assert.equal(sliderValue(slider, -1), 0);
   assert.equal(sliderValue({ min: 0, max: 8, step: 0.1 }, 16), 8);
   assert.equal(sliderValue({ min: 0.25, max: 2, step: 0.05 }, 1), 1);
+});
+
+test('stronger gas presets report which canvas edges their fluid touches', async () => {
+  const all = await presets();
+  for (const [file, edges] of [['explosion', 'top edge'], ['steam-vent', 'left and right edges'], ['smoke-puff', 'right edge']]) {
+    const { source } = all.find(entry => entry.file === file + '.fluid.json');
+    const values = Object.fromEntries(fluidSliders(source).map(slider => [slider.key, slider.initial(fluidEffect(source))]));
+    const edited = editedSource(source, { strength: 1.5, buoyancy: values.buoyancy + 0.1, vorticity: values.vorticity - 0.1, dissipation: values.dissipation + 0.02 }, 18);
+    const effect = Object.values(compileFluid(edited).metadata.effects)[0];
+    assert.ok(gasEdgeNote(effect, source.width, source.height).startsWith(`Gas reaches the ${edges}. For more margin, lower Strength`), file);
+  }
+  assert.equal(gasEdgeNote({ kind: 'gas', figures: { box: [null, [1, 1, 6, 6]] } }, 8, 8), '');
+  assert.equal(gasEdgeNote({ kind: 'liquid', figures: { box: [[0, 0, 7, 7]] } }, 8, 8), '');
 });
 
 test('a slider moved away from the preset writes its value into the edited source', async () => {

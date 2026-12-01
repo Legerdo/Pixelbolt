@@ -60,6 +60,16 @@ export const FLUID_SLIDERS = {
 };
 export const fluidEffect = source => Object.values(source.effects)[0];
 export const fluidSliders = source => { const effect = fluidEffect(source); return FLUID_SLIDERS[effect.kind !== 'liquid' ? 'gas' : effect.granular ? 'grains' : 'liquid']; };
+// The compiler measures the visible fluid before adding sparks and props. Each box includes its right and bottom pixels.
+export function gasEdgeNote(effect, width, height) {
+  if (effect.kind !== 'gas') return '';
+  const bounds = [0, 0, width - 1, height - 1];
+  const edges = ['left', 'top', 'right', 'bottom'].filter((_, side) =>
+    effect.figures.box.some(box => box && box[side] === bounds[side]));
+  if (!edges.length) return '';
+  return `Gas reaches the ${edges.join(' and ')} ${edges.length === 1 ? 'edge' : 'edges'}. For more margin, lower Strength${edges.includes('top') ? ' or Rise' : ''} or move the emitter inward.`;
+}
+
 const round = value => Math.round(value * 1000) / 1000;
 // The value a range input holds after being set to `value`: clamped to the range and snapped to the nearest step from
 // the minimum (the larger one on a tie), as browsers do, without binary rounding noise.
