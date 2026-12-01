@@ -591,6 +591,24 @@ test('by default every body that breaks has room for its pieces, and a crowd at 
   assert.ok(capped.warnings.some(warning => /^bodies\.effects\.e\.most: \d+ bodies broke into fewer pieces than asked, or not at all, because the effect holds at most 200 bodies; raise most$/.test(warning)), capped.warnings.join('\n'));
 });
 
+test('the work estimate charges the largest active grow power that can reach a body', () => {
+  const box = { name: 'box', shape: 'box', size: [6, 4], at: [10, 10], fill: 'w' };
+  const estimate = (options, bodies = [box]) => compileBodies(scene({ frames: 8, gravity: [0, 0], bodies, ...options }), { stats: true }).work.estimatedUpdates;
+  const event = (scale, frame = 1) => ({ body: 'box', power: 'grow', scale, frames: 8, frame });
+  const base = estimate({}), twice = estimate({ events: [event(2)] }), thrice = estimate({ events: [event(3)] });
+  assert.ok(base < twice && twice < thrice, JSON.stringify({ base, twice, thrice }));
+  assert.equal(estimate({ events: [event(2), event(3), event(3, 2)] }), thrice, 'active growth extends without multiplying');
+  assert.equal(estimate({ events: [event(3, 8)] }), base, 'the match ends before that event');
+  assert.equal(estimate({ pickups: [{ at: [10, 10], power: 'grow', scale: 2 }] }), twice);
+  const split = { body: 'box', frame: 1, power: 'split', count: 3 };
+  assert.equal(estimate({ events: [split], most: 3 }), estimate({ events: [split], most: 100 }), 'one split can only fill two extra slots');
+  assert.ok(estimate({ events: [split, event(3)] }) > estimate({ events: [split] }), 'copies can inherit growth');
+  const striker = { by: 'box', power: 'grow', scale: 2 };
+  assert.equal(estimate({ strikes: [striker] }), base, 'a strike grows the other body');
+  const pair = [box, { ...box, name: 'other', at: [24, 10] }];
+  assert.equal(estimate({ strikes: [striker] }, pair), estimate({ events: [{ ...event(2), body: 'other' }] }, pair));
+});
+
 test('the work estimate charges fixed bodies that events break as the free pieces they become', () => {
   // 64 fixed slabs, each broken by an event into 8 pieces that bounce for 255 frames: the pieces were free of charge,
   // so this ran for a minute, past MCP's time limit, instead of being refused up front.
