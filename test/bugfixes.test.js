@@ -16,6 +16,8 @@ import { startStudio } from '../src/server.js';
 import { createRevisionStore } from '../src/revisions.js';
 import { resolveReferences } from '../src/resolve.js';
 import { compileFluid } from '../src/fluid.js';
+import { readEffect } from '../src/fluid-source.js';
+import { createLiquid, fillLiquid, stepLiquid } from '../src/fluid-solvers.js';
 import { compileBodies } from '../src/bodies.js';
 import { compileStack } from '../src/stack.js';
 import { keepFrames } from '../src/resize.js';
@@ -227,7 +229,34 @@ test('fluid: liquid with heat + strand look layer without ice does not crash', (
   assert.equal(result.recipe.frames.length, 4);
 });
 
-test('fluid: smooth obstacle near top wall never pushes particles OOB or produces NaN energy', () => {
+test('liquid deflected upward by a smooth ramp meets the top wall or exits the canvas', () => {
+  const width = 8, height = 6;
+  const source = { width, height, palette: { w: '#456789', o: '#768899' }, symbols: { ramp: ['oo', '.o'] } };
+  for (const closed of [true, false]) {
+    // Two rows approach the upper corner of the ramp. The slide projects water
+    // above the top edge after the ordinary advection step has already checked it.
+    const walls = ['left', 'right', 'bottom'];
+    if (closed) walls.push('top');
+    const effect = readEffect({ kind: 'liquid', frames: 6, walls, gravity: [0, 0], flip: 1, substeps: 1, iterations: 2,
+      obstacles: [{ symbol: 'ramp', x: 3, y: 1, surface: 'smooth' }],
+      fill: [{ x: 0, y: 0, w: 3, h: 2, velocity: [4, closed ? -4 : -1] }],
+      emitters: [], look: [{ field: 'density', colors: ['w'], thresholds: [0.2] }] }, 'fluid.effects.splash', source);
+    const state = createLiquid(effect, width, height);
+    fillLiquid(state, effect);
+    const before = state.n;
+    stepLiquid(state, effect, 1);
+    assert.ok(closed ? state.n === before : state.n > 0 && state.n < before);
+    let atTop = 0;
+    for (let k = 0; k < state.n; k++) {
+      assert.ok(state.x[k] >= 0 && state.x[k] < width);
+      assert.ok(state.y[k] >= 0 && state.y[k] < height, 'particle outside the canvas after the slide');
+      if (closed && state.y[k] === 0.01) { atTop++; assert.ok(state.vy[k] >= 0); }
+    }
+    if (closed) assert.ok(atTop > 0, 'the water reaches the closed top');
+  }
+});
+
+test('heated liquid beside a smooth obstacle compiles and renders all six frames', () => {
   const result = compileFluid({
     format: 'pixelforge-fluid', version: 1, name: 'smooth-edge', width: 6, height: 6,
     palette: { w: '#4ea8de', o: '#6c757d' },
