@@ -1230,7 +1230,7 @@ const compiled = { effects: compileEffects(effects).recipe, swing: compilePoses(
 for (const [name, value] of Object.entries(authored)) await write(`${name}.json`, formatJSON(value));
 for (const [name, value] of Object.entries(compiled)) await write(`${name}.json`, formatJSON(value));
 // Character Studio's offline sources are the reviewed bytes shipped in examples, including their row layout.
-for (const name of ['four-way-mage']) {
+for (const name of ['four-way-mage', 'four-way-ranger']) {
   const file = `${name}.poses.json`;
   await write(file, await readFile(new URL(`../playground/characters/presets/${file}`, import.meta.url)));
 }

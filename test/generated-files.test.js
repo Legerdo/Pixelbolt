@@ -33,7 +33,7 @@ test('schema and example generators check drift without writing it away', async 
 
     result = run(dir, script);
     assert.equal(result.status, 0, result.stderr);
-    if (script === 'generate-examples.js') for (const name of ['four-way-mage']) {
+    if (script === 'generate-examples.js') for (const name of ['four-way-mage', 'four-way-ranger']) {
       const file = `examples/${name}.poses.json`;
       assert.deepEqual(await readFile(path.join(dir, file)), await readFile(path.join(root, file)), file);
     }

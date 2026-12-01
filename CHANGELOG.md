@@ -98,7 +98,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - A scene asset error names its asset, pass and original input field. Multi-error replies keep every field.
 - A scene export that cannot fit an aligned asset sheet identifies the asset, its pass and the grid change that fits.
 - The schema, example and stack preset generators accept `--check` to report missing or stale files while preserving local edits.
-- A clean example generation restores the reviewed four-way mage source byte for byte.
+- A clean example generation restores the reviewed four-way mage and ranger sources byte for byte.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
