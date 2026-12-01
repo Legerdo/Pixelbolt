@@ -37,6 +37,28 @@ function joins(rows, from, to) {
 }
 const effectOf = compiled => Object.values(compiled.metadata.effects)[0];
 
+test('the fluid guide describes the rounded growth budget and repeating live voltage keys', async () => {
+  const guide = await readFile(new URL('../docs/art-workflow.md', import.meta.url), 'utf8');
+  assert.match(guide, /rounds `growth \/ substeps`.*minimum 1/);
+  assert.match(guide, /live runner repeats voltage keys every `frames` steps/);
+  assert.match(guide, /grounded targets, increase the supply resistance/);
+  const grow = growth => compileFluid(source({ frames: 6, substeps: 2, obstacles: plates(), electric: { ...electric, growth } })).recipe.frames;
+  assert.deepEqual(grow(3), grow(4));
+  assert.notDeepEqual(grow(2), grow(4));
+
+  const voltage = [{ frame: 0, voltage: 0 }, { frame: 3, voltage: 80 }];
+  const litFrames = frames => {
+    const live = createLiveFluid(source({ frames, obstacles: plates(voltage), electric, look: [{ field: 'current', colors: ['c'], thresholds: [0.01], dither: 0 }] }), { warmup: 0 });
+    return Array.from({ length: 12 }, () => live.step().render().keys.some(row => row.includes('c')));
+  };
+  const short = litFrames(6), long = litFrames(12);
+  assert.deepEqual(short.slice(0, 6), long.slice(0, 6));
+  assert.equal(short[5], true);
+  assert.deepEqual(short.slice(6, 9), [false, false, false]);
+  assert.ok(long.slice(6, 9).every(Boolean));
+  assert.equal(short[11], true);
+});
+
 test('an arc joins two electrodes at different voltages, and never forms toward an insulator or floating metal', () => {
   const arc = compileFluid(source({ obstacles: plates(), electric })), frames = grids(arc.recipe);
   assert.ok(frames.some(rows => joins(rows, 2, 21)), 'some frame has plasma from the top plate to the bottom one');

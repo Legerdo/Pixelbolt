@@ -59,6 +59,15 @@ test('a smooth obstacle that vanishes with heat on lets its water fall, as it do
   assert.deepEqual(warm, cold);
 });
 
+test('a water fill starts at the boiling point when given a hotter temperature', async () => {
+  const guide = await readFile(new URL('../docs/art-workflow.md', import.meta.url), 'utf8');
+  assert.match(guide, /water fill starts at most at `heat\.boil`/);
+  const pool = temperature => compileFluid(tank({ heat: { air: 0 }, fill: [{ x: 4, y: 16, w: 12, h: 4, temperature }],
+    look: [{ field: 'temperature', colors: ['r'], thresholds: [0.2], dither: 0 }] }));
+  assert.deepEqual(pool(2), pool(0.5));
+  assert.notDeepEqual(pool(0).recipe.frames, pool(2).recipe.frames);
+});
+
 test('a pool heated from below by an obstacle hotter than the boil steams through bubbles or evaporation, and is warned about without either', () => {
   // Heat moves by temperature, which holds at the boil, so water that boils at the bottom waits there unless bubbles
   // carry it up: without bubbles or evaporation the pool never steams, and the source says so.
