@@ -64,7 +64,7 @@ function regionPixels(recipe, frameIndex, verb, value, where) {
       moved.push({ x: tx, y: ty, color: hex(data.subarray(at, at + 4)) });
     }
   }
-  return [...pixels, ...moved]; // Capture before clearing so overlapping moves preserve every highlight.
+  return moved.length ? pixels.concat(moved) : pixels; // Capture before clearing so overlapping moves preserve every highlight.
 }
 // The refusal of a frame's corrections past FRAME_PIXELS names what does work: operations that draw over the frame.
 // Those are its top shown layer's when that layer composites plainly (core draws frame.ops beneath layers); when the
@@ -327,7 +327,9 @@ export function patchRecipe(recipe, changes) {
         positions.set(key, pixels.length);
         pixels.push(before[index]);
       }
-      const loaded = pixels.length;
+      const loaded = pixels.length, supplied = verb === 'paint';
+      // Region operations generate fresh correction objects and often repeat a single color.
+      let lastColor;
       entries.forEach((pixel, j) => {
         const pp = `${where}.value[${j}]`;
         if (!isObject(pixel)) fail(pp, 'expected a pixel with x, y and color');
@@ -336,8 +338,12 @@ export function patchRecipe(recipe, changes) {
           const limit = axis === 'x' ? next.width : next.height;
           if (!Number.isInteger(pixel[axis]) || pixel[axis] < 0 || pixel[axis] >= limit) fail(`${pp}.${axis}`, `expected an integer from 0 to ${limit - 1} in canvas coordinates`);
         }
-        parseColor(pixel.color, next.palette ?? {}, `${pp}.color`);
-        const key = spot(pixel), index = positions.get(key), copy = structuredClone(pixel);
+        const color = pixel.color;
+        if (supplied || color !== lastColor) {
+          parseColor(color, next.palette ?? {}, `${pp}.color`);
+          lastColor = color;
+        }
+        const key = spot(pixel), index = positions.get(key), copy = supplied ? structuredClone(pixel) : pixel;
         if (index === undefined) { positions.set(key, pixels.length); pixels.push(copy); }
         else pixels[index] = copy;
       });

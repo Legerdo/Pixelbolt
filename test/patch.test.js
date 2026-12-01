@@ -87,6 +87,17 @@ test('painting after an empty grid leaves a shared empty correction list alone',
   assert.deepEqual(shared, []);
 });
 
+test('paint copies caller pixels and a grid reports its first invalid palette value', () => {
+  const base = recipe(), pixel = { x: 0, y: 0, color: 'w' };
+  const painted = patchRecipe(base, [{ paint: 'frames[a]', value: [pixel] }]).recipe;
+  pixel.color = 'k';
+  assert.equal(painted.frames[0].pixels[0].color, 'w');
+
+  base.palette.z = 'missing';
+  assert.throws(() => patchRecipe(base, [{ grid: 'frames[a]', value: { x: 0, y: 0, rows: ['wwzz'] } }]),
+    { path: 'changes[0].value[2].color' });
+});
+
 test('a coordinate changed between paints is merged at its new position', () => {
   const base = recipe(), dot = (x, color) => ({ x, y: 0, color });
   base.frames[0].pixels = [dot(0, 'k'), dot(1, 'w')];
