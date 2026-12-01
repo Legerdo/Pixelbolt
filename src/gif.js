@@ -9,8 +9,13 @@ const bitsFor = count => { let bits = 1; while (1 << bits < count) bits++; retur
 
 // Variable-width LZW as GIF defines it. `slots` maps (prefix code, next index) to a code; entries carry a generation
 // so that a dictionary reset costs nothing.
-function compress(indices, minimum, slots, state) {
+function compress(indices, minimum, state) {
   const clear = 1 << minimum, end = clear + 1;
+  // Each dictionary code consumes at least one input index. The suffix needs only
+  // the palette's code width, including the transparent or spare palette entry.
+  const capacity = Math.min(4096, end + 1 + indices.length) * clear;
+  if (state.slots.length < capacity) state.slots = new Uint32Array(capacity);
+  const slots = state.slots;
   let bytes = new Uint8Array(Math.max(256, indices.length >> 1)), length = 0, size = minimum + 1, next = end + 1, buffer = 0, bits = 0;
   const emit = code => {
     buffer |= code << bits; bits += size;
@@ -22,7 +27,7 @@ function compress(indices, minimum, slots, state) {
   state.generation++; emit(clear);
   let prefix = indices[0];
   for (let i = 1; i < indices.length; i++) {
-    const index = indices[i], key = prefix << 8 | index, slot = slots[key];
+    const index = indices[i], key = prefix << minimum | index, slot = slots[key];
     if (slot >>> 12 === state.generation) { prefix = slot & 4095; continue; }
     emit(prefix);
     if (next === 4096) { emit(clear); state.generation++; size = minimum + 1; next = end + 1; }
@@ -132,7 +137,7 @@ function writeFrames(indexed, width, height, { loops, scale = 1 }, all, shared, 
   push(...word(width * scale), ...word(height * scale), globalTable ? 0xf0 | globalTable.bits - 1 : 0x70, 0, 0);
   if (globalTable) chunks.push(globalTable.bytes);
   if (loops !== 1) { push(0x21, 0xff, 11); chunks.push(Uint8Array.from('NETSCAPE2.0', character => character.charCodeAt(0))); push(3, 1, ...word(loops ? loops - 1 : 0), 0); }
-  const slots = new Uint32Array(1 << 20), state = { generation: 0 }, lookup = new Uint8Array(256);
+  const state = { generation: 0, slots: new Uint32Array(0) }, lookup = new Uint8Array(256);
   // What a viewer shows at each pixel before the frame is drawn: a colour, or -1 where nothing is.
   const area = width * height, canvas = new Int32Array(area).fill(-1), changed = new Uint8Array(area);
   let backgroundClears = 0;
@@ -168,7 +173,7 @@ function writeFrames(indexed, width, height, { loops, scale = 1 }, all, shared, 
         for (let x = left, i = y * width + left; x <= right; x++, i++) out.fill(keeping && !changed[i] ? keep : lookup[indices[i]], row + (x - left) * scale, row + (x - left + 1) * scale);
         for (let copy = 1; copy < scale; copy++) out.copyWithin(row + copy * w, row, row + w);
       }
-      const packed = compress(out, minimum, slots, state);
+      const packed = compress(out, minimum, state);
       return { local, minimum, packed, size: packed.length + (local ? local.bytes.length : 0), transparent: keeping || transparent };
     };
     let best = encode(false);
