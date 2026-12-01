@@ -107,7 +107,7 @@ const HELP = `Pixelbolt — text to pixels, without dependencies
                                            terrain description; --preview draws every tile over a test map
   pixelbolt scene <scene.json> --out dir   Export a bounded scene review and aligned material passes
   pixelbolt scene <scene.json> --image view.png [--time ms] [--view color|grayscale|depth] [--scale 1-16]
-                    [--guides json]        One enlarged view at one time; depth lists who covers whom
+                    [--guides json]        One enlarged view at --time whole milliseconds (0 by default); depth lists who covers whom
   pixelbolt overlay <recipe.json> --changes edits.json --out fixes.json [--selections regions.json]
   pixelbolt import <image.png> --out recipe.json [--atlas atlas.json | --frame 24x24 [--padding 1] [--frames N]] [--name imported]
                                            A sprite sheet becomes its frames by its atlas, or by the size of one frame;
