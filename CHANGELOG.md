@@ -46,6 +46,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - A failed Powder lab load keeps restart, replay and export attached to the last usable grid. Its scene picker remains available after an initial failure.
 - Scene playback and saving wait for the scene and its original source. A load error identifies the failed request and explains how to retry.
 - Studio keeps the most recently chosen project when earlier file reads finish late. A rejected file is named in the error and the open recipe stays available.
+- Fluid and Effects labs keep the previous preset usable when a replacement file lacks named effects. The error identifies the file and the field to correct.
 - The browser architecture check follows Studio’s root-relative imports and literal dynamic imports, and detects bare Node built-ins as well as prefixed ones.
 - Lint now reports Node-only globals in Studio, the playground and the browser runtime, while permitting both environments in browser QA.
 - Godot addon verification resolves temporary projects to their physical paths so relative CLI discovery also works beneath a linked temporary folder.

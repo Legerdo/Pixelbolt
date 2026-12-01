@@ -1486,6 +1486,20 @@ try {
         await page.evaluate('failEarlierLoad()');
         assert.equal(await page.evaluate('(' + message + ").includes('409')"), false);
         assert.equal(await page.evaluate("document.querySelector('#presets button:nth-child(2)').getAttribute('aria-pressed')"), 'true');
+        const previousName = await page.evaluate("document.querySelector('#name').textContent");
+        const expectedFile = await page.evaluate("document.querySelector('#presets button:first-child').dataset.file") + suffix;
+        await page.evaluate("window.fetchGoodPreset = window.fetch; window.fetch = async () => Response.json({version:1})");
+        await page.click(first);
+        await page.until("!document.querySelector('#error').hidden", 'the incomplete preset to be reported');
+        const incomplete = await page.evaluate("document.querySelector('#error').textContent");
+        assert.ok(incomplete.includes(expectedFile) && incomplete.includes('effects'), incomplete);
+        assert.equal(await page.evaluate("document.querySelector('#name').textContent"), previousName);
+        assert.ok((await controls([...outputs, 'reset', sourceButton])).every(off => !off));
+        await page.click('#reset');
+        await page.until("document.querySelector('#error').hidden && !document.querySelector('#gif').disabled", 'the retained preset to compile from its controls');
+        await page.evaluate("window.fetch = window.fetchGoodPreset");
+        await page.click(first);
+        await page.until("document.querySelector('#presets button:first-child').getAttribute('aria-pressed') === 'true' && !document.querySelector('#gif').disabled", 'the corrected preset to open');
       } finally { await page.close(); await studio.page('Page.bringToFront'); }
     });
   }

@@ -5,7 +5,7 @@ import { compileEffects } from '/fx.js';
 import { renderProject, buildAtlas } from '/core.js';
 import { animationGIF } from '/gif.js';
 import { EFFECT_PRESETS, EFFECT_SLIDERS, effectOf, editedEffects } from '/effects-controls.js';
-import { $, toast, download, playButton, labControls, labError } from '/page.js';
+import { $, toast, download, playButton, labControls, labError, firstLabEffect } from '/page.js';
 
 const canvas = $('canvas'), context = canvas.getContext('2d');
 const HOLD = 600, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -108,9 +108,10 @@ async function choose(entry) {
     if (!response.ok) throw new Error(`Could not load ${entry.title}: HTTP ${response.status}`);
     const source = await response.json();
     if (mine !== version) return;
+    const effectNameInFile = firstLabEffect(source, `${entry.file}.fx.json`);
     clearTimeout(timer); installing = true;
     preset = { ...entry, source }; settings = {}; metadata = null; position = 0;
-    animation = Object.keys(source.effects)[0];
+    animation = effectNameInFile;
     $('name').textContent = entry.title; $('kind').textContent = entry.note;
     $('size').textContent = `${source.width} × ${source.height} px`;
     document.querySelectorAll('#presets .example').forEach(button => { const active = button.dataset.file === entry.file; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); });

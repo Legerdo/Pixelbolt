@@ -1,4 +1,6 @@
 // Shared Studio controls and downloads. The labs expose source actions after loading, and playback and exports after rendering.
+import { fail, isObject } from '/core.js';
+
 export const $ = id => document.getElementById(id);
 
 let toastTimer;
@@ -10,9 +12,16 @@ export function download(data, filename, type) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// Lab settings need a named effect before they can read a source. Leave a working preset intact on a bad file.
+export function firstLabEffect(source, file) {
+  const name = isObject(source?.effects) ? Object.keys(source.effects)[0] : null;
+  if (!name || !isObject(source.effects[name])) fail(`${file}.effects`, 'expected a named effect object. Correct the preset and open it again');
+  return name;
+}
+
 // Preset controls start disabled in the HTML. A failed request may still leave a usable previous preset.
 export function labControls(hasSource, hasRender) {
-  for (const el of document.querySelectorAll('[data-lab-source]')) el.disabled = !hasSource;
+  for (const el of document.querySelectorAll('[data-lab-source], #sliders input')) el.disabled = !hasSource;
   for (const el of document.querySelectorAll('[data-lab-render]')) el.disabled = !hasRender;
 }
 

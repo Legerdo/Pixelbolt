@@ -5,7 +5,7 @@ import { compileFluid } from '/fluid.js';
 import { renderProject, buildAtlas } from '/core.js';
 import { animationGIF } from '/gif.js';
 import { FLUID_PRESETS, fluidEffect, fluidSliders, editedSource, gasEdgeNote } from '/fluid-controls.js';
-import { $, toast, download, playButton, labControls, labError } from '/page.js';
+import { $, toast, download, playButton, labControls, labError, firstLabEffect } from '/page.js';
 
 const canvas = $('canvas'), context = canvas.getContext('2d');
 const PRESETS = FLUID_PRESETS;
@@ -97,8 +97,9 @@ async function choose(entry) {
     if (!response.ok) throw new Error(`Could not load ${entry.title}: HTTP ${response.status}`);
     const source = await response.json();
     if (mine !== version) return;
+    const effectNameInFile = firstLabEffect(source, `${entry.file}.fluid.json`);
     clearTimeout(timer); installing = true;
-    preset = { ...entry, source }; effectName = Object.keys(source.effects)[0]; position = 0;
+    preset = { ...entry, source }; effectName = effectNameInFile; position = 0;
     const effect = effectOf(source);
     $('name').textContent = entry.title; $('kind').textContent = effect.kind === 'liquid' ? `Liquid · ${effect.apic ? 'APIC' : 'FLIP'} particles` : 'Gas · stable fluids';
     $('size').textContent = `${source.width} × ${source.height} px`;
