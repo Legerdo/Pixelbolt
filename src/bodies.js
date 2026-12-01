@@ -2268,6 +2268,12 @@ const territoryFigures = (turf, territory) => ({
 function bodyWarnings(path, effect, stats, loop, empty = false) {
   const warnings = stats.overlaps.map(pair => `${pair}; they push apart on the first frame. Move it clear`);
   if (effect.territory?.uneven) warnings.push(effect.territory.uneven);
+  const last = effect.frames - 1;
+  effect.events.forEach((event, i) => {
+    if (event.frame <= last) return;
+    const fix = last ? `Move it to frame 1 through ${last}.` : 'Use at least two frames and place the event on frame 1.';
+    warnings.push(`${path}.events[${i}].frame: frame ${event.frame} is after this match's last frame (${last}), so the power never runs. ${fix}`);
+  });
   if (empty) warnings.push(`${path}: nothing is ever on the canvas; check at against width and height`);
   if (loop && loop.seam > 0.5) warnings.push(`${path}.loop: after ${loop.warmed} frames of its wind the cloth still ends a cycle ${loop.seam} px from where it began, so the last frame does not lead into the first; raise the cloth's damping or lower its gust`);
   const crowded = stats.crowded.size;

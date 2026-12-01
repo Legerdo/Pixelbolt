@@ -21,6 +21,26 @@ const figures = source => Object.values(compileBodies(source).metadata.effects)[
 const refused = (source, where, pattern) => assert.throws(() => compileBodies(source), error => error instanceof PixelError && error.path === where && pattern.test(error.message), where);
 const step = (p, k) => Math.hypot(p[k + 1][0] - p[k][0], p[k + 1][1] - p[k][1]);
 
+test('compiled and streamed matches identify events beyond their last frame', () => {
+  const source = (frames, at) => match({ frames, bodies: [ball('ball', [4, 4], [0.2, 0])], events: [{ frame: at, body: 'ball', power: 'vanish' }] });
+  for (const [frames, at] of [[4, 4], [1, 1]]) {
+    const spec = source(frames, at), compiled = compileBodies(spec), run = bodiesFrames(spec);
+    run.image(frames - 1);
+    assert.deepEqual(run.figures().warnings, compiled.warnings);
+    assert.match(compiled.warnings?.[0] ?? '', new RegExp(`bodies\\.effects\\.m\\.events\\[0\\]\\.frame: frame ${at} is after this match's last frame \\(${frames - 1}\\)`));
+    assert.match(compiled.warnings[0], frames === 1 ? /at least two frames/ : /frame 1 through 3/);
+  }
+  const valid = source(4, 3), compiled = compileBodies(valid), run = bodiesFrames(valid);
+  run.image(3);
+  assert.equal(compiled.warnings, undefined);
+  assert.deepEqual(run.figures().powers, compiled.metadata.effects.m.powers);
+  assert.equal(run.figures().powers[0].frame, 3);
+  const long = bodiesFrames(source(300, 299));
+  long.image(299);
+  assert.equal(long.figures().warnings, undefined);
+  assert.equal(long.figures().powers[0].frame, 299);
+});
+
 test('territory sources are read strictly, with the fix in each message', () => {
   const base = (effect, bodies = [ball('b', [8, 16], [1, 0], { team: 'tide' })]) => match({ territory: board, bodies, ...effect });
   refused(match({ bodies: [ball('b', [8, 8], [1, 0], { team: 'tide' })] }), 'bodies.effects.m.bodies[0].team', /goes with a territory/);

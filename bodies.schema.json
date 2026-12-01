@@ -1432,7 +1432,7 @@
               "additionalProperties": false
             },
             "maxItems": 64,
-            "description": "Powers given to a named body at the end of a frame."
+            "description": "Powers given to a named body at the end of a frame. Frame 0 is the initial state. An event after the last frame (frames - 1) never runs and gives a warning."
           },
           "strikes": {
             "type": "array",
