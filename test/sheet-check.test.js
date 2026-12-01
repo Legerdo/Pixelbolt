@@ -66,8 +66,8 @@ test('the sheet fix picks the fewest empty cells, keeps a recipe\'s own sheet fi
   const wide = strip(8, { sheet: { columns: 4 } });
   for (const call of ['cli', 'mcp']) {
     const fix = checkDelivery(renderProject(wide), { recipe: wide, expect: readExpect({ sheet: { width: 640, height: 64 } }), call }).problems[0].fix;
-    const example = quotedPatch(fix);
-    assert.deepEqual(call === 'mcp' ? example.changes : [example], [{ set: 'sheet.columns', value: 10 }]);
+    const changes = call === 'mcp' ? quotedPatch(fix).changes : JSON.parse(/save (\[.*\]) as edits\.json/.exec(fix)[1]);
+    assert.deepEqual(changes, [{ set: 'sheet.columns', value: 10 }]);
   }
   assert.match(checkDelivery(renderProject(wide), { recipe: wide, expect: readExpect({ sheet: { rows: 1 } }), call: 'mcp' }).problems[0].fix, /: pixel_render again with columns: 8$/);
   // Frames at half the asked size, in a recipe without a sheet field: the sheet's patch carries the scale, so applying

@@ -185,11 +185,18 @@ test('a check whose scale came from the call says to drop or change --scale (sca
   const dir = await folder(t), recipe = screen(24, 24, 2);
   await writeFile(path.join(dir, 'plain.json'), JSON.stringify(recipe));
   const fix = reply => reply.check.problems[0].fix;
+  const changes = advice => {
+    const matches = [...advice.matchAll(/save (\[.*?\]) as edits\.json and run pixelbolt patch screen\.pixel\.json --changes edits\.json --out revised\.json/g)];
+    assert.ok(matches.length, advice);
+    assert.doesNotMatch(advice, /pixel_(?:patch|inspect|render)/);
+    return matches.map(match => JSON.parse(match[1]));
+  };
   // The direct fix: the patch is the canvas alone. Before, it also set sheet.scale 1, and the same call with --scale 2
   // enlarged the patched recipe again.
   const direct = fix(pixelbolt(['render', 'plain.json', '--out', 'a', '--scale', '2', '--expect', '{"width":60,"height":40}'], dir));
-  assert.equal(direct, 'the canvas is 24x24 at --scale 2: change the recipe\'s width and height (pixel_patch [{ "set": "width", "value": 60 }, { "set": "height", "value": 40 }]), fit the drawing to it, pixel_inspect, then render again without --scale');
-  const patch = JSON.parse(/pixel_patch (\[.*?\])\)/.exec(direct)[1]);
+  assert.match(direct, /^the canvas is 24x24 at --scale 2: .*pixelbolt inspect revised\.json, then render again without --scale$/);
+  assert.deepEqual(changes(direct), [[{ set: 'width', value: 60 }, { set: 'height', value: 40 }]]);
+  const [patch] = changes(direct);
   await writeFile(path.join(dir, 'patched.json'), JSON.stringify(patchRecipe(recipe, patch).recipe));
   assert.equal(pixelbolt(['render', 'patched.json', '--out', 'b', '--expect', '{"width":60,"height":40}'], dir).check.ok, true);
   // The k branch: before, "pixel_patch { set: sheet.scale, value: 1 }", which --scale 2 overrides on the next call.
@@ -200,13 +207,16 @@ test('a check whose scale came from the call says to drop or change --scale (sca
   // A recipe with a scale of its own under --scale: dropping --scale leaves its 3, so the direct patch sets it to 1.
   await writeFile(path.join(dir, 'three.json'), JSON.stringify({ ...recipe, sheet: { scale: 3 } }));
   const under = fix(pixelbolt(['render', 'three.json', '--out', 'f', '--scale', '2', '--expect', '{"width":60,"height":40}'], dir));
-  assert.match(under, /\(pixel_patch \[\{ "set": "width", "value": 60 \}, \{ "set": "height", "value": 40 \}, \{ "set": "sheet\.scale", "value": 1 \}\]\), .* then render again without --scale$/);
+  assert.match(under, /then render again without --scale$/);
+  assert.deepEqual(changes(under), [[{ set: 'width', value: 60 }, { set: 'height', value: 40 }, { set: 'sheet.scale', value: 1 }]]);
   assert.equal(fix(pixelbolt(['render', 'three.json', '--out', 'g', '--scale', '2', '--expect', '{"width":72,"height":72}'], dir)), 'render again without --scale');
   assert.equal(pixelbolt(['render', 'three.json', '--out', 'g2', '--expect', '{"width":72,"height":72}'], dir).check.ok, true);
   // A size past a frame: the canvases are offered at --scale k, and the patch leaves sheet.scale alone.
   const large = fix(pixelbolt(['render', 'plain.json', '--out', 'h', '--scale', '2', '--expect', '{"width":1920,"height":1080}'], dir));
-  assert.match(large, /1920x1080 is a 128x72 canvas at --scale 15, .*: pixel_patch \[\{"set":"width","value":128\},\{"set":"height","value":72\}\] \(or .*, a 640x360 canvas at --scale 3, for the most detail\), .* then render again with --scale 15 \(--scale 3 for the 640x360 canvas\)$/);
-  const wide = JSON.parse(/pixel_patch (\[.*?\]) \(or/.exec(large)[1]);
+  assert.match(large, /1920x1080 is a 128x72 canvas at --scale 15, .*a 640x360 canvas at --scale 3, for the most detail.*then render again with --scale 15 \(--scale 3 for the 640x360 canvas\)$/);
+  const [wide, detailed] = changes(large);
+  assert.deepEqual(wide, [{ set: 'width', value: 128 }, { set: 'height', value: 72 }]);
+  assert.deepEqual(detailed, [{ set: 'width', value: 640 }, { set: 'height', value: 360 }]);
   await writeFile(path.join(dir, 'wide.json'), JSON.stringify(patchRecipe(recipe, wide).recipe));
   assert.equal(pixelbolt(['render', 'wide.json', '--out', 'i', '--scale', '15', '--expect', '{"width":1920,"height":1080}'], dir).check.ok, true);
   // A still: each route ends with its own render, the still's without --scale. Before, the still's clause said "render
@@ -214,16 +224,18 @@ test('a check whose scale came from the call says to drop or change --scale (sca
   const still = screen(24, 24, 1), patched = (patch, name) => writeFile(path.join(dir, name), JSON.stringify(patchRecipe(still, patch).recipe));
   await writeFile(path.join(dir, 'still.json'), JSON.stringify(still));
   const routes = fix(pixelbolt(['render', 'still.json', '--out', 'j', '--scale', '2', '--expect', '{"width":1920,"height":1080}'], dir));
-  assert.match(routes, /; or, since this is a still, a 1920x1080 still at one screen pixel per art pixel: pixel_patch \[.*?\]\. Either way, fit the drawing to the new canvas, pixel_inspect, then render again with --scale 15 \(--scale 2 for the 960x540 canvas\), or without --scale for the still$/);
-  const [near, detail, whole] = [...routes.matchAll(/(\[\{"set".*?\])/g)].map(match => JSON.parse(match[1]));
+  assert.match(routes, /or, since this is a still, a 1920x1080 still at one screen pixel per art pixel: .*then render again with --scale 15 \(--scale 2 for the 960x540 canvas\), or without --scale for the still$/);
+  const [near, detail, whole] = changes(routes);
   for (const [patch, name, args] of [[near, 'near.json', ['--scale', '15']], [detail, 'detail.json', ['--scale', '2']], [whole, 'whole.json', []]]) {
     await patched(patch, name);
     assert.equal(pixelbolt(['render', name, '--out', name.replace('.json', ''), ...args, '--expect', '{"width":1920,"height":1080}'], dir).check.ok, true, name);
   }
   // No whole scale makes 1921x1080: the still alone, rendered without --scale.
   const odd = fix(pixelbolt(['render', 'still.json', '--out', 'k', '--scale', '2', '--expect', '{"width":1921,"height":1080}'], dir));
-  assert.equal(odd, 'no whole --scale makes 1921x1080 from this canvas, but a still may be up to 4096 px a side, so make it a 1921x1080 still at one screen pixel per art pixel: pixel_patch [{"set":"width","value":1921},{"set":"height","value":1080}], fit the drawing to the new canvas, pixel_inspect, then render again without --scale');
-  await patched(JSON.parse(/pixel_patch (\[.*?\])/.exec(odd)[1]), 'odd.json');
+  assert.match(odd, /^no whole --scale makes 1921x1080.*make it a 1921x1080 still at one screen pixel per art pixel: .*then render again without --scale$/);
+  const [oddPatch] = changes(odd);
+  assert.deepEqual(oddPatch, [{ set: 'width', value: 1921 }, { set: 'height', value: 1080 }]);
+  await patched(oddPatch, 'odd.json');
   assert.equal(pixelbolt(['render', 'odd.json', '--out', 'l', '--expect', '{"width":1921,"height":1080}'], dir).check.ok, true);
   // MCP names its own option.
   const run = createToolRunner({ directory: dir, root: dir, version: '0.0.0' });
@@ -233,7 +245,9 @@ test('a check whose scale came from the call says to drop or change --scale (sca
   assert.equal(mcp.check.problems[0].fix, 'scale 2 enlarges every export: pixel_render again without scale');
   // Without a call's scale, the recipe's own sheet.scale is still patched.
   const own = { ...recipe, sheet: { scale: 2 } };
-  assert.equal(checkDelivery(renderProject(own), { recipe: own, expect: { width: 24, height: 24 }, call: 'cli' }).problems[0].fix, 'sheet.scale 2 enlarges every export: pixel_patch { "set": "sheet.scale", "value": 1 }, then render again');
+  const ownFix = checkDelivery(renderProject(own), { recipe: own, expect: { width: 24, height: 24 }, call: 'cli' }).problems[0].fix;
+  assert.match(ownFix, /^sheet\.scale 2 enlarges every export: .*then render again$/);
+  assert.deepEqual(changes(ownFix), [[{ set: 'sheet.scale', value: 1 }]]);
 });
 
 test('the check\'s canvas for the most detail holds the frames expect asks for, so both fixes together render', async t => {

@@ -112,7 +112,7 @@ test('CLI render embeds source in every PNG only on request, preserving every ot
     const input = source === '-' ? JSON.stringify(recipe) : undefined;
     const old = cli(['render', source, '--out', plain], { cwd: dir, input });
     // The folder once, and its files relative to it, the frames as one entry: the summary already names each frame.
-    assert.deepEqual(JSON.parse(old.stdout), JSON.parse(JSON.stringify({ ok: true, ...summary(bundle.project, recipe), directory: path.basename(plain), sheet: `${recipe.name}.png`, atlas: `${recipe.name}.atlas.json`, files: [...new Set([...bundle.files.keys()].filter(name => !name.startsWith('player/') && !(!name.includes('/') && (name.endsWith('.js') || name === 'README.txt'))).map(name => (name.startsWith('frames/') ? 'frames/<frame name>.png' : name)))], check: briefCheck(checkDelivery(bundle.project, { recipe })) })));
+    assert.deepEqual(JSON.parse(old.stdout), JSON.parse(JSON.stringify({ ok: true, ...summary(bundle.project, recipe), directory: path.basename(plain), sheet: `${recipe.name}.png`, atlas: `${recipe.name}.atlas.json`, files: [...new Set([...bundle.files.keys()].filter(name => !name.startsWith('player/') && !(!name.includes('/') && (name.endsWith('.js') || name === 'README.txt'))).map(name => (name.startsWith('frames/') ? 'frames/<frame name>.png' : name)))], check: briefCheck(checkDelivery(bundle.project, { recipe, call: 'cli' })) })));
     await checkBundle(plain, bundle);
     const carried = cli(['render', source, '--out', embedded, '--embed-recipe'], { cwd: dir, input });
     assert.equal(carried.stdout.replace(JSON.stringify(path.basename(embedded)), JSON.stringify(path.basename(plain))), old.stdout);

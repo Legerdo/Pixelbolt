@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, readdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,31 @@ const check = (recipe, options = {}) => checkDelivery(renderProject(recipe), { r
 const quoted = fix => JSON.parse(fix.slice(fix.indexOf('pixel_patch ') + 12, fix.lastIndexOf(', then render again')));
 // The changes a canvas-size fix quotes, "(pixel_patch [...])" or one change, as a list.
 const quotedSets = fix => [JSON.parse(fix.slice(fix.indexOf('(pixel_patch ') + 13, fix.indexOf('), fit the drawing')))].flat();
+
+test('a CLI render gives a changes file and commands that repair the delivered recipe', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-check-repair-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cli = (cwd, ...args) => {
+    const run = spawnSync(process.execPath, [path.join(root, 'bin/pixelbolt.js'), ...args], { cwd, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout);
+  };
+  await writeFile(path.join(dir, 'input.json'), JSON.stringify(small));
+  const expected = JSON.stringify({ loop: true });
+  const first = cli(dir, 'render', 'input.json', '--out', 'delivery', '--expect', expected, '--animation', 'flash');
+  const delivery = path.join(dir, 'delivery');
+  const fix = first.check.problems[0].fix;
+  const suggestion = /in the export folder, save (\[.*\]) as edits.json and run pixelbolt (patch \S+ --changes edits.json --out revised.json)/.exec(fix);
+  assert.ok(suggestion, fix);
+  assert.ok(Array.isArray(JSON.parse(suggestion[1])));
+  await writeFile(path.join(delivery, 'edits.json'), suggestion[1]);
+  cli(delivery, ...suggestion[2].split(' '));
+  const second = cli(delivery, 'render', 'revised.json', '--out', 'fixed', '--expect', expected, '--animation', 'flash');
+  assert.equal(second.check.ok, true);
+  const hints = [check(small, { call: 'cli', expect: { width: 17, colors: 1, transparent: false, frames: 3 } }),
+    check(small, { call: 'cli' }), check(spirit, { call: 'cli', expect: { frames: { missing: 3 } } })];
+  for (const report of hints) assert.doesNotMatch(JSON.stringify([report.notes, report.problems, report.hint]), /pixel_(?:patch|inspect|render)/);
+});
 
 test('the render check reports what was delivered, and a hint, when nothing was asked for', () => {
   const plain = check(spirit, { gifs: [] });

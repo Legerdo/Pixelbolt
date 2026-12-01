@@ -17,7 +17,7 @@ test('the package entry exports the render check, and it gives the check the CLI
   const file = path.join(root, 'examples', 'forest-spirit.json'), recipe = JSON.parse(await readFile(file, 'utf8'));
   // 24x24 as asked, but 8 frames where the sprite has 6, so the check fails with a problem and its fix.
   const expect = { width: 24, height: 24, frames: 8, transparent: true };
-  const bundle = await createBundle(recipe), check = briefCheck(checkDelivery(bundle.project, { recipe, expect: readExpect(expect) }));
+  const bundle = await createBundle(recipe), check = briefCheck(checkDelivery(bundle.project, { recipe, expect: readExpect(expect), call: 'cli' }));
   assert.equal(check.ok, false);
   assert.ok(check.problems.some(problem => problem.fix), 'each problem says how to fix it');
   const out = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-library-check-'));

@@ -151,7 +151,7 @@ export function inspectAction(recipe, { layers, walks = false, poseSheet, motion
 export async function renderAction(sourceRecipe, { scale, columns, normal: normalDocument, animation, gif, gifScalePath, expect: rawExpect, call = 'mcp', checkStillsAnimation = false, previewView = false } = {}) {
   const expect = rawExpect === undefined ? undefined : readExpect(rawExpect, sourceRecipe);
   if (columns !== undefined && sourceRecipe?.sheet?.trim === true) {
-    refuse(call, 'columns', `${optionName(call, 'columns')} lays the sheet out as a grid, and this recipe's sheet.trim packs each frame by its visible bounds, which ignores columns; ${call === 'cli' ? 'patch' : 'pixel_patch'} {"set": "sheet.trim", "value": false} first`);
+    refuse(call, 'columns', `${optionName(call, 'columns')} lays the sheet out as a grid, and this recipe's sheet.trim packs each frame by its visible bounds, which ignores columns; ${call === 'cli' ? 'set sheet.trim to false in the input recipe' : 'pixel_patch {"set": "sheet.trim", "value": false}'} first`);
   }
   const recipeScale = Number.isInteger(sourceRecipe?.sheet?.scale) ? sourceRecipe.sheet.scale : 1;
   const forExport = { ...(scale !== undefined && { scale }), ...(columns !== undefined && { columns: Math.min(columns, 256) }) };
