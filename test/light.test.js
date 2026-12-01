@@ -248,7 +248,9 @@ test('shine is checked with paths, and one that nothing reaches says so', () => 
   fails({ colors: ['u', 'z', 'Q'] }, 'fluid.effects.lit.shine.colors[2]', /palette/);
   fails({ thresholds: [0.2, 0.5, 1.5] }, 'fluid.effects.lit.shine.thresholds[2]', /./);
   fails({ thresholds: [0.5, 0.2, 0.8] }, 'fluid.effects.lit.shine.thresholds[1]', /rise/);
-  fails({ field: 'speed' }, 'fluid.effects.lit.shine.field', /temperature, density, ionization, current/);
+  for (const field of ['speed', ['temperature'], { name: 'temperature' }]) {
+    fails({ field }, 'fluid.effects.lit.shine.field', /temperature, density, ionization, current/);
+  }
   fails({ field: 'current' }, 'fluid.effects.lit.shine.field', /electric/);
   fails({ from: undefined }, 'fluid.effects.lit.shine.from', /./);
   fails({ full: 0.4 }, 'fluid.effects.lit.shine.full', /more than from/);
