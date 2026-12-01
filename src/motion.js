@@ -1,5 +1,5 @@
 // Advisory motion measurements at displayed-frame onsets. Never changes the artwork.
-import { PixelError, parseColor, stillsHaveNoAnimation } from './core.js';
+import { PixelError, parseColor, fillColor, stillsHaveNoAnimation } from './core.js';
 import { inspectCutoutWalk } from './cutout-review.js';
 import { angleDelta } from './pose-geometry.js';
 import { sinDeg, cosDeg, traceLine } from './craft.js';
@@ -454,7 +454,7 @@ function motionStrip(project, entries, motion, requestedScale, background, metad
   const { columns, timingHeight, magnification, arcsWidth, key, lanes, panel: panelWidth, width, height } = layout, arcs = magnification > 0, trajectory = lanes > 0;
   const actualScale = Math.max(1, Math.min(requestedScale, Math.floor(Math.sqrt(STRIP_PIXELS / (width * height)))));
   const data = new Uint8ClampedArray(width * height * 4), bg = parseColor(background ?? '#18212b', project.palette, 'motion.background');
-  for (let i = 0; i < data.length; i += 4) data.set(bg, i);
+  fillColor(data, bg);
   const pixel = (x, y, color) => { if (x >= 0 && y >= 0 && x < width && y < height) data.set(color, (y * width + x) * 4); };
   const draw = (entry, x, y) => {
     if (motion.ground !== null) for (let gx = x; gx < x + w; gx++) pixel(gx, y + motion.ground + 1, [80, 100, 115, 255]);

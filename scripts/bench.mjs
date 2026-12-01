@@ -145,6 +145,27 @@ const CASES = [
   { id: 'sequence/background', what: 'createSequence: the forest spirit at 1080p and 24 fps on a background',
     setup: async load => ({ createSequence: (await load('src/sequence.js')).createSequence, project: (await load('src/core.js')).renderProject(example('forest-spirit.json')) }),
     run: ({ createSequence, project }) => { const { info, files } = createSequence(project, { fps: 24, size: '1080p', background: '#101828' }); return { frames: info.differentFrames, hash: hash(...files.values()) }; } },
+  { id: 'inspect/motion-background', what: 'inspectMotion: review eight 510 × 254 frames on a translucent sheet',
+    setup: async load => {
+      const { renderProject } = await load('src/core.js'), { inspectMotion } = await load('src/motion.js');
+      const project = renderProject({ version: 1, name: 'motion', width: 510, height: 254, palette: { a: '#ffa060' },
+        frames: Array.from({ length: 8 }, (_, i) => ({ name: 'f' + i, ops: [{ op: 'pixel', x: 2 * i, y: 8, color: 'a' }] })) });
+      return { project, inspectMotion };
+    },
+    run: ({ project, inspectMotion }) => {
+      const { nativeSheet, cells } = inspectMotion(project, { animation: 'default', scale: 1, background: '#18212b66' });
+      return { frames: cells.length, hash: hash(nativeSheet.data) };
+    } },
+  { id: 'inspect/onion-frame', what: 'onionPixels: blend an opaque and translucent 1024 × 256 frame over its neighbours',
+    setup: async load => {
+      const { renderProject, onionPixels } = await load('src/core.js');
+      const project = renderProject({ version: 1, name: 'onion', width: 1024, height: 256, palette: { a: '#246', b: '#abc8' },
+        frames: ['a', 'b', 'a'].map((color, i) => ({ name: 'f' + i, ops: [
+          { op: 'rect', x: 0, y: 0, w: 640, h: 256, color }, { op: 'rect', x: 640, y: 0, w: 350, h: 256, color: 'a' }
+        ] })) });
+      return { project, onionPixels };
+    },
+    run: ({ project, onionPixels }) => ({ frames: 1, hash: hash(onionPixels(project, project.animations.default, 1)) }) },
   { id: 'inspect/tile', what: 'inspectProject: the tile view of a 1024 × 256 frame',
     setup: async load => {
       const { renderProject, inspectProject } = await load('src/core.js');

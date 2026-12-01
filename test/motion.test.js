@@ -20,6 +20,18 @@ function fixture(points, { contacts = points.map(() => ['foot']), angles = point
   return { project, metadata, review: options => inspectMotion(project, { animation: 'move', metadata, speed: 0, ...options }) };
 }
 
+test('a motion sheet writes its background colour once', t => {
+  const { project } = fixture([[1, 2], [3, 4]]);
+  const writes = [], original = Uint8ClampedArray.prototype.set;
+  t.mock.method(Uint8ClampedArray.prototype, 'set', function (source, offset) {
+    if (source.length === 4 && source[0] === 17 && source[1] === 34 && source[2] === 51 && source[3] === 68) writes.push(this);
+    return original.call(this, source, offset);
+  });
+  const { nativeSheet } = inspectMotion(project, { animation: 'move', background: '#1234', scale: 1 });
+  assert.deepEqual([...nativeSheet.data.slice(0, 4)], [17, 34, 51, 68]);
+  assert.ok(writes.filter(target => target === nativeSheet.data).length <= 1, 'one seed colour suffices to fill the sheet');
+});
+
 test('motion measures planted movement, signed height and pose differences in pixels without editing inputs', () => {
   const f = fixture([[8, 12], [6, 12], [4, 12]]), before = structuredClone(f.metadata);
   assert.equal(f.review({ speed: 20 }).motion.slide[0].pixels, 0);

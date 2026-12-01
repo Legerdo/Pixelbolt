@@ -3,7 +3,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { cliReply } from './fixtures/cli-reply.js';
-import { renderProject, inspectProject, analyzeProject, wildcard } from '../src/core.js';
+import { renderProject, inspectProject, analyzeProject, wildcard, onionPixels } from '../src/core.js';
+
+test('onion compositing preserves each alpha without making a source view per pixel', t => {
+  const frame = bytes => ({ data: new Uint8ClampedArray(bytes) });
+  const project = { width: 3, height: 1, frames: [
+    frame([9, 8, 7, 255, 0, 0, 0, 120, 1, 2, 3, 0]),
+    frame([1, 2, 3, 0, 10, 20, 30, 100, 50, 60, 70, 255]),
+    frame([8, 8, 8, 0, 9, 9, 9, 200, 0, 0, 0, 255])
+  ] };
+  const views = t.mock.method(project.frames[1].data, 'subarray');
+  const image = onionPixels(project, { frames: [0, 1, 2], loop: false }, 1);
+  assert.deepEqual([...image], [240, 83, 120, 100, 53, 79, 101, 167, 50, 60, 70, 255]);
+  assert.equal(views.mock.callCount(), 0);
+});
 
 const pixel = (sheet, x, y) => [...sheet.data.slice((y * sheet.width + x) * 4, (y * sheet.width + x) * 4 + 4)];
 test('grids read pixels back as palette keys, transparency and one shared legend', () => {

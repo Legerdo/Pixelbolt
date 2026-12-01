@@ -82,6 +82,14 @@ function cellsThatFit(count, w, h, scale, room = NO_ROOM) {
   while (low < high) { const mid = Math.ceil((low + high) / 2); if (fits(mid)) low = mid; else high = mid - 1; }
   return low;
 }
+// Reuse one RGBA buffer when compositing from a frame to avoid a typed-array view per pixel.
+function blendPixel(target, to, source, from, color) {
+  if (!source[from + 3]) return;
+  color[0] = source[from]; color[1] = source[from + 1];
+  color[2] = source[from + 2]; color[3] = source[from + 3];
+  blend(target, to, color);
+}
+
 // `layoutOnly`: the layout with no pixels (data null), for stackEvery's search.
 function drawSheet(sources, width, region, { scale, background = null, columns, where = 'inspect', room = NO_ROOM, layoutOnly = false }) {
   const measure = (c, s) => {
@@ -134,7 +142,7 @@ function drawSheet(sources, width, region, { scale, background = null, columns, 
       for (let y = 0; y < region.h; y++) for (let x = 0; x < region.w; x++) {
         const at = (y * region.w + x) * 4, from = ((region.y + y) * width + region.x + x) * 4, under = background ?? checkerColors[(Math.floor(x / square) + Math.floor(y / square)) % 2];
         pixels[at] = under[0]; pixels[at + 1] = under[1]; pixels[at + 2] = under[2]; pixels[at + 3] = under[3];
-        if (source) { color[0] = source[from]; color[1] = source[from + 1]; color[2] = source[from + 2]; color[3] = source[from + 3]; blend(pixels, at, color); }
+        if (source) blendPixel(pixels, at, source, from, color);
       }
       composed.set(source, scalePixels(pixels, region.w, region.h, layout.scale));
     }
@@ -808,8 +816,8 @@ export function onionPixels(project, animation, position) {
     const data = project.frames[animation.frames[neighbor]].data;
     for (let at = 0; at < data.length; at += 4) if (data[at + 3]) blend(result, at, color, data[at + 3] / 255);
   }
-  const current = project.frames[animation.frames[position]].data;
-  for (let at = 0; at < current.length; at += 4) blend(result, at, current.subarray(at, at + 4));
+  const current = project.frames[animation.frames[position]].data, color = new Uint8ClampedArray(4);
+  for (let at = 0; at < current.length; at += 4) blendPixel(result, at, current, at, color);
   return result;
 }
 
