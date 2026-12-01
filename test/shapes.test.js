@@ -113,6 +113,19 @@ golden.test('shape layers compile to golden recipes, the same every time', () =>
   const all = source({ cleanup: { corners: true, strays: true }, layers: Object.values(LAYERS).filter(layer => !['aura', 'trail'].includes(layer.kind)).map((layer, i) => ({ ...layer, frames: [i % 3, 8] })) });
   const first = compileEffects(all), second = compileEffects(structuredClone(all));
   assert.deepEqual(first, second);
+  // Two compiles can agree on the same wrong glow. Measure bright pixels in each published frame
+  // independently, accumulating integer luminance before rounding once to full-white pixel units.
+  const project = renderProject(first.recipe);
+  const expected = project.animations.hit.frames.map(index => {
+    const { data } = project.frames[index];
+    let weight = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const luminance = 299 * data[i] + 587 * data[i + 1] + 114 * data[i + 2];
+      if (luminance >= 127500) weight += luminance * data[i + 3];
+    }
+    return weight ? Math.round(100 * weight / (1000 * 255 * 255)) / 100 : null;
+  });
+  assert.deepEqual(first.metadata.effects.hit.light.map(entry => entry?.glow ?? null), expected);
   for (const [kind, layer] of Object.entries(LAYERS)) {
     const { recipe } = compileEffects(source({ layers: [layer] }, kind === 'aura' ? { symbols: MAN } : {}));
     golden.equal(`layer/${kind}`, sha(recipe), { recipe });

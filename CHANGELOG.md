@@ -140,6 +140,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Compiling particle shine now draws one-shot lighting one frame at a time and limits the readings retained across a loop to 8 MiB.
 - A malformed color in a linked palette now identifies its file and swatch without printing the file value. Recipe and scene palette overrides still take precedence.
 - Preview now closes its listener and suggests an explicit port if every automatically assigned port is reserved by browsers.
+- The shape regression checks each frame’s reported glow against its rendered pixels, including when both compiles return the same incorrect track.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
