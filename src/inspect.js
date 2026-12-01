@@ -1062,6 +1062,7 @@ export function compareProjects(before, after) {
   const report = {
     ...(resized && { canvas: { from: { w: before.width, h: before.height }, to: { w: width, h: height } } }),
     frames: { changed, unchanged, ...filled({ added, removed, durations }) },
+    ...(!changed.length && !unchanged.length && { frameNote: 'No frame names match, so no pixels were compared. Rename the corresponding frames in a copy to compare them.' }),
     ...(Object.keys(filled(animations)).length && { animations: filled(animations) }),
     // The frames became stills (a patch removed the last named animation, or set "animations" to {}).
     ...(after.stills && !before.stills && { stills: true })

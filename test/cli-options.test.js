@@ -14,6 +14,27 @@ const refused = out => { assert.equal(out.status, 1, out.stdout.slice(0, 200)); 
 const HELP = /^Pixelbolt — text to pixels/;
 const temp = async (t, name) => { const dir = await mkdtemp(path.join(os.tmpdir(), `pixelbolt-${name}-`)); t.after(() => rm(dir, { recursive: true, force: true })); return dir; };
 
+test('inspect explains when the reference and the current recipe have no common frame name', async t => {
+  const dir = await temp(t, 'reference-names'), reference = path.join(dir, 'reference.json');
+  const frame = name => ({ name, ops: [{ op: 'pixel', color: '#abc' }] });
+  const recipe = names => ({ version: 1, name: 'sprite', width: 1, height: 1, palette: {}, frames: names.map(frame) });
+  await writeFile(reference, JSON.stringify(recipe(['idle'])));
+  const inspect = names => {
+    const out = piped(JSON.stringify(recipe(names)), 'inspect', '-', '--reference', reference);
+    assert.equal(out.status, 0, out.stderr);
+    return JSON.parse(out.stdout).comparison;
+  };
+  const renamed = inspect(['stand']);
+  assert.deepEqual(renamed.frames.added, ['stand']);
+  assert.deepEqual(renamed.frames.removed, ['idle']);
+  assert.match(renamed.frameNote, /no frame names match/i);
+  assert.match(renamed.frameNote, /no pixels were compared/i);
+  assert.match(renamed.frameNote, /copy/i);
+  const shared = inspect(['idle', 'stand']);
+  assert.deepEqual(shared.frames.unchanged, ['idle']);
+  assert.equal(shared.frameNote, undefined);
+});
+
 test('-h where an option takes its value is that value, not a request for the help', async t => {
   const dir = await temp(t, 'help-value'), at = name => path.join(dir, name);
   // Each command gets the value and judges it: the errors name the field, where the help used to print and exit 0.
