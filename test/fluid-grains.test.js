@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { renderProject } from '../src/core.js';
+import { helpText } from '../src/help.js';
 import { compileFluid, PixelError } from '../src/index.js';
 
 // Grains (`granular`, docs/physics-model.md section 10a): sand that holds its repose, lands dead and comes to rest.
@@ -11,6 +12,22 @@ const liquid = (effect, extra = {}) => ({ format: 'pixelforge-fluid', version: 1
   effects: { grains: { kind: 'liquid', frames: 24, seed: 3, walls: ['left', 'right', 'bottom'], obstacles: [{ symbol: 'ground', x: 0, y: 30 }], emitters: [], fill: [{ x: 4, y: 20, w: 8, h: 10 }], look: [{ field: 'density', colors: ['b'], thresholds: [0.5], dither: 0 }], ...effect } } });
 const refused = (source, path, pattern) => assert.throws(() => compileFluid(source), error => error instanceof PixelError && error.path === `fluid.${path}` && pattern.test(error.message), path);
 const changed = (a, b) => { let n = 0; for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 3] !== b.data[i + 3]) n++; return n; };
+test('the grains guide keeps the hourglass wood and the splash surface colours when copying the caps', async () => {
+  const guide = await helpText('workflow', 'Grains');
+  assert.match(guide, /symbols\.caps.*`w` and `W`.*`q` and `Q`/);
+  const hourglass = await example('hourglass'), splash = await example('splash');
+  for (const key of ['q', 'Q']) assert.equal(Object.hasOwn(splash.palette, key), false);
+  splash.palette.q = hourglass.palette.w;
+  splash.palette.Q = hourglass.palette.W;
+  splash.symbols = { caps: hourglass.symbols.caps.map(row => row.replaceAll('w', 'q').replaceAll('W', 'Q')) };
+  splash.effects.splash.obstacles = [{ symbol: 'caps', x: 1, y: 1 }];
+  const frame = renderProject(compileFluid(splash).recipe).frames[0], pixels = Buffer.from(frame.data);
+  const color = (x, y) => pixels.toString('hex', (y * splash.width + x) * 4, (y * splash.width + x) * 4 + 4);
+  assert.equal(color(1, 1), '4f321cff');
+  assert.equal(color(1, 2), '7a4e2cff');
+  assert.equal(color(24, 28), 'dff6ffff');
+});
+
 // The height of what the effect drew in each column of a frame, above row `floor`.
 const heights = (frame, width, floor) => Array.from({ length: width }, (_, x) => { for (let y = 0; y < floor; y++) if (frame.data[(y * width + x) * 4 + 3]) return floor - y; return 0; });
 
