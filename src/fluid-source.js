@@ -555,7 +555,11 @@ export function readEffect(effect, path, source) {
   });
   // A gas with electrodes needs no emitter: its arcs are its source.
   const listedEmitters = effect.emitters ?? (electric ? [] : undefined);
-  if (!Array.isArray(listedEmitters) || listedEmitters.length > LIMITS.emitters || (!listedEmitters.length && !fills.length && !electric)) fail(`${path}.emitters`, `expected 1–${LIMITS.emitters} emitters${liquid ? ' (or none, with a fill)' : ' (or none, with electrodes)'}`);
+  if (!Array.isArray(listedEmitters) || listedEmitters.length > LIMITS.emitters || (!listedEmitters.length && !fills.length && !electric)) {
+    const emptyLiquid = liquid && !fills.length && (listedEmitters === undefined || listedEmitters?.length === 0);
+    const help = emptyLiquid ? '. For a live liquid fed by puff, use [{"at":[0,0],"rate":1,"density":0}] as emitters to start with no water.' : '';
+    fail(`${path}.emitters`, `expected 1–${LIMITS.emitters} emitters${liquid ? ' (or none, with a fill)' : ' (or none, with electrodes)'}${help}`);
+  }
   const followable = obstacles.slice(0, Array.isArray(effect.obstacles) ? effect.obstacles.length : 0);
   const emitters = listedEmitters.map((emitter, i) => readEmitter(emitter, `${path}.emitters[${i}]`, context, followable));
   if (!Array.isArray(effect.look) || !effect.look.length || effect.look.length > LIMITS.looks) fail(`${path}.look`, `expected 1–${LIMITS.looks} layers that map a field to palette colours`);

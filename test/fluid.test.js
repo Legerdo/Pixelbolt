@@ -89,6 +89,20 @@ test('the aggregate fluid frame limit gives a working route to independent live 
   assert.match(guide, /separate simulations.*same coordinates/);
 });
 
+test('a puff-only liquid can start empty using the emitter suggested in its validation error', () => {
+  const source = gas({ kind: 'liquid', frames: 3, gravity: [0, 0], walls: FLUID_WALLS, emitters: [], look: smoke });
+  assert.throws(() => createLiveFluid(source), error => {
+    assert.equal(error.path, 'fluid.effects.plume.emitters');
+    const suggested = /For a live liquid fed by puff, use (\[\{.*?\}\])/.exec(error.message);
+    assert.ok(suggested, error.message);
+    source.effects.plume.emitters = JSON.parse(suggested[1]);
+    return true;
+  });
+  const live = createLiveFluid(source, { warmup: 0 });
+  assert.equal(live.step().particles, 0);
+  assert.equal(live.puff({ x: 4.5, y: 4.5, radius: 0.5 }).step().particles, 4);
+});
+
 golden.test('every fluid example compiles to its golden recipe, using only its palette and grid operations', async () => {
   const sources = (await readFile(path.join(root, 'scripts/generate-examples.js'), 'utf8')).match(/\.fluid\b/g);
   assert.ok(sources.length >= 1);
