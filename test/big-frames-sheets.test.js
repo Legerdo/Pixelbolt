@@ -74,6 +74,35 @@ test('every refuses to drop cells that do not fit, naming the every that does', 
   assert.equal(inspectProject(project, { animation: 'run', every: 92, maxCells: 100, scale: 1 }).cells.length, 56);
 });
 
+test('every at a fixed scale gives a sampling interval the same sheet accepts', async t => {
+  const recipe = screen(32, 32, 16, { plays: 4 }), project = renderProject(recipe);
+  const inspect = (options, sheets = 1) => inspectProject(project, { animation: 'run', scale: 16, ...options }, { sheets, measure: true });
+  for (const [every, maxCells, expected] of [[10, undefined, 105], [80, undefined, 105], [10, 64, 105], [10, 8, 20]]) {
+    let interval;
+    assert.throws(() => inspect({ every, maxCells }), error => {
+      assert.equal(error.path, 'inspect.every');
+      interval = Number(/choose every (\d+)/.exec(error.message)?.[1]);
+      return interval === expected;
+    });
+    const view = inspect({ every: interval, maxCells });
+    assert.equal(view.sheet.scale, 16);
+    assert.equal(view.cells.length, Math.min(maxCells ?? 256, Math.ceil(5120 / interval)));
+  }
+  const dir = await folder(t, 'every-scale'), cli = cliIn(dir);
+  await writeFile(path.join(dir, 'sprite.json'), JSON.stringify(recipe));
+  const args = ['inspect', 'sprite.json', '--animation', 'run', '--scale', '16', '--max-cells', '1', '--every'];
+  const refused = cli(...args, '10');
+  assert.equal(refused.status, 1);
+  const interval = /choose every (\d+)/.exec(JSON.parse(refused.stderr).error)[1];
+  const accepted = cli(...args, interval);
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.equal(JSON.parse(accepted.stdout).sampling.shown, 1);
+  assert.throws(() => inspect({ every: 10 }, 2), { path: 'inspect.every', message: /omit scale.*stack/ });
+  const tooWide = renderProject(screen(320, 4, 2));
+  assert.throws(() => inspectProject(tooWide, { animation: 'run', every: 10, scale: 16 }),
+    { path: 'inspect.every', message: /one cell.*lower scale/ });
+});
+
 test('a maxCells below the cells every makes thins them evenly, as before big frames, at any scale', () => {
   // Main showed 10 evenly spaced cells of the 64 here; the branch had refused them.
   const project = renderProject(screen(32, 32, 16, { plays: 4 }));

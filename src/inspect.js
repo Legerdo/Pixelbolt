@@ -664,12 +664,38 @@ export function inspectProject(project, options = {}, { sheets = 1, share, measu
   // A sheet stacked beside others that cannot hold the cells `every` makes (past 256, or past what one sheet holds) is
   // refused by stackViews, which knows the whole stack: the every this sheet alone needs could be refused again by
   // another sheet or when the stack is refitted. Such a sheet is drawn with one cell, only to be measured.
+  const box = mode === 'tile' ? { w: width * 3, h: height * 3 } : region;
+  const requested = options.maxCells === undefined ? undefined : integer(options.maxCells, 'inspect.maxCells', 1, 256);
+  // The refusal carries the bounds stackEvery uses to fit all the sheets at one interval.
+  const thinEvery = (held, why, cells = positions.length) => {
+    const { duration } = project.animations[options.animation], next = Math.ceil(duration / held);
+    const problem = `${duration} ms at one cell per ${every} ms is ${cells} cells, and ${why} ${held}`;
+    if (next > 60000) fail('inspect.every', `${problem}; no interval up to 60000 ms fits. Use a smaller region or select a shorter animation`);
+    throw Object.assign(new PixelError('inspect.every', `${problem}; choose every ${next} or more`),
+      { every: next, cells, held, duration, why, alone: !share });
+  };
   let short;
   const defer = error => { if (sheets === 1 || share || options.scale !== undefined) throw error; short = error; };
   if (every !== undefined) {
     if (options.animation === undefined) fail('inspect.every', 'every samples playback, so it needs an animation');
     if (options.step !== undefined || options.offset !== undefined) fail('inspect.every', 'every picks positions by time; omit step and offset');
     const a = project.animations[options.animation], count = Math.ceil(a.duration / every), most = Math.ceil(a.duration / 256);
+    if (scale !== undefined) {
+      // Time sampling is capped before maxCells spreads its samples. A small maxCells can therefore use
+      // the 256-tick interval even when the requested scale cannot draw 256 cells.
+      const ticks = Math.min(count, 256), held = cellsThatFit(ticks, box.w, box.h, scale);
+      const limit = requested ?? 256;
+      if (!held) fail('inspect.every', `one cell of ${box.w}×${box.h} will not fit at scale ${scale}; choose a smaller region or a lower scale`);
+      // Small frames with an explicit maxCells already thin to the scale-1 capacity before drawing.
+      const samples = requested !== undefined && width <= 256 && height <= 256
+        ? Math.min(limit, cellsThatFit(ticks, box.w, box.h, 1)) : limit;
+      if (count > 256 || Math.min(count, samples) > held) {
+        if (sheets > 1) fail('inspect.every', `the timed cells exceed one sheet at scale ${scale}; omit scale to fit the stack together, or inspect one recipe at a time`);
+        if (mode === 'parts') fail('inspect.every', `the timed cells exceed one parts sheet at scale ${scale}; omit scale to fit the cells and legend together`);
+        if (Math.min(ticks, samples) > held) thinEvery(held, `one 4096-pixel sheet of ${box.w}×${box.h} cells${scale > 1 ? ` at scale ${scale}` : ''} holds`, count);
+        if (most > 60000) thinEvery(256, 'a sheet holds at most', count);
+      }
+    }
     if (count > 256) defer(Object.assign(new PixelError('inspect.every', `${a.duration} ms at one cell per ${every} ms is ${count} cells; at most 256, so choose every ${most} or more`),
       { every: most, cells: count, held: 256, duration: a.duration, why: 'a sheet holds at most', alone: true }));
     positions = Array.from({ length: short ? 1 : count }, (_, n) => animationPosition(project, a, n * every));
@@ -681,19 +707,7 @@ export function inspectProject(project, options = {}, { sheets = 1, share, measu
     methods.push(step === 1 ? `every position from ${offset}` : `every ${step}${suffix} position from ${offset}`);
   }
   const spread = (chosen, count) => Array.from({ length: count }, (_, i) => chosen[count === 1 ? 0 : Math.floor(i * (chosen.length - 1) / (count - 1))]);
-  // Cells by time read as playback only while every one is shown: where a sheet of big frames (over 256 a side) or a
-  // share of a beside image cannot hold the cells `every` makes, it is refused with the `every` that fits, as more
-  // than 256 is. A maxCells the caller gives thins them evenly instead, as it thins frames. The refusal carries what
-  // stackEvery reads: the every needed, the cells the sheet holds, the bound it met and whether that bound is the
-  // sheet's own (`alone`: no every below the one needed holds, whatever the stack does).
-  const thinEvery = (count, why) => {
-    const { duration } = project.animations[options.animation];
-    throw Object.assign(new PixelError('inspect.every', `${duration} ms at one cell per ${every} ms is ${positions.length} cells, and ${why} ${count}; choose every ${Math.ceil(duration / count)} or more`),
-      { every: Math.ceil(duration / count), cells: positions.length, held: count, duration, why, alone: !share });
-  };
-  const box = mode === 'tile' ? { w: width * 3, h: height * 3 } : region;
-  if (options.maxCells !== undefined) {
-    const requested = integer(options.maxCells, 'inspect.maxCells', 1, 256);
+  if (requested !== undefined) {
     // What one sheet holds is measured as the sheet itself measures it (a rougher bound here said 45 cells of 1024×256
     // where the same sheet without maxCells showed 60).
     const count = Math.min(positions.length, requested, Math.max(1, cellsThatFit(positions.length, box.w, box.h, 1)));

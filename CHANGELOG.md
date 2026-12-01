@@ -127,6 +127,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Inspection help distinguishes the selected preview frames from the whole-project diagnostics.
 - A fluid shine field must be a field name in text. Other JSON values get the source path and accepted names.
 - One-shot residue now counts visible effects drawn over a prop, including particles visible in a separately exported back or front animation.
+- When a timed contact sheet exceeds its requested scale, `inspect --every` accounts for the scaled cell size before suggesting a new interval.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
