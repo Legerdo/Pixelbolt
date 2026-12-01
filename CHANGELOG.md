@@ -71,6 +71,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Calling an unknown MCP tool now identifies the requested name and suggests a close match or the tool listing.
 - Schema help now keeps individual JSON parts within 12 KB. Large lists of alternative shapes have an outline with a path to each complete shape.
 - A CLI render with `expect.gifScale` now says when no GIF was written and gives the scale to use to check it. Other requested checks still run.
+- The macOS Node test job has time to finish the full suite on a slow hosted runner.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

@@ -48,9 +48,9 @@ jobs:
   test:
     name: Node ${{ matrix.node }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    # The suite takes six to ten minutes on these runners (570 s on Node 20 at 35f2b72): the limit is there to end
-    # a hang, not to race a slow runner.
-    timeout-minutes: 15
+    # The macOS suite was still passing tests at fifteen minutes in run 46540143068.
+    # Keep a finite guard for a hung suite and give that runner time to finish every file.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 35 || 15 }}
     strategy:
       fail-fast: false
       matrix:
