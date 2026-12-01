@@ -239,12 +239,14 @@ function compile() {
     stackTools.update(isStack ? nextSpec : null, model, resolved?.palette);
     spec = compiled.recipe; poseMetadata = compiled.metadata?.format === 'pixelforge-pose-metadata' ? compiled.metadata : null; project = nextProject; atlas = nextAtlas;
     motionReview = null; ownedProject = null; partsView = null;
-    // Stills ("animations": {}) keep their flipbook to step through, but have no animation to pick, make a GIF of,
-    // export as frames or review for motion: the picker is hidden, and those are off, each saying why.
-    const stills = project.stills === true, reviewable = Boolean(poseMetadata) && !stills;
+    // Individual stills and tiles keep their timeline for manual stepping.
+    const stills = project.stills === true || project.stillTiles === true, reviewable = Boolean(poseMetadata) && !stills;
+    $('play').disabled = stills;
+    if (stills) { playing = false; playState(); }
+    const kind = project.stillTiles ? 'tiles with no named animation' : 'stills ("animations": {})';
     $('animation').hidden = stills; $('animation-label').hidden = stills;
     for (const [id, what] of [['gif', 'make a GIF of'], ['frames', 'export as frames'], ['motion-view', 'review for motion']]) {
-      $(id).title = stills ? `The frames are stills ("animations": {}), so there is no animation to ${what}.` : buttonTitles[id];
+      $(id).title = stills ? `The frames are ${kind}, so there is no animation to ${what}.` : buttonTitles[id];
       if (id !== 'motion-view') $(id).disabled = stills;
     }
     $('motion-view').disabled = !reviewable; $('contacts').disabled = !poseMetadata;
