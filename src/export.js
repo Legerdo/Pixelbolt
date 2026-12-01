@@ -263,14 +263,22 @@ export function describeAnimations(project, spec) {
   if (project.stills || (still && names.length === 1)) return {};
   const facts = key => { const { frames, duration, loop } = project.animations[key], fps = still ? undefined : animationFps(project, key); return { frames: frames.length, duration, loop, ...(fps !== undefined && { fps }) }; };
   const alike = new Map();
-  for (const key of names) { const group = `${key.replace(/\d+(?!.*\d)/, '{n}')} ${JSON.stringify(facts(key))}`; alike.set(group, [...(alike.get(group) ?? []), key]); }
-  const entries = [], told = new Set();
-  for (const key of names) {
-    if (told.has(key)) continue;
-    const group = alike.get(`${key.replace(/\d+(?!.*\d)/, '{n}')} ${JSON.stringify(facts(key))}`);
-    if (group.length < 4) { entries.push([key, facts(key)]); continue; }
-    for (const each of group) told.add(each);
-    entries.push([key.replace(/\d+(?!.*\d)/, '{n}'), { count: group.length, ...facts(key) }]);
+  const summaries = names.map(name => {
+    const label = name.replace(/\d+(?!.*\d)/, '{n}'), summary = facts(name);
+    const id = label + ' ' + JSON.stringify(summary);
+    const group = alike.get(id) ?? { label, count: 0 };
+    group.count++;
+    alike.set(id, group);
+    return { name, summary, group };
+  });
+  const entries = [], grouped = new Map();
+  for (const { name, summary, group } of summaries) {
+    const previous = grouped.get(group.label);
+    if (previous === group) continue;
+    if (group.count >= 4 && !previous) {
+      grouped.set(group.label, group);
+      entries.push([group.label, { count: group.count, ...summary }]);
+    } else entries.push([name, summary]);
   }
   return { animations: Object.fromEntries(entries.slice(0, 16)), ...(entries.length > 16 && { moreAnimations: entries.slice(16).map(([key]) => key) }) };
 }

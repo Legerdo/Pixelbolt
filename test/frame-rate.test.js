@@ -63,6 +63,13 @@ test('a reply describes at most 16 animations and names the rest; README.txt sti
   // Four or more that differ only in a number and are alike in every fact are one entry, counted; fewer stay apart.
   const alike = { ...torch, frames: frames(2, 50), animations: { ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`tile-${i * 3}`, { frames: ['f0', 'f1'] }])), 'tile-900': { frames: ['f0'] }, 'door-1': { frames: ['f0', 'f1'] }, 'door-2': { frames: ['f0', 'f1'] } } };
   assert.deepEqual(describeAnimations(renderProject(alike), alike), { animations: { 'tile-{n}': { count: 20, frames: 2, duration: 100, loop: true, fps: 20 }, 'tile-900': { frames: 1, duration: 50, loop: true }, 'door-1': { frames: 2, duration: 100, loop: true, fps: 20 }, 'door-2': { frames: 2, duration: 100, loop: true, fps: 20 } } });
+  const tiles = { ...torch, frames: frames(3, 50), animations: Object.fromEntries(Array.from({ length: 8 }, (_, i) =>
+    ['tile-' + (i + 1), { frames: i < 4 ? ['f0', 'f1'] : ['f0', 'f1', 'f2'] }])) };
+  const { animations } = describeAnimations(renderProject(tiles), tiles);
+  assert.equal(animations['tile-{n}'].count, 4);
+  assert.equal(animations['tile-{n}'].frames, 2);
+  assert.deepEqual(Object.keys(animations), ['tile-{n}', 'tile-5', 'tile-6', 'tile-7', 'tile-8']);
+  assert.ok(Object.values(animations).slice(1).every(animation => animation.frames === 3));
   const readme = (await createBundle(many)).files.get('README.txt').toString();
   assert.match(readme, /\na19: 21 frames of 50 ms \(20 fps\)\n/);
 });
