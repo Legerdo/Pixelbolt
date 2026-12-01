@@ -61,6 +61,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Source-format errors identify the version field and the supported version.
 - Coordinate errors identify which axis to correct.
 - Published schemas reject reserved device names for output files.
+- Schema field tests compile their controls before checking accepted and unknown fields.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

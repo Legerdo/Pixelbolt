@@ -141,6 +141,7 @@ test('every generated schema defines each definition it references, and carries 
 test('all source-format schemas match the top-level and key sub-object fields their compilers accept', async () => {
   const tiny = { version: 1, name: 't', width: 2, height: 2, palette: { k: '#000' }, frames: [{ name: 'f', ops: [{ op: 'pixel', x: 0, y: 0, color: 'k' }] }] };
   const probe = (compile, make, select, properties, where) => {
+    assert.doesNotThrow(() => compile(make()), where + ' control must compile before probing its fields');
     for (const key of [...Object.keys(properties), 'notAField']) {
       const doc = make(), target = select(doc);
       // Leave fields already populated on the base probe alone so validation reaches the field check cleanly.
@@ -149,21 +150,21 @@ test('all source-format schemas match the top-level and key sub-object fields th
     }
   };
   const autotile = await read('autotile.schema.json');
-  probe(compileAutotile, () => ({ format: 'pixelforge-autotile', version: 1, name: 'a', tile: 4, palette: { k: '#000' }, template: Array(12).fill('kkkkkkkkkkkk') }), d => d, autotile.properties, 'autotile');
+  probe(compileAutotile, () => ({ format: 'pixelforge-autotile', version: 1, name: 'a', tile: 4, palette: { k: '#000' }, frame: 'tile-{mask}', template: Array(12).fill('kkkkkkkk') }), d => d, autotile.properties, 'autotile');
 
   const fx = await read('fx.schema.json');
-  const makeFx = () => ({ format: 'pixelforge-fx', version: 1, name: 'a', width: 8, height: 8, palette: { k: '#000' }, effects: { e: { frames: 2, emitters: [{ at: [4, 4], colors: ['k'] }] } } });
+  const makeFx = () => ({ format: 'pixelforge-fx', version: 1, name: 'a', width: 8, height: 8, palette: { k: '#000' }, symbols: { dot: ['k'] }, effects: { e: { frames: 2, emitters: [{ at: [4, 4], burst: 1, shapes: ['dot'] }] } } });
   probe(compileEffects, makeFx, d => d, fx.properties, 'fx');
   probe(compileEffects, makeFx, d => d.effects.e, fx.properties.effects.additionalProperties.properties, 'fx.effects.e');
 
   const fluid = await read('fluid.schema.json');
-  const makeFluid = () => ({ format: 'pixelforge-fluid', version: 1, name: 'a', width: 8, height: 8, palette: { k: '#000' }, effects: { e: { frames: 2, emitters: [{ at: [4, 4] }], look: [{ colors: ['k'] }] } } });
+  const makeFluid = () => ({ format: 'pixelforge-fluid', version: 1, name: 'a', width: 8, height: 8, palette: { k: '#000' }, effects: { e: { frames: 2, emitters: [{ at: [4, 4], rate: 1 }], look: [{ field: 'density', colors: ['k'], thresholds: [0.1] }] } } });
   probe(compileFluid, makeFluid, d => d, fluid.properties, 'fluid');
   probe(compileFluid, makeFluid, d => d.effects.e, fluid.properties.effects.additionalProperties.properties, 'fluid.effects.e');
   probe(compileFluid, makeFluid, d => d.effects.e.emitters[0], fluid.properties.effects.additionalProperties.properties.emitters.items.properties, 'fluid.effects.e.emitters[0]');
 
   const wave = await read('wave.schema.json');
-  const makeWave = () => ({ format: 'pixelforge-wave', version: 1, name: 'a', width: 8, height: 8, palette: { k: '#000' }, effects: { e: { frames: 2, sources: [{ kind: 'radial', at: [4, 4] }], look: [{ colors: ['k'] }] } } });
+  const makeWave = () => ({ format: 'pixelforge-wave', version: 1, name: 'a', width: 8, height: 8, palette: { k: '#000' }, effects: { e: { frames: 4, sources: [{ kind: 'radial', wavelength: 3, at: [4, 4] }], look: { colors: ['k'], thresholds: [0.1] } } } });
   probe(compileWaves, makeWave, d => d, wave.properties, 'wave');
   probe(compileWaves, makeWave, d => d.effects.e, wave.properties.effects.additionalProperties.properties, 'wave.effects.e');
 
@@ -178,7 +179,7 @@ test('all source-format schemas match the top-level and key sub-object fields th
   probe(compilePowder, makePowder, d => d.clips.c, powder.properties.clips.additionalProperties.properties, 'powder.clips.c');
 
   const bodies = await read('bodies.schema.json');
-  const makeBodies = () => ({ format: 'pixelforge-bodies', version: 1, name: 'a', width: 8, height: 8, palette: { k: '#000' }, effects: { e: { frames: 2, bodies: [{ shape: 'circle', at: [4, 4], radius: 2, color: 'k' }] } } });
+  const makeBodies = () => ({ format: 'pixelforge-bodies', version: 1, name: 'a', width: 8, height: 8, palette: { k: '#000' }, effects: { e: { frames: 2, bodies: [{ shape: 'circle', at: [4, 4], radius: 2, fill: 'k' }] } } });
   probe(compileBodies, makeBodies, d => d, bodies.properties, 'bodies');
   probe(compileBodies, makeBodies, d => d.effects.e, bodies.properties.effects.additionalProperties.properties, 'bodies.effects.e');
 
