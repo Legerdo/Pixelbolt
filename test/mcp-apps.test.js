@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import { inflateSync } from 'node:zlib';
+import { unfilterRGBA } from './fixtures/rgba-scanlines.js';
 import os from 'node:os';
 import path from 'node:path';
 import { startMCP } from '../src/mcp.js';
@@ -36,7 +37,7 @@ async function session(t, caps) {
   const initialized = await request('initialize', { protocolVersion: '2025-11-25', ...(caps !== undefined && { capabilities: caps }) });
   return { initialized, request, call, lines, directory, close };
 }
-// An independent decoder for the encoder's RGBA8, unfiltered PNGs: no renderer/import/PNG module is used to read them.
+// An independent decoder for the encoder's RGBA8 PNGs: no renderer/import/PNG module is used to read them.
 function readPNG(base64) {
   const bytes = Buffer.from(base64, 'base64'), chunks = [];
   assert.deepEqual([...bytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
@@ -46,10 +47,7 @@ function readPNG(base64) {
     if (type === 'IHDR') { width = data.readUInt32BE(0); height = data.readUInt32BE(4); assert.deepEqual([...data.subarray(8)], [8, 6, 0, 0, 0]); }
     if (type === 'IDAT') chunks.push(data);
   }
-  const raw = inflateSync(Buffer.concat(chunks)), data = Buffer.alloc(width * height * 4), stride = width * 4;
-  assert.equal(raw.length, (stride + 1) * height);
-  for (let y = 0; y < height; y++) { assert.equal(raw[y * (stride + 1)], 0); data.set(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)), y * stride); }
-  return { width, height, data };
+  return { width, height, data: unfilterRGBA(inflateSync(Buffer.concat(chunks)), width, height) };
 }
 
 test('without MCP Apps every client gets the same plain bytes, with no UI resource, metadata or capability', async t => {

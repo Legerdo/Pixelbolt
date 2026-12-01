@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
+import { decodePNG } from '../src/import.js';
+import { unfilterRGBA } from './fixtures/rgba-scanlines.js';
 import { readFile, writeFile, readdir, mkdir, mkdtemp, rm, access, symlink, link } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +41,19 @@ test('PNG encodes exact RGBA scanlines including transparency', () => {
   assert.equal(chunks[0].data.readUInt32BE(0), 2); assert.equal(chunks[0].data[9], 6);
   assert.deepEqual([...inflateSync(chunks.find(c => c.type === 'IDAT').data)], [0, ...bytes]);
 });
+test('scaled PNGs compress repeated pixel rows while retaining all underlying RGBA bytes', () => {
+  const width = 256, height = 160, data = Buffer.alloc(width * height * 4), stride = width * 4 + 1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const tile = Math.floor(x / 8) + 37 * Math.floor(y / 8);
+    data.writeUInt32BE((tile * 1000003) >>> 0, (y * width + x) * 4);
+  }
+  const raw = Buffer.alloc(height * stride);
+  for (let y = 0; y < height; y++) data.copy(raw, y * stride + 1, y * (stride - 1), (y + 1) * (stride - 1));
+  const png = encodePNG(data, width, height), chunk = pngChunks(png).find(c => c.type === 'IDAT');
+  assert.ok(chunk.data.length < deflateSync(raw, { level: 6 }).length, 'row repetition should reduce this scaled sheet');
+  assert.deepEqual(Buffer.from(decodePNG(png).data), data);
+});
+
 test('APNG contains exact durations, loop flag and source replacement', () => {
   const chunks = pngChunks(encodeAPNG([{ data: new Uint8Array([255,0,0,255]), duration: 80 }, { data: new Uint8Array([0,0,0,0]), duration: 120 }], 1, 1, false));
   assert.equal(chunks.find(c => c.type === 'acTL').data.readUInt32BE(4), 1);
@@ -52,9 +67,15 @@ test('a half-transparent glow keeps its colour in the sheet, the frame PNGs and 
   // engine that expects straight alpha, as Godot's and Unity's sprite shaders do. Two translucent layers mix the same
   // way: the colour under them is their weighted average, never scaled by the alpha that goes with it.
   const glow = { version: 1, name: 'glow', width: 2, height: 1, sheet: { scale: 2, padding: 0 }, palette: { g: '#ffcc0080', s: '#ff660040' }, frames: [{ name: 'lit', duration: 100, ops: [{ op: 'grid', rows: ['gs'] }] }, { name: 'mixed', duration: 100, layers: [{ name: 'under', ops: [{ op: 'grid', rows: ['g.'] }] }, { name: 'over', ops: [{ op: 'grid', rows: ['s.'] }] }] }] };
-  const bundle = await createBundle(glow), images = name => pngChunks(bundle.files.get(name)).filter(c => c.type === 'IDAT' || c.type === 'fdAT').map(c => [...inflateSync(c.type === 'fdAT' ? c.data.subarray(4) : c.data)]);
-  // Each canvas pixel is two sheet pixels wide and two rows tall (scale 2); every row starts with filter byte 0.
-  const twice = cells => { const row = [0, ...cells.flatMap(cell => [...cell, ...cell])]; return [...row, ...row]; };
+  const bundle = await createBundle(glow), images = name => {
+    const chunks = pngChunks(bundle.files.get(name)), header = chunks[0].data;
+    return chunks.filter(c => c.type === 'IDAT' || c.type === 'fdAT').map(c => {
+      const raw = inflateSync(c.type === 'fdAT' ? c.data.subarray(4) : c.data);
+      return [...unfilterRGBA(raw, header.readUInt32BE(0), header.readUInt32BE(4))];
+    });
+  };
+  // Each canvas pixel is two sheet pixels wide and two rows tall (scale 2).
+  const twice = cells => { const row = cells.flatMap(cell => [...cell, ...cell]); return [...row, ...row]; };
   const lit = [[255, 204, 0, 128], [255, 102, 0, 64]], mixed = [[255, 163, 0, 160], [0, 0, 0, 0]];
   assert.deepEqual(images('glow.png'), [twice([...lit, ...mixed])]);
   assert.deepEqual(images('frames/lit.png'), [twice(lit)]);
