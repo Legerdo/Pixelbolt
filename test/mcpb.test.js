@@ -466,6 +466,34 @@ test('Studio upload checks all existing assets before sending any and skips iden
   }
 });
 
+test('only a direct main push can supersede a Tests run', async () => {
+  const workflow = await readFile(path.join(root, '.github/workflows/test.yml'), 'utf8');
+  const policy = workflow.match(/^concurrency:\n  group: pixelbolt-tests-\$\{\{ (.+) && 'main' \|\| github\.run_id \}\}\n  cancel-in-progress: \$\{\{ (.+) \}\}$/m);
+  assert.ok(policy, 'give direct main pushes a shared group and other runs their own IDs');
+  const matches = (guard, context) => guard.split(' && ').map(clause => {
+    const match = clause.match(/^github\.(event_name|workflow_ref) == '([^']+)'$/);
+    assert.ok(match, clause);
+    return context[match[1]] === match[2];
+  }).every(Boolean);
+  const source = 'skulitom/Pixelbolt/.github/workflows/';
+  for (const [event_name, workflow_ref, shared] of [
+    ['push', source + 'test.yml@refs/heads/main', true],
+    ['pull_request', source + 'test.yml@refs/pull/227/merge', false],
+    ['workflow_dispatch', source + 'test.yml@refs/heads/main', false],
+    ['push', source + 'test.yml@refs/heads/feature', false],
+    ['push', source + 'release.yml@refs/tags/v1.0.0', false],
+    ['workflow_dispatch', source + 'release.yml@refs/heads/main', false],
+    ['push', source + 'caller.yml@refs/heads/main', false],
+    ['push', 'an-owner/another-repo/.github/workflows/test.yml@refs/heads/main', false]
+  ]) {
+    const context = { event_name, workflow_ref };
+    // A reusable workflow receives the event and workflow ref of its caller.
+    const group = id => matches(policy[1], context) ? 'main' : id;
+    assert.equal(group(17) === group(18), shared, event_name + ' ' + workflow_ref);
+    assert.equal(matches(policy[2], context), shared, 'cancellation for ' + workflow_ref);
+  }
+});
+
 test('release rights stay in jobs that run only this repository\'s code, after the full test matrix passes', async () => {
   const text = await readFile(path.join(root, '.github/workflows/release.yml'), 'utf8');
   // Each job is the text from its two-space-indented name to the next one, without comment lines.

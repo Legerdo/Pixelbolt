@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# Reusable workflows inherit the caller's event and workflow_ref. Only direct pushes to this main
+# share a group. Pull requests, dispatches and release calls keep an independent group per run.
+concurrency:
+  group: pixelbolt-tests-${{ github.event_name == 'push' && github.workflow_ref == 'skulitom/Pixelbolt/.github/workflows/test.yml@refs/heads/main' && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.workflow_ref == 'skulitom/Pixelbolt/.github/workflows/test.yml@refs/heads/main' }}
+
 jobs:
   documentation:
     name: Documentation, failure safety and option agreement
