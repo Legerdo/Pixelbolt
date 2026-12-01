@@ -19,7 +19,8 @@
       "type": "integer",
       "minimum": 2,
       "maximum": 84,
-      "description": "Even tile size in pixels; the template is three tiles tall, at most 256 rows."
+      "description": "Even tile size in pixels; the template is three tiles tall, at most 256 rows.",
+      "multipleOf": 2
     },
     "mode": {
       "enum": [

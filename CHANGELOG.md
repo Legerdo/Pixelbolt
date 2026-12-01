@@ -56,6 +56,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - A rigid-body sequence now reports a cloth loop that fails to settle and bodies that could not break into the requested number of pieces. Its figures agree with the compiler.
 - The fluid regression now checks particle positions after a smooth ramp deflects water into a closed or open edge.
 - A new push to main supersedes its older Tests run. Pull requests, manual runs and release matrices each keep their own checks.
+- Autotile schemas require the same even tile sizes as the compiler.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

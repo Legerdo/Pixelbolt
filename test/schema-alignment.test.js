@@ -72,6 +72,18 @@ test('scene fields in the schema match what prepareScene accepts', async () => {
   assert.equal(unknown(() => prepareScene(scene({ instances: [{ asset: 't', at: [0, 0], notAField: 0 }] })), 'scene.instances[0].notAField'), true);
 });
 
+test('the autotile schema and compiler require even tile sizes', async () => {
+  const { properties: { tile } } = await read('autotile.schema.json');
+  assert.equal(tile.multipleOf, 2);
+  for (const size of [2, 3, 4, 5, 6, 7]) {
+    const source = { format: 'pixelforge-autotile', version: 1, name: 'tiles', tile: size,
+      frame: 'tile-{mask}', mode: 'cardinal', palette: { a: '#123' },
+      template: Array(3 * size).fill('a'.repeat(2 * size)) };
+    if (size % tile.multipleOf === 0) assert.equal(compileAutotile(source).recipe.frames.length, 16);
+    else assert.throws(() => compileAutotile(source), { path: 'autotile.tile' });
+  }
+});
+
 test('committed *.schema.json files match scripts/generate-schema.js byte for byte', async () => {
   for (const [file, value] of SCHEMAS) {
     const onDisk = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
