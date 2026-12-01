@@ -107,11 +107,11 @@ export function compileAction(document, { preset, slices, frames, animation, siz
 }
 
 // Applies targeted edits or a saved overlay to a resolved recipe, renders before and after, and compares them.
-export function patchAction(base, { changes, overlay } = {}) {
+export function patchAction(base, { changes, overlay, imageWhenUnchanged = false } = {}) {
   const before = renderProject(base);
   const applied = overlay !== undefined ? applyOverlay(base, overlay) : patchRecipe(base, changes);
   const { recipe, edits } = applied, after = renderProject(recipe);
-  const { image, ...report } = compareProjects(before, after);
+  const { image, ...report } = compareProjects(before, after, { imageWhenUnchanged });
   return { recipe, edits, rebased: Boolean(applied.rebased), before, after, image, report, comparison: briefComparison(report) };
 }
 

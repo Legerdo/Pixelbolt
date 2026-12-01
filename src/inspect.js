@@ -1025,7 +1025,7 @@ function nameIndex(namer) {
 }
 
 // Compares two rendered revisions, matching frames by name, so a patch can report every visible effect.
-export function compareProjects(before, after) {
+export function compareProjects(before, after, { imageWhenUnchanged = false } = {}) {
   const { width, height } = after, resized = before.width !== width || before.height !== height;
   const namer = colorNamer(after, [before]), previous = new Map(before.frames.map(frame => [frame.name, frame]));
   const names = nameIndex(namer);
@@ -1075,6 +1075,12 @@ export function compareProjects(before, after) {
     // The frames became stills (a patch removed the last named animation, or set "animations" to {}).
     ...(after.stills && !before.stills && { stills: true })
   };
+  if (imageWhenUnchanged && !resized && !shown.length) {
+    const timed = new Set(durations.map(change => change.frame));
+    const frames = timed.size ? after.frames.filter(frame => timed.has(frame.name)) : [after.frames[0]];
+    for (const frame of frames) shown.push({ frame: frame.name, status: timed.size ? 'timing' : 'unchanged', before: previous.get(frame.name).data, after: frame.data });
+    report.imageNote = timed.size ? 'The pixels match. frames.durations gives the old and new timings.' : 'The pixels match. The image shows the first frame before and after the edit.';
+  }
   // Before and after share one row per frame, cropped to the changed area plus 2 pixels unless frames were added or removed.
   // When two frames side by side would pass the sheet limit (a still over 2048 wide), before goes above after; a
   // comparison too large either way (over 2048 a side, which no recipe is) keeps its report without the image.
@@ -1092,7 +1098,7 @@ export function compareProjects(before, after) {
     else {
       const rows = shown.slice(0, limit);
       report.image = { region, frames: rows.map(({ frame, status }) => ({ frame, status })), ...(rows.length < shown.length && { omitted: shown.length - rows.length }), sheet: drawSheet(rows.flatMap(row => [row.before, row.after]), width, region, { columns: cols, where: 'image' }) };
-      if (stacked) report.imageNote = `before above after: side by side, two ${region.w}-pixel frames would pass the 4096-pixel sheet limit`;
+      if (stacked) report.imageNote = [report.imageNote, `before above after: side by side, two ${region.w}-pixel frames would pass the 4096-pixel sheet limit`].filter(Boolean).join(' ');
     }
   }
   // A colour with no one-letter palette key is written out where it is reported: its palette name, or its hex. Only

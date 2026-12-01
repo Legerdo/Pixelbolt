@@ -405,6 +405,29 @@ test('CLI patch previews by default and writes only the requested recipe and ima
   const both = spawnSync(process.execPath, ['bin/pixelbolt.js', 'patch', '-', '--changes', '-'], { cwd: root, input: '[]', encoding: 'utf8' });
   assert.match(JSON.parse(both.stderr).error, /stdin/);
 });
+test('a requested CLI patch image is written for timing edits, and a failed comparison preserves both outputs', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-timing-image-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, 'source.json'), JSON.stringify(tiny));
+  const patch = (change, ...options) => spawnSync(process.execPath, [path.join(root, 'bin/pixelbolt.js'), 'patch', 'source.json', '--changes', '-', '--image', 'diff.png', ...options],
+    { cwd: dir, input: JSON.stringify([change]), encoding: 'utf8' });
+  const timing = patch({ set: 'frames[idle].duration', value: 200 }, '--out', 'saved.json');
+  assert.equal(timing.status, 0, timing.stderr);
+  const info = JSON.parse(timing.stdout);
+  assert.deepEqual(info.frames.durations, [{ frame: 'idle', from: 100, to: 200 }]);
+  assert.deepEqual(info.image?.frames, [{ frame: 'idle', status: 'timing' }]);
+  assert.match(info.imageNote, /pixels match.*frames\.durations/);
+  const saved = await readFile(path.join(dir, 'saved.json')), image = await readFile(path.join(dir, 'diff.png'));
+  assert.equal(image.toString('ascii', 1, 4), 'PNG');
+  const resized = patch({ set: 'width', value: 2 }, '--out', 'saved.json', '--force');
+  assert.equal(resized.status, 1);
+  assert.match(JSON.parse(resized.stderr).error, /different canvas sizes.*Omit --image/);
+  assert.deepEqual(await readFile(path.join(dir, 'saved.json')), saved);
+  assert.deepEqual(await readFile(path.join(dir, 'diff.png')), image);
+  const same = patch({ set: 'name', value: 'new-name' }, '--force');
+  assert.equal(same.status, 0, same.stderr);
+  assert.deepEqual(JSON.parse(same.stdout).image.frames, [{ frame: 'idle', status: 'unchanged' }]);
+});
 test('MCP exports a maximum-length animation with a bounded, explicit sampled preview', async t => {
   const tempRoot = path.resolve(os.tmpdir()), dir = await mkdtemp(path.join(tempRoot, 'pixelbolt-long-'));
   t.after(async () => { assert.ok(dir.startsWith(tempRoot + path.sep)); await rm(dir, { recursive: true, force: true }); });

@@ -805,8 +805,9 @@ try {
       if (options.out && !/\.json$/i.test(options.out)) throw new Error('patch --out must name a .json file');
       if (options.image && !/\.png$/i.test(options.image)) throw new Error('patch --image must name a .png file');
       const input = await readResolved(positional[0]), base = input.document, changes = await readProject(options.changes, '--changes', 'a JSON list of edits, an object with a changes list, or a correction overlay');
-      const applied = patchAction(base, changes?.format === 'pixelforge-overlay' ? { overlay: changes } : { changes: Array.isArray(changes) ? changes : changes?.changes });
+      const applied = patchAction(base, { ...(changes?.format === 'pixelforge-overlay' ? { overlay: changes } : { changes: Array.isArray(changes) ? changes : changes?.changes }), imageWhenUnchanged: Boolean(options.image) });
       const { recipe, edits, after, image, comparison } = applied;
+      if (options.image && !image) throw new PixelError('--image', `${comparison.imageNote ?? 'Before and after have different canvas sizes.'} Omit --image to save the recipe, or inspect each size separately.`);
       // A recipe that referenced a shared palette keeps that reference; only new or changed entries stay local.
       const saved = restorePaletteReference(input.original, recipe, input.resolution);
       const written = await writeOutputs({
