@@ -149,13 +149,20 @@ export async function walkPlayground({ check, openPage, root, app, origins }) {
           window.fetch = async (...args) => {
             const response = await fetchFile(...args);
             if (!new URL(args[0], location.href).pathname.endsWith('/four-way-knight.poses.json')) return response;
-            const knight = await response.json(); knight.animations.salute = { frames: ['stand-down'] };
+            const knight = await response.json();
+            knight.animations.salute = { frames: ['stand-down'] };
+            knight.animations.turn = { frames: ['stand-down', 'stand-up'] };
             return Response.json(knight);
           };
         })()` });
         await page.goto(site.origin + '/playground/characters/?engine=/src/');
         await page.until("document.body.dataset.state === 'ready'", 'the knight with a separate one-frame pose');
-        await page.evaluate(`(() => { const menu = document.querySelector('#animation'); menu.value = 'salute'; menu.dispatchEvent(new Event('change')); })()`);
+        const selectClip = name => page.evaluate(`(() => {
+          const menu = document.querySelector('#animation');
+          menu.value = ${JSON.stringify(name)};
+          menu.dispatchEvent(new Event('change'));
+        })()`);
+        await selectClip('salute');
         const counter = () => page.evaluate("document.querySelector('#frame-counter').textContent");
         assert.equal(await counter(), '1 / 1');
         await page.click('#dir-all');
@@ -166,18 +173,26 @@ export async function walkPlayground({ check, openPage, root, app, origins }) {
         await page.click('#step-forward');
         assert.equal(await counter(), `4-Way · 1 / ${count}`);
         await page.click('#pause');
-        const observed = await page.evaluate(`(() => {
-          const start = performance.now(), seen = [];
+        const playedFrames = () => page.evaluate(`(() => {
+          const start = performance.now(), seen = new Set();
           for (let i = 0; i <= 5; i++) {
-            window.advanceCharacter(start + 110 * i);
-            seen.push(document.querySelector('#frame-counter').textContent);
+            window.advanceCharacter(start + 200 * i);
+            seen.add(document.querySelector('#frame-counter').textContent);
           }
-          return [...new Set(seen)];
+          return [...seen].sort();
         })()`);
-        assert.ok(observed.length > 1, 'the displayed walk advances while playing');
+        assert.ok((await playedFrames()).length > 1, 'the displayed walk advances while playing');
         await page.click('#dir-all');
         assert.equal(await counter(), '1 / 1');
         assert.equal(await page.evaluate("document.querySelector('#animation').value"), 'salute');
+        await selectClip('turn');
+        assert.equal(await counter(), '1 / 2');
+        await page.click('#step-back');
+        assert.equal(await counter(), '2 / 2');
+        await page.click('#step-forward');
+        assert.equal(await counter(), '1 / 2');
+        await page.click('#pause');
+        assert.deepEqual(await playedFrames(), ['1 / 2', '2 / 2']);
       } finally { await page.close(); }
     });
     await check('playground stills and individual tiles support manual stepping and cannot start playback from the canvas', async () => {
