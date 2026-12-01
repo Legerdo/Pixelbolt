@@ -139,8 +139,9 @@ test('a forced export removes the TileSet, Tiled tileset, SpriteFrames, CSS and 
   const top = async () => (await readdir(dir)).filter(file => !['frames', 'animations'].includes(file)).sort();
   await writeBundle(await createBundle(recipe), dir);
   assert.deepEqual(await top(), ['README.txt', 'preview.html', 'turf.atlas.json', 'turf.pixel.json', 'turf.png', 'turf.tileset.tres', 'turf.tsx']);
-  // sheet.trim leaves no grid, so no TileSet or .tsx: the earlier ones go rather than describe a sheet that has changed.
-  const trimmed = { ...recipe, sheet: { trim: true } };
+  // Trimming drops the grid resources. Name a short animation so the next still export must also remove
+  // SpriteFrames, CSS, the player and APNG. A trimmed set with no named animation stays still.
+  const trimmed = { ...recipe, sheet: { trim: true }, animations: { default: { frames: recipe.frames.slice(0, 2).map(frame => frame.name) } } };
   assert.deepEqual((await writeBundle(await createBundle(trimmed), dir, { force: true })).removed, ['turf.tileset.tres', 'turf.tsx'].map(file => path.join(dir, file)));
   // Back on a grid it is a still tile set again, with no flipbook of its tiles: its SpriteFrames, CSS, player and APNG go.
   assert.deepEqual((await writeBundle(await createBundle(recipe), dir, { force: true })).removed, ['animations/default.png', 'player.js', 'turf.css', 'turf.tres'].map(file => path.join(dir, ...file.split('/'))));

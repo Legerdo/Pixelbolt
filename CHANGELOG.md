@@ -66,6 +66,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Reference comparison now explains when the two recipes share no frame names and how to compare the corresponding pixels.
 - Playground GIF downloads now point to Frame PNG for partial transparency. Download names omit a repeated project name when the shorter name is available.
 - The README and public documentation index now give the Gemini CLI command that installs the server and bundled skill.
+- Trimming a tile set now preserves its still frames in the atlas and stops the export from inventing an animation. Explicitly named tile animations still export normally.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

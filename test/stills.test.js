@@ -170,6 +170,29 @@ test('a still tile set of tile fields delivers tiles whether animations is left 
   assert.equal(checkDelivery(project, { recipe: named, expect: { loop: true } }).ok, true);
 });
 
+test('a trimmed tile sheet with no named animations exports only still frames', async () => {
+  for (const base of [tiles, meadow]) {
+    const recipe = { ...base, sheet: { trim: true } };
+    const bundle = await createBundle(recipe);
+    assert.equal(bundle.still, true);
+    const name = recipe.name, files = [...bundle.files.keys()];
+    for (const file of [name + '.tres', name + '.css', 'player.js', name + '.tileset.tres', name + '.tsx']) {
+      assert.equal(bundle.files.has(file), false, file);
+    }
+    assert.ok(files.every(file => !file.startsWith('animations/')));
+    assert.deepEqual(files.filter(file => file.startsWith('frames/')).sort(), recipe.frames.map(frame => 'frames/' + frame.name + '.png').sort());
+    const atlas = JSON.parse(bundle.files.get(name + '.atlas.json'));
+    assert.equal(atlas.animations, undefined);
+    assert.equal(atlas.meta.frameTags, undefined);
+    assert.equal(checkDelivery(bundle.project, { recipe }).delivered.tiles, recipe.frames.length);
+    assert.ok(bundle.project.warnings.some(warning => warning.includes('Remove sheet.trim')));
+    const named = await createBundle({ ...recipe, animations: { pair: { frames: recipe.frames.slice(0, 2).map(frame => frame.name) } } });
+    assert.equal(named.still, false);
+    assert.ok(named.files.has('animations/pair.png'));
+    assert.ok(named.files.has(name + '.tres'));
+  }
+});
+
 test('pixel_render lists no animations for a bundle that exports still', async t => {
   const dir = await temp(t), render = await session(t, dir);
   for (const [recipe, still] of [[bar, true], [tiles, true], [{ ...tiles, animations: {} }, true], [{ ...bar, animations: undefined }, false]]) {
