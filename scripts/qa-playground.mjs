@@ -204,5 +204,37 @@ export async function walkPlayground({ check, openPage, root, app, origins }) {
         assert.deepEqual(await page.evaluate("['play','export-gif'].map(id => document.getElementById(id).disabled)"), [false, false]);
       } finally { await page.close(); }
     });
+    await check('Back and Forward between playground links respect unsaved edits and recover from a damaged link', async () => {
+      const page = await openPage();
+      try {
+        const source = { version: 1, name: 'first-replay', width: 2, height: 2, palette: { a: '#123456' },
+          frames: [{ name: 'still', ops: [{ op: 'fill', color: 'a' }] }] };
+        const first = await shareLink(source, version, { base: url });
+        const second = await shareLink({ ...source, name: 'second-replay' }, version, { base: url });
+        const drawn = name => page.until(rendered + " && JSON.parse(document.querySelector('#recipe').value).name === " + JSON.stringify(name), 'the replay ' + name);
+        const visit = link => page.evaluate('location.hash = ' + JSON.stringify(new URL(link).hash));
+        await page.goto(first); await drawn('first-replay');
+        await visit(second); await drawn('second-replay');
+        await page.evaluate('history.back()'); await drawn('first-replay');
+        await page.evaluate('history.forward()'); await drawn('second-replay');
+        await page.evaluate(`(() => {
+          const editor = document.querySelector('#recipe'); editor.value = '{unfinished'; editor.dispatchEvent(new Event('input'));
+          window.navigationQuestions = []; window.confirm = question => { navigationQuestions.push(question); return false; };
+        })()`);
+        await page.until("document.body.dataset.state === 'error' && document.querySelector('#export-frame').disabled", 'the incomplete edit to be reported');
+        const lastPreview = await page.evaluate('document.body.dataset.digest');
+        await page.evaluate('history.back()');
+        await page.until('window.navigationQuestions.length === 1', 'Back to ask about the edited source');
+        assert.equal(await page.evaluate('location.href'), second);
+        assert.equal(await page.evaluate("document.querySelector('#recipe').value"), '{unfinished');
+        assert.equal(await page.evaluate('document.body.dataset.digest'), lastPreview);
+        await page.evaluate("window.confirm = () => true; location.hash = '#v=' + " + JSON.stringify(version) + " + '&r=broken'");
+        await page.until("document.body.dataset.state === 'error' && document.querySelector('#error').textContent.toLowerCase().includes('link')", 'the damaged link to be reported');
+        assert.equal(await page.evaluate("document.querySelector('#recipe').value"), '{unfinished');
+        await visit(first); await drawn('first-replay');
+        assert.equal(await page.evaluate("document.querySelector('#error').hidden"), true);
+        assert.equal(await page.evaluate('location.href'), first);
+      } finally { await page.close(); }
+    });
   } finally { site.close(); }
 }
