@@ -1,0 +1,79 @@
+// Wire transcripts include unsolicited replies and notifications. End the input on every path so a
+// failed assertion cannot leave the server waiting for its client or an idle tool worker behind.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PassThrough } from 'node:stream';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { startMCP } from '../src/mcp.js';
+
+const rpc = (id, method, params) => ({ jsonrpc: '2.0', id, method, params });
+const notification = (method, params) => ({ jsonrpc: '2.0', method, params });
+const init = protocolVersion => rpc('init', 'initialize', { protocolVersion, capabilities: {}, clientInfo: { name: 'client', version: '1' } });
+const ping = id => rpc(id, 'ping');
+
+async function transcript(t, messages, options) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-wire-'));
+  const input = new PassThrough(), output = new PassThrough();
+  let text = '';
+  output.setEncoding('utf8').on('data', chunk => { text += chunk; });
+  const running = startMCP({ input, output, root, directory: root, ...options });
+  t.after(async () => { input.end(); try { await running; } finally { await rm(root, { recursive: true, force: true }); } });
+  input.end(messages.map(message => typeof message === 'string' ? message : JSON.stringify(message)).join('\n') + '\n');
+  await running;
+  return text.trim() ? text.trim().split('\n').map(line => JSON.parse(line)) : [];
+}
+
+test('the March 2025 session receives batches, including mixed errors and notifications', async t => {
+  const march = init('2025-03-26');
+  const requests = [rpc(41, 'ping'), notification('notifications/initialized'), rpc('42', 'ping'),
+    rpc(43, 'unknown-method'), [], rpc(44, 'ping', 5), rpc(45, 'initialize', march.params)];
+  const replies = await transcript(t, [march, requests, [notification('notifications/initialized')], [], ping('end')]);
+  assert.equal(replies.find(reply => reply.id === 'init').result.protocolVersion, '2025-03-26');
+  const batch = replies.find(Array.isArray);
+  assert.ok(batch, 'a batch of requests has one array response');
+  assert.equal(batch.length, 6);
+  const byId = new Map(batch.map(reply => [reply.id, reply]));
+  assert.deepEqual(byId.get(41).result, {});
+  assert.deepEqual(byId.get('42').result, {});
+  assert.equal(byId.get(43).error.code, -32601);
+  assert.equal(byId.get(null).error.code, -32600);
+  assert.equal(byId.get(44).error.code, -32602);
+  assert.equal(byId.get(45).error.code, -32600);
+  assert.match(byId.get(45).error.message, /initialize.*batch/i);
+  assert.equal(replies.length, 4, 'an all-notification batch has no reply');
+  assert.equal(replies.find(reply => reply.id === null).error.code, -32600, 'an empty batch is a single invalid request');
+  assert.deepEqual(replies.find(reply => reply.id === 'end').result, {});
+});
+
+test('batch support follows the negotiated version, and initialize itself is sent separately', async t => {
+  for (const version of ['2024-11-05', '2025-06-18', '2025-11-25']) {
+    const [initialized, refused] = await transcript(t, [init(version), [ping(1), ping(2)]]);
+    assert.equal(initialized.result.protocolVersion, version);
+    assert.equal(refused.error.code, -32600);
+    assert.equal(refused.id, null);
+  }
+  const [refused, gate] = await transcript(t, [[init('2025-03-26')], rpc(2, 'tools/list')]);
+  assert.equal(refused.error.code, -32600);
+  assert.equal(gate.error.code, -32000);
+});
+
+test('a March batch can cancel a waiting member without suppressing the other replies', async t => {
+  const batch = [rpc('cancel-me', 'tools/list'), notification('notifications/cancelled', { requestId: 'cancel-me' }),
+    notification('initialize'), ping('still-running'), rpc(3, 'tools/list')];
+  const [initialized, replies] = await transcript(t, [init('2025-03-26'), batch]);
+  assert.equal(initialized.result.protocolVersion, '2025-03-26');
+  assert.deepEqual(replies.map(reply => reply.id), ['still-running', 3]);
+  assert.ok(replies[1].result.tools.some(tool => tool.name === 'pixel_help'));
+});
+
+test('the March batch limit accepts its boundary and refuses a larger group before doing any work', async t => {
+  const notifications = Array.from({ length: 255 }, () => notification('notifications/initialized'));
+  const full = [...notifications, ping(256)];
+  const [, accepted, refused] = await transcript(t, [init('2025-03-26'), full, [...full, ping(257)]]);
+  assert.deepEqual(accepted, [{ jsonrpc: '2.0', id: 256, result: {} }]);
+  assert.equal(refused.id, null);
+  assert.equal(refused.error.code, -32600);
+  assert.match(refused.error.message, /split.*256/i);
+});

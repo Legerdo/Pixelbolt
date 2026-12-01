@@ -866,16 +866,16 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
   const send = value => output.write(JSON.stringify(value) + '\n');
   let initialized = false, ui = false, protocol = versions[0];
   // One request, already parsed and checked by receive(), answered in arrival order.
-  async function handle(request, signal) {
+  async function handle(request, signal, respond = send) {
     const { id, method, params } = request;
     if (params !== undefined && !isObject(params)) {
-      send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: send an object with named fields, or omit params.' } });
+      respond({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: send an object with named fields, or omit params.' } });
       return;
     }
     const context = discoverRequest(request, versions, UI_MIME);
-    if (context?.error) { send({ jsonrpc: '2.0', id, error: context.error }); return; }
-    const error = (code, message) => send({ jsonrpc: '2.0', id, error: { code: context && code === -32002 ? -32602 : code, message } });
-    const result = value => send({ jsonrpc: '2.0', id, result: context ? completeResult(method, value, version) : value });
+    if (context?.error) { respond({ jsonrpc: '2.0', id, error: context.error }); return; }
+    const error = (code, message) => respond({ jsonrpc: '2.0', id, error: { code: context && code === -32002 ? -32602 : code, message } });
+    const result = value => respond({ jsonrpc: '2.0', id, result: context ? completeResult(method, value, version) : value });
     if (method === 'ping') { result({}); return; }
     if (method === 'initialize') {
       if (!params || typeof params.protocolVersion !== 'string') { error(-32602, 'protocolVersion is required'); return; }
@@ -935,20 +935,20 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
   // runs. `waiting` holds the requests queued or running, oldest first.
   const waiting = [];
   let queuedBytes = 0, last = Promise.resolve();
-  function enqueue(id, method, bytes, work) {
+  function enqueue(id, method, bytes, work, respond = send) {
     const entry = { id, method, bytes, controller: new AbortController() }, { signal } = entry.controller;
     waiting.push(entry); queuedBytes += bytes;
     // No request may end the server: anything work() didn't answer is answered here, and the next one runs.
     entry.done = last = last.then(() => signal.aborted ? undefined : work(signal))
-      .catch(cause => { if (!signal.aborted) send({ jsonrpc: '2.0', id: id ?? null, error: { code: -32603, message: `Internal error: ${cause.message}` } }); })
+      .catch(cause => { if (!signal.aborted) respond({ jsonrpc: '2.0', id: id ?? null, error: { code: -32603, message: `Internal error: ${cause.message}` } }); })
       .finally(() => { waiting.splice(waiting.indexOf(entry), 1); queuedBytes -= bytes; });
+    return entry.done;
   }
-  const reply = (bytes, message) => enqueue(undefined, undefined, bytes, () => send(message));
-  function receive(line, bytes) {
-    let request;
-    try { request = JSON.parse(line); } catch { reply(bytes, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); return; }
+  const reply = (bytes, message, respond = send) => enqueue(undefined, undefined, bytes, () => respond(message), respond);
+  const invalid = (id = null, message = 'Invalid request') => ({ jsonrpc: '2.0', id, error: { code: -32600, message } });
+  function dispatch(request, bytes, respond) {
     if (!request || typeof request !== 'object' || Array.isArray(request) || request.jsonrpc !== '2.0' || typeof request.method !== 'string' || ('id' in request && typeof request.id !== 'string' && !(typeof request.id === 'number' && Number.isFinite(request.id)))) {
-      reply(bytes, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } }); return;
+      return reply(bytes, invalid(), respond);
     }
     if (!Object.hasOwn(request, 'id')) {
       // A cancelled request still waiting is skipped; a running one is stopped. initialize can't be cancelled.
@@ -956,8 +956,31 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
       if (typeof target === 'string' || typeof target === 'number') for (const entry of waiting) if (entry.id === target && entry.method !== 'initialize') entry.controller.abort();
       return;
     }
-    if (request.method === 'ping') { handle(request).catch(cause => send({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: `Internal error: ${cause.message}` } })); return; }
-    enqueue(request.id, request.method, bytes, signal => handle(request, signal));
+    if (request.method === 'ping') return handle(request, undefined, respond).catch(cause => respond({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: `Internal error: ${cause.message}` } }));
+    return enqueue(request.id, request.method, bytes, signal => handle(request, signal, respond), respond);
+  }
+  async function receiveBatch(requests, bytes) {
+    // An initialize in the preceding line can still be queued in the same input chunk.
+    if (!initialized) await waiting.find(entry => entry.method === 'initialize')?.done;
+    if (!initialized || protocol !== '2025-03-26' || !requests.length) { reply(bytes, invalid()); return; }
+    if (requests.length > MAX_WAITING) { reply(bytes, invalid(null, `Split the batch into groups of at most ${MAX_WAITING} messages.`)); return; }
+    const responses = [], collect = message => responses.push(message);
+    const pending = requests.map(request => {
+      if (request?.jsonrpc === '2.0' && Object.hasOwn(request, 'id') && request.method === 'initialize') {
+        return reply(0, invalid(typeof request.id === 'string' || Number.isInteger(request.id) ? request.id : null, 'Send initialize separately from a batch.'), collect);
+      }
+      return dispatch(request, 0, collect);
+    });
+    // Each member is individually cancellable. A batch of pings can finish immediately. A batch
+    // containing only notifications has no response. Count the whole line until its members finish.
+    const complete = Promise.all(pending).then(() => { if (responses.length) send(responses); });
+    enqueue(undefined, undefined, bytes, () => complete);
+  }
+  function receive(line, bytes) {
+    let request;
+    try { request = JSON.parse(line); } catch { reply(bytes, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); return; }
+    if (Array.isArray(request)) return receiveBatch(request, bytes);
+    dispatch(request, bytes, send);
   }
   const tooLarge = prefix => reply(0, { jsonrpc: '2.0', id: leadingId(prefix), error: { code: -32600, message: `Request exceeds ${MAX_REQUEST_BYTES} bytes. Send a recipe once and reuse its revision id, or split the work.` } });
   input.setEncoding('utf8');
@@ -970,7 +993,7 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
       const line = pending.slice(0, newline).replace(/\r$/, ''), bytes = Buffer.byteLength(line); pending = pending.slice(newline + 1);
       if (discarding !== null) { tooLarge(discarding); discarding = null; }
       else if (bytes > MAX_REQUEST_BYTES) tooLarge(line.slice(0, 4096));
-      else if (line.trim()) receive(line, bytes);
+      else if (line.trim()) { const batch = receive(line, bytes); if (batch) await batch; }
       // Reading pauses while more than one request's worth waits, so a client can't queue without bound. ping and
       // cancellations sent meanwhile are read once the queue is short again.
       while (queuedBytes > MAX_REQUEST_BYTES || waiting.length > MAX_WAITING) await waiting[0].done;
@@ -978,7 +1001,7 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
     if (Buffer.byteLength(pending) > MAX_REQUEST_BYTES) { if (discarding === null) discarding = pending.slice(0, 4096); pending = ''; }
   }
   if (discarding !== null) tooLarge(discarding);
-  else if (pending.trim()) receive(pending, Buffer.byteLength(pending));
+  else if (pending.trim()) await receive(pending, Buffer.byteLength(pending));
   await last;
   await host.close();
 }
