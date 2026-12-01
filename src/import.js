@@ -272,45 +272,59 @@ export function importPNG(bytes, { name = 'imported', atlas, frame, padding, fra
   const frames = entries.map(([, entry], i) => {
     const rect = entry?.frame;
     if (!rect || !Number.isInteger(rect.x) || !Number.isInteger(rect.y) || rect.x < 0 || rect.y < 0 || rect.w !== width || rect.h !== height || rect.x + width > image.width || rect.y + height > image.height || entry.rotated || entry.trimmed) fail('atlas needs equal-size, untrimmed, unrotated rectangles inside the PNG');
-    const pixels = [];
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const at = ((y + rect.y) * image.width + x + rect.x) * 4;
-      // Under tRNS a fully transparent pixel shows its palette entry's or key's colour, not one of its own, so it
-      // imports as plain transparency rather than a hidden-RGB correction on every empty pixel.
-      const color = keyed && !image.data[at + 3] ? '#00000000' : '#' + [...image.data.subarray(at, at + 4)].map(v => v.toString(16).padStart(2, '0')).join('');
-      if (color !== '#00000000') pixels.push({ x, y, color });
-    }
     const p = entry.anchorPx;
     const anchor = !nativeAtlas(atlas) && p && [p.x, p.y].every((n, axis) => Number.isInteger(n) && n >= 0 && n <= [width, height][axis]) ? [p.x, p.y] : undefined;
-    return { name: names[i], duration: entry.duration ?? 100, ...(anchor && { anchor }), ...(nativeAtlas(atlas) && nativeFrameData(entry, 'atlas.frames.' + entries[i][0])), pixels };
+    return { name: names[i], duration: entry.duration ?? 100, ...(anchor && { anchor }), ...(nativeAtlas(atlas) && nativeFrameData(entry, 'atlas.frames.' + entries[i][0])), pixels: [] };
   });
   // Typical pixel art should return as compact, palette-editable grids, not thousands of literal overrides.
   // ASCII keys first, then single-code-unit Latin letters, up to the 256-colour palette limit.
   const symbols = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&*+-/:;<=>@^_~', ...Array.from({ length: 400 }, (_, i) => String.fromCharCode(0xc0 + i))].slice(0, 256);
-  const colors = new Map(); let compact = true;
-  for (const frame of frames) {
-    for (const pixel of frame.pixels) if (!pixel.color.endsWith('00') && !colors.has(pixel.color)) {
-      if (colors.size === symbols.length) { compact = false; break; }
-      colors.set(pixel.color, symbols[colors.size]);
+  // Read straight RGBA in network byte order. Only the first 256 visible colours need entries.
+  // Their first appearance in frame, row, column order assigns the editable palette keys.
+  const bytesView = Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength);
+  const colors = new Map();
+  let compact = true;
+  palette: for (const [, { frame: rect }] of entries) {
+    for (let y = 0; y < height; y++) {
+      const start = ((rect.y + y) * image.width + rect.x) * 4;
+      for (let at = start, end = start + width * 4; at < end; at += 4) {
+        const rgba = bytesView.readUInt32BE(at);
+        if (!(rgba & 255) || colors.has(rgba)) continue;
+        if (colors.size === symbols.length) { compact = false; break palette; }
+        colors.set(rgba, symbols[colors.size]);
+      }
     }
-    if (!compact) break;
   }
-  if (compact) for (const frame of frames) {
-    const rows = Array.from({ length: height }, () => Array(width).fill('.')), hidden = [];
-    for (const pixel of frame.pixels) {
-      if (!pixel.color.endsWith('00')) rows[pixel.y][pixel.x] = colors.get(pixel.color);
-      else hidden.push(pixel); // Preserve meaningful RGB even under alpha zero.
+  const hex = rgba => '#' + rgba.toString(16).padStart(8, '0');
+  for (const [i, frame] of frames.entries()) {
+    const rect = entries[i][1].frame, rows = [];
+    const row = compact ? new Uint16Array(width) : null;
+    for (let y = 0; y < height; y++) {
+      row?.fill(46);
+      let at = ((rect.y + y) * image.width + rect.x) * 4;
+      for (let x = 0; x < width; x++, at += 4) {
+        const rgba = bytesView.readUInt32BE(at);
+        // tRNS supplies a key or palette entry for transparent pixels. Only native RGBA
+        // carries meaningful hidden RGB that needs an explicit correction.
+        if (!rgba || (keyed && !(rgba & 255))) continue;
+        if (compact && (rgba & 255)) row[x] = colors.get(rgba).charCodeAt(0);
+        else frame.pixels.push({ x, y, color: hex(rgba) });
+      }
+      if (compact) rows.push(String.fromCharCode(...row));
     }
-    // A still past what one grid holds is tiles of it, each at most CANVAS_SIDE rows of CANVAS_SIDE cells and
-    // FRAME_PIXELS cells in all, the empty ones left out.
-    const across = Math.min(width, CANVAS_SIDE), down = Math.min(height, CANVAS_SIDE, Math.floor(FRAME_PIXELS / across)), ops = [];
-    if (!still) ops.push({ op: 'grid', rows: rows.map(row => row.join('')) });
-    else for (let y = 0; y < height; y += down) for (let x = 0; x < width; x += across) {
-      const tile = rows.slice(y, y + down).map(row => row.slice(x, x + across).join(''));
-      if (tile.some(row => /[^.]/.test(row))) ops.push({ op: 'grid', x, y, rows: tile });
+    if (!compact) continue;
+    // A still past what one grid holds is cut into tiles in top-to-bottom, left-to-right order.
+    const ops = [];
+    if (!still) ops.push({ op: 'grid', rows });
+    else {
+      const across = Math.min(width, CANVAS_SIDE), down = Math.min(height, CANVAS_SIDE, Math.floor(FRAME_PIXELS / across));
+      for (let y = 0; y < height; y += down) for (let x = 0; x < width; x += across) {
+        const tile = rows.slice(y, y + down).map(line => line.slice(x, x + across));
+        if (tile.some(line => /[^.]/.test(line))) ops.push({ op: 'grid', x, y, rows: tile });
+      }
     }
     frame.ops = ops;
-    if (hidden.length) frame.pixels = hidden; else delete frame.pixels;
+    if (!frame.pixels.length) delete frame.pixels;
   }
   // Pixels a grid cannot carry (past 256 colours, or a colour hidden under full transparency) are a list, which holds
   // an animation frame's worth.
@@ -318,7 +332,7 @@ export function importPNG(bytes, { name = 'imported', atlas, frame, padding, fra
   if (still && listed > FRAME_PIXELS) fail(`a ${width}×${height} still has ${listed.toLocaleString('en-US')} pixels that ${compact ? 'keep a colour under full transparency' : 'need more than 256 colours'}, past the ${FRAME_PIXELS.toLocaleString('en-US')} a frame lists; give frame, the size of one frame in a sheet, to split it into an animation`);
   const animations = atlasAnimations(atlas, frames, name, renamed), pivot = atlas?.meta?.pixelfx?.pivot, grid = frame !== undefined && atlas.grid;
   const anchor = Array.isArray(pivot) && pivot.length === 2 && [pivot[0], pivot[1]].every((v, i) => Number.isInteger(v) && v >= 0 && v <= [width, height][i]) ? pivot : undefined;
-  const recipe = { version: 1, name, width, height, ...(compact && { palette: Object.fromEntries([...colors].map(([color, key]) => [key, color])) }), frames, ...(animations && { animations }), ...(anchor && { anchor }) };
+  const recipe = { version: 1, name, width, height, ...(compact && { palette: Object.fromEntries([...colors].map(([rgba, key]) => [key, hex(rgba)])) }), frames, ...(animations && { animations }), ...(anchor && { anchor }) };
   if (nativeAtlas(atlas) && atlas.meta.headings !== undefined) recipe.headings = nativeHeadings(atlas, renamed, animations);
   renderProject(recipe);
   // How many cells `frames` can keep: a recipe's 256 frames, and fewer where frames this size pass the frame total.
