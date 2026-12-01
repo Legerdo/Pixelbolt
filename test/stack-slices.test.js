@@ -66,6 +66,23 @@ test('a stack\'s slices compile to a sheet: a frame a slice, ground first, with 
   assert.throws(() => compileStackSlices({ ...source, resolution: 9 }), /stack\.resolution/);
 });
 
+test('a slice sheet uses its own dimensions and frame count when the baked headings exceed a recipe budget', () => {
+  const base = { ...stack, slices: [['ab', 'ba']] };
+  const moving = { ...base, sockets: { top: { at: [0, 0, 1] } },
+    animations: { lift: { frames: 64, sockets: { top: [{ frame: 0 }, { frame: 64, offset: [0, 0, 1] }] } } } };
+  assert.throws(() => compileStack(moving), { path: 'stack.animations' });
+  const slices = compileStackSlices(moving);
+  assert.deepEqual(slices.recipe, compileStackSlices(base).recipe);
+  assert.match(slices.warnings.join(' '), /animations are not in the slices/);
+  assert.throws(() => compileStackSlices({ ...moving, animations: { lift: { frames: 0 } } }), { path: 'stack.animations.lift.frames' });
+  const colliding = { ...moving, animations: { lift: moving.animations.lift, Lift: moving.animations.lift } };
+  assert.throws(() => compileStackSlices(colliding), { path: 'stack.animations', message: /unique ignoring case/ });
+  const wide = { ...stack, slices: [fill(32, 32, 'b')], resolution: 8, headings: Array.from({ length: 100 }, (_, i) => i * 3) };
+  assert.throws(() => compileStack(wide), { path: 'stack.resolution' });
+  const flat = renderProject(compileStackSlices(wide).recipe);
+  assert.deepEqual([flat.width, flat.height, flat.frames.length], [32, 32, 1]);
+});
+
 test('with ramps a slice takes a light fixed to the stack: open tops a key lighter, the sides turned from it a key darker', () => {
   // A 4x4 block two slices high with a 2x2 block on it: light from the west and south, above.
   const source = { ...stack, ramps: ['abc'], slices: [fill(4, 4, 'b'), fill(4, 4, 'b'), ['....', '.bb.', '.bb.', '....']] };
