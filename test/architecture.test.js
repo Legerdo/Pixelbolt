@@ -34,6 +34,10 @@ test('the module notes locate recipe, inspection and fluid implementations', () 
   documentedOwners('modules.md', ['paletteOverride', 'describeStampRecipe', 'inspectProject', 'readShine', 'stepShine', 'shineCodes', 'stepGas', 'electricStep']);
 });
 
+test('the physics model locates the air, heat and grain implementations', () => {
+  documentedOwners('physics-model.md', ['addBubble', 'readSparks', 'sealAir', 'heatStep', 'tempOf', 'energyOf', 'grainFriction', 'grainPieces']);
+});
+
 // Static relative imports and re-exports in one module: { kind, names, specifier }.
 function parseModuleLinks(text) {
   const clean = stripComments(text), links = [];
