@@ -180,5 +180,29 @@ export async function walkPlayground({ check, openPage, root, app, origins }) {
         assert.equal(await page.evaluate("document.querySelector('#animation').value"), 'salute');
       } finally { await page.close(); }
     });
+    await check('playground stills and individual tiles support manual stepping and cannot start playback from the canvas', async () => {
+      const page = await openPage();
+      try {
+        await page.goto(url);
+        await page.until(rendered, 'the initial playable example');
+        const recipe = { version: 1, name: 'icons', width: 2, height: 2, palette: { a: '#abcdef' },
+          frames: [{ name: 'empty', ops: [] }, { name: 'painted', ops: [{ op: 'fill', color: 'a' }] }] };
+        const edit = async value => {
+          await page.evaluate(`(() => { const editor = document.querySelector('#recipe'); editor.value = ${JSON.stringify(JSON.stringify(value))}; editor.dispatchEvent(new Event('input')); })()`);
+          await page.until(rendered, value.name + ' to render');
+        };
+        for (const value of [{ ...recipe, animations: {} }, { ...recipe, name: 'tiles', frames: recipe.frames.map(frame => ({ ...frame, tile: { weight: 1 } })) }]) {
+          await edit(value);
+          assert.deepEqual(await page.evaluate("['play','export-gif'].map(id => document.getElementById(id).disabled)"), [true, true]);
+          assert.equal(await page.evaluate("document.querySelector('#animation').hidden"), true);
+          await page.click('#step-forward');
+          await page.evaluate("document.querySelector('#preview').dispatchEvent(new KeyboardEvent('keydown', {key:' ',bubbles:true}))");
+          assert.equal(await page.evaluate("document.querySelector('#play').getAttribute('aria-pressed')"), 'false');
+          assert.equal(await page.evaluate("document.querySelector('#frame-counter').textContent"), '2 / 2');
+        }
+        await edit({ ...recipe, name: 'playable', animations: { loop: { frames: ['empty','painted'] } } });
+        assert.deepEqual(await page.evaluate("['play','export-gif'].map(id => document.getElementById(id).disabled)"), [false, false]);
+      } finally { await page.close(); }
+    });
   } finally { site.close(); }
 }

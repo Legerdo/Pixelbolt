@@ -41,13 +41,14 @@ function controls() {
   // Stills ("animations": {}) have no animation to pick or make a GIF of: the picker is hidden and GIF is off.
   const stills = rendered?.stills === true;
   if (stills) $('export-gif').disabled = true;
-  $('export-gif').title = stills ? 'The frames are stills ("animations": {}), so there is no animation to make a GIF of.' : '';
+  $('export-gif').title = stills ? (rendered.stillTiles ? 'These individual tiles have no named animation to make a GIF of.' : 'The frames are stills ("animations": {}), so there is no animation to make a GIF of.') : '';
   $('animation').hidden = stills; $('animation-label').hidden = stills;
   $('export-atlas').disabled = !ready || rendered?.kind === 'scene';
   $('export-atlas').title = rendered?.kind === 'scene' ? 'Scenes have no sprite atlas metadata. Download the sheet instead.' : 'Download the sheet PNG and its atlas JSON';
   $('atlas-help').hidden = rendered?.kind !== 'scene';
   $('export-recipe').disabled = busy || !editor.value.trim();
   for (const id of ['animation', 'play', 'step-back', 'step-forward']) $(id).disabled = !rendered;
+  $('play').disabled = !rendered || stills;
   $('cancel').hidden = !busy;
   $('retry').hidden = busy || valid || !editor.value.trim();
   $('play').textContent = playing ? 'Pause' : 'Play';
@@ -187,7 +188,7 @@ function acceptRender(result) {
     const option = document.createElement('option'); option.value = name; option.textContent = name; return option;
   }));
   if (Object.hasOwn(result.animations, previous)) $('animation').value = previous;
-  playing = !reducedMotion.matches && animation().frames.length > 1;
+  playing = !result.stills && !reducedMotion.matches && animation().frames.length > 1;
   failure = null; document.body.dataset.digest = result.digest;
   $('digest').textContent = result.digest; $('kind').textContent = result.kind;
   $('dimensions').textContent = `${result.width}×${result.height} px`;
@@ -347,7 +348,7 @@ function step(delta) {
   playing = false; position = (position + delta + animation().frames.length) % animation().frames.length; nextAt = 0; controls(); draw();
 }
 function togglePlay() {
-  if (!rendered) return;
+  if (!rendered || rendered.stills) return;
   playing = !playing; nextAt = 0;
   if (playing && position === animation().frames.length - 1) position = 0;
   controls(); draw();

@@ -874,6 +874,17 @@ test('a link that does not decode is never the link the address goes back to', (
   page.answer = false; await open(`#v=${pin}&r=another`);
   assert.equal(addresses.at(-1), link); assert.equal(location.hash, link); assert.equal($('recipe').value, named('mine'));
 }));
+test('a tile preview uses the selected engine’s tile rules even before its renderer exposed stillTiles', () => {
+  const recipe = { ...tiny, frames: tiny.frames.map(frame => ({ ...frame, tile: { weight: 1 } })) };
+  delete recipe.animations;
+  const oldEngine = { ...engine, core: { ...engine.core, renderProject: value => {
+    const { stillTiles, ...result } = engine.core.renderProject(value);
+    return result;
+  } } };
+  assert.equal(renderRecipe(oldEngine, recipe).stillTiles, true);
+  const named = { ...recipe, animations: { loop: { frames: recipe.frames.map(frame => frame.name) } } };
+  assert.equal(renderRecipe(oldEngine, named).stills, undefined);
+});
 test('stills render with no animation picker and no GIF, and a recipe that plays gets both back', () => playgroundReady('stills', async page => {
   const { $, flush, fireTimer, named, preview } = page;
   assert.deepEqual([$('export-gif').disabled, $('animation').hidden, $('animation-label').hidden], [false, false, false]);

@@ -154,6 +154,7 @@ export async function handleRequest(request, onSource = () => {}) {
     // from before stills has none, and no stills).
     if (request.export === 'atlas') files.push(jsonFile(`${name}.atlas.json`, engine.core.exportAtlas ? engine.core.exportAtlas(result.recipe, result.project, atlas.metadata) : atlas.metadata));
   } else if (request.export === 'gif') {
+    if (result.stillTiles && !result.project.stillTiles) throw new Error('These individual tiles have no animation to make a GIF of. Name an animation in the recipe.');
     const project = result.project ?? { ...result, palette: {} };
     const gif = engine.gif.animationGIF(project, request.animation, { scale: request.scale, background: 'transparent' });
     files.push({ name: exportName(request.animation, 'gif', Object.keys(result.animations)), type: 'image/gif', data: gif.data });
