@@ -710,14 +710,14 @@ try {
       if (!/\.png$/i.test(options.image)) throw new Error('scene --image must name a .png file');
       for (const [key, value] of [['time', options.time], ['scale', options.scale]]) if (value !== undefined && !/^\d+$/.test(value)) throw new Error(`--${key} expects a whole number`);
       const input = await readResolved(positional[0]), time = Number(options.time ?? 0), mode = options.view ?? 'color';
-      const { image, summary: viewSummary } = sceneViewAction(input.document, { time, view: mode, ...(options.scale !== undefined && { scale: Number(options.scale) }), ...(options.guides !== undefined && { guides: await readGuidesOption(options.guides) }) });
+      const { image, summary: viewSummary } = sceneViewAction(input.document, { time, view: mode, sourceWarnings: input.resolution.warnings, ...(options.scale !== undefined && { scale: Number(options.scale) }), ...(options.guides !== undefined && { guides: await readGuidesOption(options.guides) }) });
       const written = await writeOutputs({ image: [options.image, encodePNG(image.data, image.width, image.height), '--image'] }, options.force, [...inputsOf(input), ...filesRead(options.guides?.trimStart().startsWith('{') ? undefined : options.guides)]);
       print({ ok: true, ...viewSummary, view: mode, ...(image.guides && { guides: image.guides }), ...written, ...referenced(input) });
     } else if (command === 'scene') {
       if (!options.out) throw new Error('scene requires --out <directory>, or --image <file.png> for one view');
       folderOut('scene', options.out, 'for one image of the scene use --image <file.png>; --out writes a bundle folder');
       for (const key of ['time', 'view', 'scale', 'guides']) if (options[key] !== undefined) throw new Error(`--${key} goes with --image, which writes one view of the scene`);
-      const input = await readResolved(positional[0]), bundle = await createSceneBundle(input.document);
+      const input = await readResolved(positional[0]), bundle = await createSceneBundle(input.document, { sourceWarnings: input.resolution.warnings });
       if (options['embed-recipe']) await embedBundleRecipe(bundle, input.document, await engineVersion());
       const files = await writeBundle(bundle, options.out, { force: options.force, inputs: inputsOf(input) });
       print({ ok: true, ...bundleFiles(path.resolve(options.out), files, options), warnings: bundle.warnings, ...referenced(input) });
@@ -824,7 +824,7 @@ try {
       const numeric = key => options[key] === undefined ? {} : { [key]: strictNumber(options[key]) }, text = key => options[key] === undefined ? {} : { [key]: options[key] };
       const settings = { ...text('fps'), ...text('animation'), ...text('size'), ...numeric('scale'), ...text('fit'), ...text('align'), ...(options.offset !== undefined && { offset: options.offset.split(',').map(strictNumber) }), ...text('background'), ...numeric('loops'), ...numeric('seconds'), ...numeric('step') };
       // A match or a clip is simulated, drawn and written a frame at a time, so its length isn't bounded by memory.
-      const sequence = sequenceAction(input.document, settings, { stream: true, animationPath: '--animation' });
+      const sequence = sequenceAction(input.document, settings, { stream: true, animationPath: '--animation', sourceWarnings: input.resolution.warnings });
       const files = await writeBundle(sequence, options.out, { force: options.force, inputs: inputsOf(input) }), { timing, figures, ...info } = sequence.info;
       // A match's every-frame figures stay in sequence.json; the reply carries their summary, after where the files went.
       print({ ok: true, ...info, directory: shown(path.resolve(options.out)), files: files.length, ...(files.removed && { removed: files.removed }), ...referenced(input), ...(figures && { figures: figuresSummary(figures) }) });
@@ -838,7 +838,7 @@ try {
       const input = gifInput ?? await readResolved(positional[0]), { data, sheet: view, ...gif } = sceneGIF(prepareScene(input.document), { ...(options.fps !== undefined && { fps: options.fps }), ...(options.scale !== undefined && { scale: Number(options.scale) }), ...(options.background !== undefined && { background: options.background }), sheet: options.sheet !== undefined });
       // --sheet: the frames as the GIF holds them, as a recipe's gif --sheet draws them; a long scene's evenly sampled.
       const written = await writeOutputs({ file: [options.out, data, '--out'], ...(view && { sheet: [options.sheet, encodePNG(view.sheet.data, view.sheet.width, view.sheet.height), '--sheet'] }) }, options.force, inputsOf(input));
-      print({ ok: true, name: input.document.name, width: gif.width, height: gif.height, frames: gif.frames, fps: gif.fps.label, duration: gif.duration, colors: gif.colors, bytes: data.length, ...written, ...sheetShows('sheetShows', view), ...(gif.notes.length && { notes: gif.notes }), ...referenced(input) });
+      print({ ok: true, name: input.document.name, width: gif.width, height: gif.height, frames: gif.frames, fps: gif.fps.label, duration: gif.duration, colors: gif.colors, bytes: data.length, ...written, ...sheetShows('sheetShows', view), ...(gif.notes.length && { notes: gif.notes }), ...(input.resolution.warnings && { warnings: input.resolution.warnings }), ...referenced(input) });
     } else if (command === 'gif') {
       if (options.fps !== undefined) throw new Error('--fps goes with a scene\'s GIF; a recipe\'s frames carry their own durations');
       if (!options.out || !/\.gif$/i.test(options.out)) throw new Error('gif requires --out <new.gif>');

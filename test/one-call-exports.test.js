@@ -119,6 +119,33 @@ test('a normal pass with an axis is a cylinder: it leans across the axis and nev
   assert.throws(() => pass({ axis: 'round' }), /normals\.axis: expected vertical \(a barrel or a pillar standing up\) or horizontal/);
 });
 
+test('scene views and exports carry source compiler warnings with the asset and pass', async t => {
+  const dir = await folder(t), run = cli(dir), tool = client(t, dir);
+  const pose = { format: 'pixelforge-poses', version: 1, name: 'actor', width: 8, height: 8, palette: { k: '#111' },
+    parts: { dot: { rows: ['kk', 'kk'], anchor: [0, 0] } },
+    poses: [{ name: 'idle', origin: [4, 4], parts: [{ name: 'dot', part: 'dot', at: [12, 12] }] }] };
+  await writeFile(path.join(dir, 'actor.poses.json'), JSON.stringify(pose));
+  const scene = { format: 'pixelforge-scene', version: 1, name: 'yard', width: 16, height: 16, duration: 200,
+    background: '#222', assets: { actor: { recipe: 'actor.poses.json' } }, instances: [{ asset: 'actor', at: [0, 0], scale: 2 }] };
+  await writeFile(path.join(dir, 'yard.json'), JSON.stringify(scene));
+  const fromPose = /^scene\.assets\.actor\.recipe: poses\.poses\[0\]: Pose "idle" draws nothing/;
+  const check = warnings => assert.equal(warnings.filter(message => fromPose.test(message)).length, 1, JSON.stringify(warnings));
+  for (const args of [['scene', '--image', 'view.png'], ['scene', '--out', 'bundle'], ['gif', '--out', 'yard.gif'], ['sequence', '--out', 'seq', '--fps', '5']]) {
+    const result = run(args[0], 'yard.json', ...args.slice(1));
+    assert.equal(result.status, 0, result.said);
+    check(result.info.warnings ?? result.info.notes);
+  }
+  const review = JSON.parse(await readFile(path.join(dir, 'bundle/review.json'), 'utf8'));
+  check(review.warnings);
+  assert.ok(review.warnings.some(text => text.includes('2× pixels')));
+  for (const options of [{}, { export: true }]) {
+    const reply = await tool('pixel_scene', { scene, scale: 1, ...options });
+    assert.ok(!reply.isError, reply.info.error);
+    check(reply.info.warnings);
+    assert.ok(reply.info.warnings.some(text => text.includes('2× pixels')));
+  }
+});
+
 test('gif <scene> and pixel_scene gif write the whole scene as one looping GIF', async t => {
   const dir = await folder(t), run = cli(dir);
   await writeFile(path.join(dir, 'lamp.json'), JSON.stringify(sprite));

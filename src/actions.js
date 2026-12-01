@@ -189,8 +189,8 @@ export async function renderAction(sourceRecipe, { scale, columns, normal: norma
 }
 
 // Renders one frame and enlarged review image of a resolved scene document.
-export function sceneViewAction(document, { time = 0, lit = true, density = false, view = 'color', scale, guides } = {}) {
-  const scene = prepareScene(document);
+export function sceneViewAction(document, { time = 0, lit = true, density = false, view = 'color', scale, guides, sourceWarnings } = {}) {
+  const scene = prepareScene(document, { sourceWarnings });
   const frame = renderScene(scene, { time, lit, density, depth: view === 'depth' });
   const resolvedScale = scale ?? Math.max(1, Math.min(8, Math.floor(768 / Math.max(frame.width, frame.height))));
   const image = sceneImage(frame, { mode: view, scale: resolvedScale, ...(guides !== undefined && { guides }) });
@@ -228,11 +228,11 @@ export function importAction(bytes, { name, file, atlas, frame, padding, frames,
 }
 
 // Builds a numbered-PNG video frame sequence for a recipe, source format or scene.
-export function sequenceAction(document, settings, { stream = false, budget, command, animationPath } = {}) {
+export function sequenceAction(document, settings, { stream = false, budget, command, animationPath, sourceWarnings } = {}) {
   const format = document?.format;
   if (format === 'pixelforge-bodies') return createBodiesSequence(document, settings, { ...(stream && { stream }), ...(budget !== undefined && { budget }), ...(command !== undefined && { command }) });
   if (format === 'pixelforge-powder') return createPowderSequence(document, settings, { ...(stream && { stream }), ...(budget !== undefined && { budget }), ...(command !== undefined && { command }) });
-  if (format === 'pixelforge-scene') return createSceneSequence(prepareScene(document), document.name, settings);
+  if (format === 'pixelforge-scene') return createSceneSequence(prepareScene(document, { sourceWarnings }), document.name, settings);
   const compiled = format === 'pixelforge-fx'
     ? compilePreset(document, { animation: settings.animation, ...(animationPath && { animationPath }) }).recipe
     : Object.hasOwn(COMPILERS, format ?? '') ? COMPILERS[format](document).recipe : document;

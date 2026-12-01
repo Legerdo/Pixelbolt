@@ -663,13 +663,13 @@ export function createToolRunner({ directory, root, version, openExport, protect
         const inputs = [...relativeToRoot(sourceFiles), ...(await Promise.all(referenced.map(sourcesOf))).flat()];
         return { content: [textContent({ ok: true, revision: await keep(recipe, inputs), ...(((format === 'pixelforge-stack' && (document.sockets || document.paths || document.poses)) || (format === 'pixelforge-poses' && (document.walkCycles || document.walkReview))) && { sourceRevision: await keep(document, inputs) }), ...made, preview: viewSummary(view), ...(map && { testMap: 'the second image: every tile of the set over a test map', ...(tilemap && { tilemap }) }), ...(margins && { margins }), ...(kept && { kept }), warnings: [...compiledWarnings, ...projectWarnings], ...(args.metadata === true && { metadata }) }), imageContent(view.sheet), ...(map ? [imageContent(map.sheet)] : [])], ...(preview && preview(project)) };
       } else if (name === 'pixel_scene') {
-        const { document, files: sources } = await resolveReferences(args.scene, { baseDir: root, root, revisions: read, compilers: COMPILERS });
-        const { scene, frame, image, summary: baseSummary } = sceneViewAction(document, { time: args.time ?? 0, lit: args.lit ?? true, density: args.density ?? false, view: args.view ?? 'color', scale: args.scale, guides: args.guides });
+        const { document, files: sources, warnings: sourceWarnings } = await resolveReferences(args.scene, { baseDir: root, root, revisions: read, compilers: COMPILERS });
+        const { scene, frame, image, summary: baseSummary } = sceneViewAction(document, { sourceWarnings, time: args.time ?? 0, lit: args.lit ?? true, density: args.density ?? false, view: args.view ?? 'color', scale: args.scale, guides: args.guides });
         const summary = { ok: true, ...baseSummary, tilemaps: frame.placements.filter(p => p.tilemap).map(p => ({ name: p.name, tiles: p.tiles })), ...(sources.length && { resolved: sources.map(file => path.relative(root, file).split(path.sep).join('/')) }) };
         // The sequence is built before anything is written, so a refused one leaves no folder behind.
         const frames = args.sequence === undefined ? null : checkSequenceSize(createSceneSequence(scene, document.name, args.sequence));
         // One new folder holds whatever the call writes: the scene bundle, the sequence, or both.
-        const bundle = args.export === true ? await createSceneBundle(document) : null;
+        const bundle = args.export === true ? await createSceneBundle(document, { sourceWarnings }) : null;
         if (args.gif !== undefined && (args.gif === null || typeof args.gif !== 'object' || Array.isArray(args.gif))) throw new PixelError('gif', 'expected an object such as {} or { "scale": 4 }');
         if (args.gif !== undefined) {
           const allowed = Object.keys(properties.gif.properties);

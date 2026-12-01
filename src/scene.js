@@ -124,7 +124,7 @@ const paletteMap = (value, path) => {
   return value;
 };
 
-export function prepareScene(source) {
+export function prepareScene(source, { sourceWarnings = [] } = {}) {
   fields(source, ['format', 'version', 'name', 'width', 'height', 'background', 'duration', 'palette', 'cues', 'assets', 'instances', 'lighting', 'haze', 'camera'], 'scene');
   sourceVersion(source, 'scene');
   // A map may be larger than the view: say so where a level's whole size was given as the scene's.
@@ -189,7 +189,7 @@ export function prepareScene(source) {
   if (!source.assets || Array.isArray(source.assets) || typeof source.assets !== 'object' || Object.keys(source.assets).length > 64) fail('scene.assets', 'expected at most 64 inlined assets');
   // Bake stack assets once, as whole sprites with a ground pivot shared by every heading, and derive any
   // pixelforge-normals passes inline (omitting recipe derives from this asset's own colour recipe).
-  const stackNames = new Set(), compiledWarnings = [];
+  const stackNames = new Set(), compiledWarnings = [...sourceWarnings];
   const assetSpecs = { ...source.assets };
   let stackBudget = FRAME_AREA;
   for (const [id, value] of Object.entries(assetSpecs)) {

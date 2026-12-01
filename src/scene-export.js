@@ -125,8 +125,8 @@ function evenRate(scene, rate) {
   return `At ${rate.label} fps (${Math.round(own * 100) / 100} ms a GIF frame) frames of ${listed} are held for uneven numbers of GIF frames, so their animation stutters; fps ${label}${step === shared ? '' : ` (${step} ms a frame)`} holds each for a whole number.`;
 }
 
-export async function createSceneBundle(source) {
-  const scene = prepareScene(source), view = renderScene(scene), files = new Map();
+export async function createSceneBundle(source, options) {
+  const scene = prepareScene(source, options), view = renderScene(scene), files = new Map();
   files.set('scene.json', Buffer.from(JSON.stringify(source, null, 2) + '\n'));
   files.set('scene.png', encodePNG(view.data, view.width, view.height));
   const unlit = renderScene(scene, { lit: false, draws: true });

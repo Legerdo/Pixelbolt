@@ -115,7 +115,9 @@ async function loadSceneAsset(entry, baseDir, context, where) {
   const format = isObject(doc) ? doc.format : undefined;
   if (format && format !== 'pixelforge-stack' && format !== 'pixelforge-normals' && context.compilers && Object.hasOwn(context.compilers, format)) {
     const resolved = format === 'pixelforge-fx' ? await resolveEffects(doc, dir, context) : await resolvePalette(doc, dir, context, context.sidecars[format] ?? where);
-    return context.compilers[format](resolved).recipe;
+    const compiled = context.compilers[format](resolved);
+    for (const warning of compiled.warnings ?? []) context.warnings.push(`${where}: ${warning}`);
+    return compiled.recipe;
   }
   return resolvePalette(doc, dir, context, format === 'pixelforge-stack' ? 'stack' : where);
 }
@@ -160,12 +162,12 @@ export const SIDECARS = { 'pixelforge-stack': 'stack', 'pixelforge-poses': 'pose
  * source-format scene assets to ordinary recipes on the Node side.
  */
 export async function resolveReferences(document, { baseDir = process.cwd(), root, revisions, compilers } = {}) {
-  const context = { root, revisions, compilers, sidecars: SIDECARS, files: new Set(), palettes: [] };
+  const context = { root, revisions, compilers, sidecars: SIDECARS, files: new Set(), palettes: [], warnings: [] };
   const resolved = document?.format === 'pixelforge-scene' ? await resolveScene(document, baseDir, context)
     : document?.format === 'pixelforge-normals' && document.recipe !== undefined ? { ...document, recipe: await loadSceneAsset(document.recipe, baseDir, context, 'normals.recipe') }
       : document?.format === 'pixelforge-fx' ? await resolveEffects(document, baseDir, context)
         : await resolvePalette(document, baseDir, context, SIDECARS[document?.format] ?? 'project');
-  return { document: resolved, files: [...context.files], palettes: context.palettes };
+  return { document: resolved, files: [...context.files], palettes: context.palettes, ...(context.warnings.length && { warnings: context.warnings }) };
 }
 /**
  * After editing a resolved recipe, restore its palette reference: entries identical to the shared file are dropped
