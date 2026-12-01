@@ -32,6 +32,7 @@ jobs:
       - run: node scripts/verify-docs.mjs
       - run: node scripts/verify-options.mjs
       - run: node scripts/verify-option-reference.mjs
+      - run: node showcase/waves/build.mjs --check
       - name: Check failure safety with a linked temporary folder
         run: |
           base=$(mktemp -d "$RUNNER_TEMP/pixelbolt-failure-path-XXXXXX")
