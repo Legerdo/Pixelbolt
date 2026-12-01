@@ -75,6 +75,25 @@ test('a clip longer than a recipe holds is written as video frames; compile says
   assert.throws(() => createPowderSequence(source, { fps: 30, animation: 'end' }), error => error.path === 'sequence.animation' && /no clip named "end"; choose one of: fall, start/.test(error.message));
 });
 
+test('a long powder clip gets a usable sequence command only after its own sampling limits pass', () => {
+  const source = pour();
+  source.clips = { opening: { frames: 2 }, fall: { frames: 300, every: 1, start: 19800, duration: 3000 } };
+  assert.throws(() => compilePowder(source), { path: 'powder.clips', message: /20099 steps.*20000.*lower/ });
+  source.clips.fall.start = 0;
+  let fps;
+  assert.throws(() => compilePowder(source), error => {
+    assert.equal(error.path, 'powder.clips.fall.frames');
+    const suggestion = /--fps (\S+) --animation fall/.exec(error.message);
+    assert.ok(suggestion, error.message);
+    fps = suggestion[1];
+    return true;
+  });
+  const made = createPowderSequence(source, { fps, animation: 'fall' }, { stream: true });
+  assert.deepEqual([made.info.clip, made.info.frames, made.info.seconds], ['fall', 300, 900]);
+  const png = [...made.files].find(([name]) => name.endsWith('.png'))[1];
+  assert.equal(decodePNG(typeof png === 'function' ? png() : png).width, source.width);
+});
+
 test('a grid larger than a recipe\'s canvas is written as video frames; compile says so', () => {
   const wide = { ...sandboxSource(300, 40, [{ material: 'stone', rect: [0, 36, 300, 4] }, { material: 'water', rect: [100, 0, 100, 8] }]), name: 'wide', clips: { spill: { frames: 12, every: 4, duration: 200 } } };
   assert.throws(() => compilePowder(wide), error => error.path === 'powder.width' && /at most 256 pixels a side; use a smaller grid, write a larger one as numbered video frames \(pixelbolt sequence\), or run it live/.test(error.message));
