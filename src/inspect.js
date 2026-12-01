@@ -136,19 +136,41 @@ function drawSheet(sources, width, region, { scale, background = null, columns, 
   // Each cell pixel's source colour is read into one reused buffer for blend, rather than a new view of the frame a pixel.
   fillColor(data, gutterColor);
   const color = new Uint8ClampedArray(4);
+  const paintCell = (target, start, stride, source) => {
+    for (let y = 0; y < region.h; y++) for (let x = 0; x < region.w; x++) {
+      const at = (start + y * stride + x) * 4, from = ((region.y + y) * width + region.x + x) * 4;
+      if (source && source[from + 3] === 255) {
+        target[at] = source[from]; target[at + 1] = source[from + 1]; target[at + 2] = source[from + 2]; target[at + 3] = 255;
+        continue;
+      }
+      const under = background ?? checkerColors[(Math.floor(x / square) + Math.floor(y / square)) % 2];
+      target[at] = under[0]; target[at + 1] = under[1]; target[at + 2] = under[2]; target[at + 3] = under[3];
+      if (source) blendPixel(target, at, source, from, color);
+    }
+  };
+  const w = region.w * layout.scale, h = region.h * layout.scale;
   sources.forEach((source, n) => {
+    const left = layout.gap + (n % layout.columns) * (w + layout.gap), top = layout.gap + Math.floor(n / layout.columns) * (h + layout.gap);
+    const start = top * layout.width + left;
+    if (layout.scale === 1) {
+      // The first copy is already on the sheet. Repeated frames copy its finished rows.
+      const previous = composed.get(source);
+      if (previous === undefined) {
+        paintCell(data, start, layout.width, source);
+        composed.set(source, start);
+      } else for (let row = 0; row < h; row++) {
+        const from = (previous + row * layout.width) * 4;
+        data.copyWithin((start + row * layout.width) * 4, from, from + w * 4);
+      }
+      return;
+    }
     if (!composed.has(source)) {
       const pixels = new Uint8ClampedArray(region.w * region.h * 4);
-      for (let y = 0; y < region.h; y++) for (let x = 0; x < region.w; x++) {
-        const at = (y * region.w + x) * 4, from = ((region.y + y) * width + region.x + x) * 4, under = background ?? checkerColors[(Math.floor(x / square) + Math.floor(y / square)) % 2];
-        pixels[at] = under[0]; pixels[at + 1] = under[1]; pixels[at + 2] = under[2]; pixels[at + 3] = under[3];
-        if (source) blendPixel(pixels, at, source, from, color);
-      }
+      paintCell(pixels, 0, region.w, source);
       composed.set(source, scalePixels(pixels, region.w, region.h, layout.scale));
     }
-    const pixels = composed.get(source), w = region.w * layout.scale, h = region.h * layout.scale;
-    const left = layout.gap + (n % layout.columns) * (w + layout.gap), top = layout.gap + Math.floor(n / layout.columns) * (h + layout.gap);
-    for (let row = 0; row < h; row++) data.set(pixels.subarray(row * w * 4, (row + 1) * w * 4), ((top + row) * layout.width + left) * 4);
+    const pixels = composed.get(source);
+    for (let row = 0; row < h; row++) data.set(pixels.subarray(row * w * 4, (row + 1) * w * 4), (start + row * layout.width) * 4);
   });
   return { ...layout, data };
 }
