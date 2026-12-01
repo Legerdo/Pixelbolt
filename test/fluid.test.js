@@ -103,6 +103,18 @@ test('a puff-only liquid can start empty using the emitter suggested in its vali
   assert.equal(live.puff({ x: 4.5, y: 4.5, radius: 0.5 }).step().particles, 4);
 });
 
+test('a queued liquid puff reports its actual net change through the particle count', async () => {
+  const live = waterWithEmitter({ at: [0, 0], rate: 1, density: 0 });
+  const puff = { x: 4.5, y: 4.5, radius: 0.5, density: 1 };
+  assert.equal(live.puff(puff), live);
+  assert.equal(live.particles, 0);
+  assert.equal(live.step().particles, 4);
+  assert.equal(live.puff(puff).step().particles, 4);
+  const guide = await helpText('workflow', 'Live fluid');
+  assert.match(guide, /cell already at its target gains no water/i);
+  assert.match(guide, /live\.particles.*before.*after.*step/i);
+});
+
 golden.test('every fluid example compiles to its golden recipe, using only its palette and grid operations', async () => {
   const sources = (await readFile(path.join(root, 'scripts/generate-examples.js'), 'utf8')).match(/\.fluid\b/g);
   assert.ok(sources.length >= 1);

@@ -114,6 +114,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The live powder guide gives the cell-centre coordinates for a one-cell brush.
 - The fluid schema and guide explain how liquid emitters round each cell’s target fill to a whole particle.
 - The liquid emitter reference explains how a submerged jet affects the water already there and where to put an outlet that feeds a pool.
+- Live puff help explains why repeated liquid puffs can add zero particles and shows how to measure the actual change after a step.
 - The live fluid guide explains when an emitter restarts and how to hold it off across later cycles.
 - An empty liquid source now gives a working emitter setup for a live board fed entirely by puffs.
 - Fluid sources past the combined frame limit now explain how to split independent lanes. The live guide shows how to compare them at the same coordinates.
