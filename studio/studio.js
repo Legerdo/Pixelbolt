@@ -341,10 +341,15 @@ function offerDraft(next) {
     ? `A draft of ${offer.name}, last edited ${when}, is kept in this browser. Until you choose, new edits are not kept as a draft.`
     : `A draft of ${offer.name} from another tab, last edited ${when}, is kept in this browser.${more ? ` ${more} more from other tabs ${more === 1 ? 'is' : 'are'} offered after it.` : ''}`;
 }
+let activeExample;
+function selectExample(file) {
+  activeExample = file;
+  document.querySelectorAll('.example').forEach(button => button.classList.toggle('active', button.dataset.file === file));
+}
 function setSource(value, exampleFile) {
   pendingStack = null; stackTools.reset(); loadVersion++;
   source.value = JSON.stringify(value, null, 2); settle();
-  document.querySelectorAll('.example').forEach(button => button.classList.toggle('active', button.dataset.file === exampleFile));
+  selectExample(exampleFile);
   compile(); playState();
 }
 async function loadExample(example) {
@@ -545,7 +550,7 @@ $('draft-restore').addEventListener('click', () => {
   if (!ownOffer() && drafts.save(offer.text, offer.name)) drafts.forget(offer.id);
   // Other closed tabs' drafts stay kept and are offered on the next visit.
   offers = []; offerDraft(null);
-  document.querySelectorAll('.example').forEach(button => button.classList.remove('active'));
+  selectExample(null);
   compile(); playState(); toast('Draft restored. Save JSON to keep it.');
 });
 $('draft-discard').addEventListener('click', () => {
@@ -587,16 +592,6 @@ async function boot() {
   const asked = loadVersion;
   let failure = null;
   const part = async run => { try { return await run(); } catch (error) { failure ??= error; return null; } };
-  for (const example of examples) await part(async () => {
-    const response = await fetch(`/examples/${example.file}.json`); const value = await response.json(), preview = renderProject(compileSource(value.format === 'pixelforge-stack' ? { ...value, headings:[value.headings?.[0] ?? 0] } : value).recipe);
-    const button = document.createElement('button'); button.className = 'example'; button.dataset.file = example.file;
-    const label = document.createElement('span'), strong = document.createElement('strong'), small = document.createElement('small');
-    const count = value.format === 'pixelforge-stack' ? value.headings?.length ?? 16 : preview.frames.length;
-    strong.textContent = example.title; small.textContent = `${example.type} · ${count} frame${count === 1 ? '' : 's'}`; label.append(strong, small);
-    button.append(thumbnail(imageCanvas(preview.frames[0].data, preview.width, preview.height)), label);
-    button.addEventListener('click', () => loadExample(example)); $('examples').append(button);
-  });
-  $('example-count').textContent = String($('examples').children.length).padStart(2, '0');
   // The recipe as written, and the palette file it links, before any draft is offered: a restored draft that links
   // the file is drawn with it.
   const initial = await part(async () => {
@@ -617,5 +612,19 @@ async function boot() {
   source.readOnly = false; source.removeAttribute('aria-busy'); source.removeAttribute('placeholder');
   if (failure) { $('error').textContent = `The studio did not finish starting (${failure.message}). Reload the page to try again.`; $('error').hidden = false; }
   playState(); requestAnimationFrame(tick);
+  // The first usable frame and its draft are ready before the gallery starts compiling other projects.
+  const startupFailure = failure;
+  for (const example of examples) await part(async () => {
+    const response = await fetch(`/examples/${example.file}.json`); const value = await response.json(), preview = renderProject(compileSource(value.format === 'pixelforge-stack' ? { ...value, headings:[value.headings?.[0] ?? 0] } : value).recipe);
+    const button = document.createElement('button'); button.className = 'example'; button.dataset.file = example.file;
+    const label = document.createElement('span'), strong = document.createElement('strong'), small = document.createElement('small');
+    const count = value.format === 'pixelforge-stack' ? value.headings?.length ?? 16 : preview.frames.length;
+    strong.textContent = example.title; small.textContent = `${example.type} · ${count} frame${count === 1 ? '' : 's'}`; label.append(strong, small);
+    button.classList.toggle('active', activeExample === example.file);
+    button.append(thumbnail(imageCanvas(preview.frames[0].data, preview.width, preview.height)), label);
+    button.addEventListener('click', () => loadExample(example)); $('examples').append(button);
+  });
+  $('example-count').textContent = String($('examples').children.length).padStart(2, '0');
+  if (failure && !startupFailure) toast(`A project thumbnail could not be loaded (${failure.message}).`);
 }
 boot();

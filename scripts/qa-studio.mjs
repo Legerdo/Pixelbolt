@@ -121,14 +121,21 @@ try {
   async function openPage() {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' }), { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const page = (method, params) => send(method, params, sessionId);
+    const networkErrors = [], pageErrors = [], activeRequests = new Map();
     listeners.add(message => {
       if (message.sessionId !== sessionId) return;
       const { method, params } = message;
+      const previousErrors = problems.length;
+      if (method === 'Network.requestWillBeSent') activeRequests.set(params.requestId, params.request.url);
+      if (method === 'Network.responseReceived' && params.response.status >= 400) networkErrors.push(`${params.response.status} ${params.response.url}`);
+      if (method === 'Network.loadingFailed') networkErrors.push(`${params.errorText} ${activeRequests.get(params.requestId) ?? ''}`);
+      if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') activeRequests.delete(params.requestId);
       if (method === 'Runtime.exceptionThrown') problems.push(`exception: ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`);
       else if (method === 'Runtime.consoleAPICalled' && params.type === 'error') problems.push(`console.error: ${params.args.map(arg => arg.value ?? arg.description).join(' ')}`);
       else if (method === 'Log.entryAdded' && params.entry.level === 'error') problems.push(`${params.entry.source}: ${params.entry.text} ${params.entry.url ?? ''}`);
       else if (method === 'Network.requestWillBeSent') requests.push(params.request.url);
       else if (method === 'Page.javascriptDialogOpening') { dialogs.push(`${params.type}: ${params.message}`); page('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); }
+      if (problems.length !== previousErrors) pageErrors.push(problems.at(-1));
     });
     for (const domain of ['Page', 'Runtime', 'Network', 'Log', 'DOM']) await page(`${domain}.enable`);
     // Some systems (Windows Server, some macOS images) ask for reduced motion, and the studio then starts paused.
@@ -144,10 +151,31 @@ try {
     // how fast: it returns as soon as it does, and the 30 s is room for a busy CI runner (a cold browser on one took
     // more than 8 s to load the studio), so only something that never happens fails. A browser that is gone will
     // never answer, so that ends the wait at once.
-    const until = async (expression, what, timeout = 30000) => {
-      for (const start = Date.now(); ;) { const value = await evaluate(expression).catch(error => { if (lost) throw error; return false; }); if (value) return value; if (Date.now() - start > timeout) throw new Error(`timed out waiting for ${what}`); await sleep(50); }
+    const diagnostics = async () => {
+      const state = await evaluate(`(() => {
+        const source = document.querySelector('#source');
+        return { url: location.href, readyState: document.readyState, readOnly: source?.readOnly,
+          busy: source?.getAttribute('aria-busy'), samples: document.querySelectorAll('#examples .example').length,
+          frames: document.querySelectorAll('#timeline .frame').length, status: document.querySelector('#compile-status')?.textContent,
+          error: document.querySelector('#error:not([hidden])')?.textContent };
+      })()`).catch(error => ({ unavailable: error.message }));
+      return JSON.stringify({ ...state, pending: [...activeRequests.values()].slice(-6), networkErrors: networkErrors.slice(-6), pageErrors: pageErrors.slice(-6) });
     };
-    const goto = async url => { await page('Page.navigate', { url }); await until('document.readyState === "complete"', `${url} to load`); };
+    const until = async (expression, what, timeout = 30000) => {
+      for (const start = Date.now(); ;) {
+        const value = await evaluate(expression).catch(error => { if (lost) throw error; return false; });
+        if (value) return value;
+        if (Date.now() - start >= timeout) throw new Error(`timed out waiting for ${what}: ${await diagnostics()}`);
+        await sleep(50);
+      }
+    };
+    const goto = async url => {
+      await evaluate('globalThis.__walkPreviousDocument = true');
+      const navigation = await page('Page.navigate', { url });
+      if (navigation.errorText) throw new Error(`Could not open ${url}: ${navigation.errorText}. ${await diagnostics()}`);
+      const replaced = navigation.loaderId ? '!globalThis.__walkPreviousDocument && ' : '';
+      await until(replaced + 'document.readyState === "complete"', `${url} to load`);
+    };
     const reload = async () => { await evaluate('window.__before = true'); await page('Page.reload'); await until('!window.__before && document.readyState === "complete"', 'the page to reload'); };
     // A real mouse click at the middle of the element, so the page sees a user gesture.
     const click = async selector => {
@@ -164,7 +192,7 @@ try {
     const size = (width, height) => page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     const shot = async (name, whole = false) => { await writeFile(path.join(kept, `${name}.png`), Buffer.from((await page('Page.captureScreenshot', { format: 'png', captureBeyondViewport: whole })).data, 'base64')); };
     const close = () => send('Target.closeTarget', { targetId });
-    return { page, evaluate, until, goto, reload, click, key, choose, size, shot, motion, close };
+    return { page, evaluate, until, diagnostics, goto, reload, click, key, choose, size, shot, motion, close };
   }
   let downloads = 0;
   // Runs `action` and returns the file the browser saved because of it.
@@ -195,8 +223,13 @@ try {
   const canvas = () => evaluate(`(() => { const c = document.getElementById('canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, colors = new Set(); let drawn = 0, hash = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 3]) { drawn++; colors.add((d[i] << 16 | d[i + 1] << 8 | d[i + 2]).toString(16).padStart(6, '0')); } hash = (hash * 31 + d[i] + d[i + 1] * 3 + d[i + 2] * 7 + d[i + 3] * 11) >>> 0; } return { width: c.width, height: c.height, shown: c.style.width, drawn, hash, colors: [...colors] }; })()`);
   const pressed = id => evaluate(`document.getElementById(${JSON.stringify(id)}).getAttribute('aria-pressed')`);
   // Loaded means started: the editor is read-only until start-up has put its recipe there.
-  const loaded = `document.querySelectorAll('#examples .example').length > 0 && document.getElementById('example-count').textContent !== '' && document.getElementById('source').value.length > 0 && !document.getElementById('source').readOnly && document.getElementById('timeline').children.length > 0`;
-  const ready = (page = studio) => page.until(loaded, 'the studio to finish loading');
+  const ready = async (page = studio) => {
+    await page.until("document.querySelector('#source')?.readOnly === false", 'the Studio editor to open');
+    if (!await page.evaluate("document.querySelectorAll('#timeline .frame').length")) {
+      throw new Error(`Studio opened its editor without rendering its startup recipe: ${await page.diagnostics()}`);
+    }
+    await page.until("document.querySelector('#example-count').textContent !== ''", 'the project gallery to finish');
+  };
   // Replaces the whole recipe the way typing does, then pauses; each caller waits for what the recompile shows.
   const type = async recipe => {
     await evaluate(`(() => { const source = document.getElementById('source'); source.focus(); source.select(); })()`);
@@ -832,6 +865,33 @@ try {
     await studio.reload(); await ready(); assert.equal(await offered(studio), 'nothing');
   });
   // Typing into a page the way a person does: into whatever has the keyboard.
+  await check('a held project thumbnail leaves the startup recipe editable and the walk reports the state of an unfinished page', async () => {
+    const page = await openPage();
+    try {
+      await page.page('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+        const fetchFile = window.fetch;
+        window.fetch = async (...args) => {
+          if (args[0] === '/examples/ember.json') await new Promise(resolve => { window.releaseThumbnail = resolve; });
+          return fetchFile(...args);
+        };
+      })()` });
+      await page.goto(origin + '/');
+      await page.until("typeof releaseThumbnail === 'function'", 'the held Ember thumbnail');
+      assert.equal(await page.evaluate("document.querySelector('#source').readOnly"), false, 'the startup recipe is editable while the gallery is unfinished');
+      assert.ok(await page.evaluate("document.querySelectorAll('#timeline .frame').length"));
+      await assert.rejects(page.until('false', 'the held thumbnail', 0), error => {
+        assert.match(error.message, /the held thumbnail/);
+        assert.ok(error.message.includes(origin));
+        assert.match(error.message, /"readyState":"complete"/);
+        assert.match(error.message, /"readOnly":false/);
+        assert.match(error.message, /"frames":[1-9]/);
+        return true;
+      });
+      await page.evaluate('releaseThumbnail()');
+      await page.until("document.querySelector('#example-count').textContent !== ''", 'the remaining project thumbnails');
+      assert.equal(await page.evaluate("document.querySelector('#examples .active')?.dataset.file"), 'forest-spirit');
+    } finally { await page.close(); await studio.page('Page.bringToFront'); }
+  });
   const typeInto = async (page, recipe) => { await page.evaluate(`(() => { const source = document.getElementById('source'); source.focus(); source.select(); })()`); await page.page('Input.insertText', { text: recipe }); };
   await check('the editor cannot be typed in until the studio has started and put its recipe there, and takes typing and keeps a draft from then on', async () => {
     // The last file start-up asks for is held back, so the walk can try the editor while the studio is still starting.
