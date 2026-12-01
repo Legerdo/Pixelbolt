@@ -121,10 +121,33 @@ function checkSequenceSize(frames) {
 }
 const withResolved = (summary, resolved) => resolved.length ? { ...summary, resolved } : summary;
 
+// A single call owns one unique export folder. In a stdio session the protocol process allocates
+// it so it can discard unfinished files after the tool process exits. Existing directories survive.
+function exportFolder(directory) {
+  const parents = new Set();
+  let pending;
+  return {
+    async open(name) {
+      await ensureOutputFolder(directory, parents);
+      pending = await mkdtemp(path.join(directory, name + '-'));
+      return pending;
+    },
+    async discard() {
+      let problem;
+      if (pending) {
+        try { await rm(pending, { recursive: true, force: true }); }
+        catch (cause) { problem = `Could not remove the incomplete export at ${pending}: ${writeFailure(cause)}.`; }
+      }
+      await removeEmptyOutputFolders(parents);
+      return problem;
+    }
+  };
+}
+
 // Runs one tool call and returns its MCP result; every failure comes back as an isError result. startMCP runs it in a
 // worker thread (mcp-worker.js), so a call that takes too long or runs out of memory can be stopped without stopping
 // the server. Nothing is kept between calls except the revisions and output folders on disk.
-export function createToolRunner({ directory, root, version, protectCopies = work => work(() => {}, () => {}) }) {
+export function createToolRunner({ directory, root, version, openExport, protectCopies = work => work(() => {}, () => {}) }) {
   const output = path.resolve(directory), store = createRevisionStore(output);
   function storageFailure(error) {
     if (!error.code) throw error;
@@ -393,11 +416,10 @@ export function createToolRunner({ directory, root, version, protectCopies = wor
     }
   };
   return async function runTool(name, args, ui = false) {
-    const parents = new Set();
+    const local = openExport ? null : exportFolder(output);
     let pendingFolder;
     const newFolder = async label => {
-      await ensureOutputFolder(output, parents).catch(storageFailure);
-      pendingFolder = await mkdtemp(path.join(output, label + '-')).catch(storageFailure);
+      pendingFolder = await (openExport ?? local.open)(label).catch(storageFailure);
       return pendingFolder;
     };
     try {
@@ -693,12 +715,9 @@ export function createToolRunner({ directory, root, version, protectCopies = wor
       }
     } catch (cause) {
       if (!cause.made) {
-        if (pendingFolder) {
-          if (cause.code) cause = new PixelError('--out', `Could not write ${cause.path ?? pendingFolder}: ${writeFailure(cause)}. Choose a writable MCP export folder with --out.`);
-          try { await rm(pendingFolder, { recursive: true, force: true }); }
-          catch (cleanup) { cause.message += `. Could not remove the incomplete export at ${pendingFolder}: ${writeFailure(cleanup)}.`; }
-        }
-        await removeEmptyOutputFolders(parents);
+        if (pendingFolder && cause.code) cause = new PixelError('--out', `Could not write ${cause.path ?? pendingFolder}: ${writeFailure(cause)}. Choose a writable MCP export folder with --out.`);
+        const cleanup = await local?.discard();
+        if (cleanup) cause.message += '. ' + cleanup;
       }
       return { isError: true, content: [textContent({ ...errorReply(cause), ...cause.made })] };
     }
@@ -744,29 +763,39 @@ function createToolHost({ directory, root, version, timeLimit, memoryLimit }) {
     const cancelled = { isError: true, content: [textContent({ error: `${name} was cancelled` })] };
     if (signal?.aborted) return cancelled;
     return new Promise(resolve => {
-      let finished = false, copying = false, pendingStop;
-      const finish = (value, retire = false) => {
+      const owned = exportFolder(directory);
+      let finished = false, copying = false, keepExport = false, opening, pendingStop;
+      const finish = async (value, retire = false) => {
         if (finished) return;
         finished = true;
         clearTimeout(timer); signal?.removeEventListener('abort', cancel);
         child.off('message', message).off('error', failed).off('close', ended);
         if (retire) {
           child.kill('SIGKILL');
-          current.exited.then(() => resolve(value));
-        } else resolve(value);
+          await current.exited;
+        }
+        if (opening && value.isError && !keepExport) {
+          await opening;
+          const cleanup = await owned.discard();
+          if (cleanup) {
+            const detail = JSON.parse(value.content[0].text);
+            value = { ...value, content: [textContent({ ...detail, error: detail.error + '. ' + cleanup })] };
+          }
+        }
+        resolve(value);
       };
       const failed = error => finish(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? stopped(name, `ran out of memory (${memoryLimit} MB)`, args, version) :
         { isError: true, content: [textContent({ error: `${name}: ${error.message}. Retry the call in a fresh worker.` })] }, true);
       const ended = (code, signal) => finish(stopped(name, `ended unexpectedly (${signal ? 'signal ' + signal : 'exit code ' + code})`, args, version));
       // A forced exit inside saveAs could strand a backup or interrupt rollback. The thread asks
       // before staging and publishing, then confirms its finally block finished. Ping remains live.
-      const copySignal = command => {
+      const sendWorker = command => {
         try { child.send(command, error => { if (error) failed(error); }); } catch (cause) { failed(cause); }
       };
       const stop = value => {
         if (!copying) { finish(value, true); return; }
         pendingStop = value;
-        copySignal('cancel-copies');
+        sendWorker('cancel-copies');
       };
       const message = reply => {
         if (reply.copyPhase === 'done') {
@@ -779,7 +808,12 @@ function createToolHost({ directory, root, version, timeLimit, memoryLimit }) {
           }
         } else if (reply.copyPhase === 'stage' || reply.copyPhase === 'publish') {
           copying = true;
-          copySignal(pendingStop ? 'cancel-copies' : reply.copyPhase + '-copies');
+          keepExport = true;
+          sendWorker(pendingStop ? 'cancel-copies' : reply.copyPhase + '-copies');
+        } else if (typeof reply.openExport === 'string') {
+          const answer = data => { if (!finished) sendWorker({ exportFolder: data }); };
+          opening = owned.open(reply.openExport).then(folder => answer({ folder }),
+            cause => answer({ error: { code: cause.code, message: cause.message } }));
         } else if (reply.error) failed(reply.error);
         else finish(reply.result);
       };

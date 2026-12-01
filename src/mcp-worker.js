@@ -38,11 +38,23 @@ if (isMainThread) {
       parentPort.postMessage({ copyPhase: 'done', copyResult: { ...made, path, detail } });
     }
   };
-  const runTool = createToolRunner({ ...workerData, protectCopies });
+  let waitingForFolder;
+  const openExport = name => new Promise((resolve, reject) => {
+    waitingForFolder = { resolve, reject };
+    parentPort.postMessage({ openExport: name });
+  });
+  const runTool = createToolRunner({ ...workerData, openExport, protectCopies });
   parentPort.on('message', async message => {
     if (message === 'stage-copies' || message === 'publish-copies' || message === 'cancel-copies') {
       if (message === 'cancel-copies') cancelledCopies = true;
       const allow = allowCopies; allowCopies = undefined; allow?.();
+      return;
+    }
+    if (message.exportFolder) {
+      const { folder, error } = message.exportFolder, waiting = waitingForFolder;
+      waitingForFolder = undefined;
+      if (error) waiting.reject(Object.assign(new Error(error.message), { code: error.code }));
+      else waiting.resolve(folder);
       return;
     }
     if (message === 'close') { parentPort.close(); return; }

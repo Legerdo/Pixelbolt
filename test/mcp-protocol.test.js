@@ -47,9 +47,10 @@ test('MCP rejects malformed method params at the request boundary, including pin
 });
 
 // Observe the production child, including the order in which it exits and its replacement starts.
-function watchWorkers(t, onStart) {
+function watchWorkers(t, onStart, preload) {
   const workers = [], fork = childProcess.fork;
   t.mock.method(childProcess, 'fork', (...args) => {
+    if (preload) args[2] = { ...args[2], execArgv: [...args[2].execArgv, '--import', preload.href] };
     const child = fork(...args);
     workers.push(child);
     onStart?.(child);
@@ -93,6 +94,62 @@ test('losing an active tool process returns a diagnostic and the next call gets 
   assert.equal(info(await mcp.call('pixel_validate', { project: strip }).answered).ok, true);
   assert.equal(workers.length, 2);
   assert.notEqual(workers[0].pid, workers[1].pid);
+});
+
+// Let the real writer put three bytes on disk before stopping it. The marker stays on the worker IPC
+// channel so the test controls the interruption without racing a filesystem notification or a timer.
+const partialGif = new URL('data:text/javascript,' + encodeURIComponent(`
+  import fs from 'node:fs/promises';
+  import { syncBuiltinESMExports } from 'node:module';
+  import { isMainThread, parentPort } from 'node:worker_threads';
+  if (!isMainThread) {
+    const write = fs.writeFile;
+    fs.writeFile = async (file, data, options) => {
+      if (!String(file).endsWith('.gif')) return write(file, data, options);
+      await write(file, Buffer.from(data).subarray(0, 3), options);
+      parentPort.postMessage({ heldGif: file });
+      await new Promise(() => {});
+    };
+    syncBuiltinESMExports();
+  }
+`));
+
+for (const interrupt of ['cancel', 'deadline', 'worker exit']) test(`an incomplete export is cleaned up after ${interrupt}`, async t => {
+  if (interrupt === 'deadline') t.mock.timers.enable({ apis: ['setTimeout'] });
+  const root = await temp(t, 'incomplete-export'), directory = path.join(root, 'new', 'exports');
+  const previous = path.join(root, 'previous.bin'), original = Buffer.from([16, 0, 128, 255]);
+  await writeFile(previous, original);
+  let reached;
+  const held = new Promise(resolve => { reached = resolve; });
+  watchWorkers(t, child => {
+    const emit = child.emit.bind(child);
+    t.mock.method(child, 'emit', (event, ...args) => {
+      if (event === 'message' && args[0]?.heldGif) { reached({ child, file: args[0].heldGif }); return true; }
+      return emit(event, ...args);
+    });
+  }, partialGif);
+  const mcp = session({ directory, root });
+  t.after(mcp.end);
+  await mcp.init().answered;
+  const render = mcp.call('pixel_render', { project: strip, gif: {} });
+  const { child, file } = await Promise.race([held, render.answered.then(reply => { throw Error('render finished before the held write: ' + JSON.stringify(info(reply))); })]);
+  try {
+    assert.equal((await readFile(file)).length, 3);
+    assert.deepEqual((await mcp.request('ping').answered).result, {});
+    const other = path.join(directory, 'another-session.bin');
+    if (interrupt === 'worker exit') await writeFile(other, original);
+    if (interrupt === 'cancel') mcp.cancel(render.id);
+    else if (interrupt === 'deadline') t.mock.timers.tick(50_000);
+    else child.kill();
+    if (interrupt !== 'cancel') assert.equal((await render.answered).result.isError, true);
+    assert.ok((await mcp.request('tools/list').answered).result.tools.length);
+    if (interrupt === 'worker exit') {
+      assert.deepEqual(await readdir(directory), ['another-session.bin']);
+      assert.deepEqual(await readFile(other), original);
+    } else assert.deepEqual(await readdir(root), ['previous.bin'], 'an incomplete export survived worker termination');
+    assert.deepEqual(await readFile(previous), original);
+    if (interrupt === 'cancel') assert.ok(mcp.received.every(reply => reply.id !== render.id));
+  } finally { if (child.exitCode === null && child.signalCode === null) child.kill(); }
 });
 
 // Hold the first ordinary call at the worker IPC boundary. The server has dispatched it and owns

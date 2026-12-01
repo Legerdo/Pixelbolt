@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### MCP
 
+- Cancelling a render while it writes its export removes the partial files before the next call. The same cleanup runs when a tool times out or its process exits unexpectedly.
 - An MCP export that runs out of disk space during writing removes its incomplete folder. Rendering saves the recipe revision after all requested bundle files are on disk.
 - MCP methods reject a malformed `params` value and tell the caller to send named fields or omit it.
 - Clients that negotiate MCP 2025-03-26 can send batches and receive one array of replies. Notifications and cancelled requests are omitted.
