@@ -1,20 +1,51 @@
 // Time real, uninstrumented CLI processes and a complete stdio MCP request. A separate launch reports
-// the target process's maximum RSS, including its worker threads. The benchmark driver's RSS would omit them.
+// each CLI process's maximum RSS. MCP's parent and tool process overlap, so report bounds and a sampled total.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { coin, sizes } from './bench-sources.mjs';
 
 const measure = 'import { writeSync } from "node:fs"; process.on("exit", () => writeSync(3, String(process.resourceUsage().maxRSS)));';
 const preload = 'data:text/javascript,' + encodeURIComponent(measure);
+// Each OS high-water mark includes that process's worker threads. The sum is a conservative
+// upper bound, since peaks need not coincide. For the sampled total, carry each reading until
+// the next one from that process, and remove it at exit. Sampling is outside all timed calls.
+function processMemory(directory, coordinator) {
+  const events = [], processes = [];
+  for (const file of readdirSync(directory)) {
+    const { pid, ppid, peakKB, samples } = JSON.parse(readFileSync(path.join(directory, file), 'utf8'));
+    if (!(peakKB > 0) || !samples?.length) throw new Error('incomplete benchmark memory record for PID ' + pid);
+    processes.push({ pid, ppid, peakRssMB: peakKB / 1024 });
+    let previous = 0;
+    for (const [time, bytes] of samples) {
+      events.push([time, bytes - previous]);
+      previous = bytes;
+    }
+    events.push([samples.at(-1)[0], -previous]);
+  }
+  if (!processes.some(({ pid }) => pid === coordinator)) throw new Error('missing coordinator memory record');
+  let current = 0, sampled = 0;
+  for (const [, delta] of events.sort((a, b) => a[0] - b[0])) {
+    current += delta;
+    sampled = Math.max(sampled, current);
+  }
+  const peaks = processes.map(item => item.peakRssMB);
+  return { coordinator, processes, lowerBoundMB: Math.max(...peaks), sampledPeakMB: sampled / 2 ** 20,
+    upperBoundMB: peaks.reduce((total, peak) => total + peak, 0) };
+}
+
 function execute(state, memory) {
   const dir = !memory && process.env.PIXELBOLT_BENCH_PROFILE_DIR;
   const flags = dir ? ['--cpu-prof', '--heap-prof', '--cpu-prof-dir=' + dir, '--heap-prof-dir=' + dir] : [];
-  const args = [...flags, ...(memory ? ['--import', preload] : []), state.cli, ...state.args];
+  const tree = memory && state.mcp ? mkdtempSync(path.join(state.cwd, 'memory-')) : undefined;
+  const single = memory && !tree;
+  const env = tree ? { ...process.env, PIXELBOLT_BENCH_MEMORY_DIR: tree,
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + new URL('./bench-process-memory.mjs', import.meta.url).href].filter(Boolean).join(' ') } : process.env;
+  const args = [...flags, ...(single ? ['--import', preload] : []), state.cli, ...state.args];
   const child = spawnSync(process.execPath, args, {
-    input: state.input, cwd: state.cwd, encoding: 'utf8', windowsHide: true,
-    stdio: memory ? ['pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024
+    input: state.input, cwd: state.cwd, env, encoding: 'utf8', windowsHide: true,
+    stdio: single ? ['pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024
   });
   if (child.error) throw child.error;
   if (child.status !== 0 || child.stderr) throw new Error(child.stderr || 'unexpected CLI exit ' + child.status);
@@ -22,9 +53,10 @@ function execute(state, memory) {
     const [init, call] = child.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
     if (init?.result?.protocolVersion !== '2025-11-25' || call?.id !== 2 || !call.result || call.result.isError) throw new Error(child.stdout);
   }
-  const peak = memory ? Number(child.output[3]) / 1024 : undefined;
+  const memoryTree = tree ? processMemory(tree, child.pid) : undefined;
+  const peak = single ? Number(child.output[3]) / 1024 : memoryTree?.upperBoundMB;
   if (memory && !(peak > 0)) throw new Error('missing target process maximum RSS');
-  return { stdout: child.stdout, stderr: child.stderr, status: child.status, peak };
+  return { stdout: child.stdout, stderr: child.stderr, status: child.status, peak, memoryTree };
 }
 
 function interfaceCase(kind, size) {
@@ -43,7 +75,8 @@ function interfaceCase(kind, size) {
         ].map(message => JSON.stringify(message)).join('\n') + '\n' : '';
         if (!mcp && !help) writeFileSync(path.join(cwd, 'coin.json'), JSON.stringify(recipe));
         const state = { cwd, cli, args, input, mcp, frames: help ? 1 : recipe.frames.length };
-        return { ...state, childPeakMB: execute(state, true).peak };
+        const { peak, memoryTree } = execute(state, true);
+        return { ...state, childPeakMB: peak, memoryTree };
       } catch (error) {
         rmSync(cwd, { recursive: true, force: true });
         throw error;

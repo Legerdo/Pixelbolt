@@ -55,6 +55,24 @@ syncBuiltinESMExports();`);
   }
 });
 
+test('MCP benchmark memory includes the stdio server and its tool process', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-bench-mcp-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const reportFile = path.join(dir, 'report.json'), id = 'mcp/validate/size-shipped';
+  await promisify(execFile)(process.execPath, [bench, '--only', id, '--runs', '1', '--warmup', '0', '--json', reportFile]);
+  const result = JSON.parse(await readFile(reportFile, 'utf8')).cases[id].B;
+  const [tree] = result.roundProcessMemory;
+  const server = tree.processes.find(item => item.pid === tree.coordinator);
+  const worker = tree.processes.find(item => item.ppid === tree.coordinator);
+  assert.equal(tree.processes.length, 2);
+  assert.ok(server.peakRssMB > 0 && worker.peakRssMB > 0);
+  assert.equal(tree.lowerBoundMB, Math.max(server.peakRssMB, worker.peakRssMB));
+  assert.ok(tree.sampledPeakMB > 0);
+  assert.equal(tree.upperBoundMB, server.peakRssMB + worker.peakRssMB);
+  assert.equal(result.peakRssMB, tree.upperBoundMB);
+  assert.deepEqual(result.roundPeakRssMB, [tree.upperBoundMB]);
+});
+
 test('benchmarks fingerprint late edits, binary data, file names and frame metadata', () => {
   const pixels = Array.from({ length: 300 }, (_, x) => ({ x, y: 1, color: 'r' }));
   const make = () => ({ frames: [{ name: 'walk', duration: 40, pixels: structuredClone(pixels) }],

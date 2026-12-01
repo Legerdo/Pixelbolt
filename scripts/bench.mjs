@@ -17,7 +17,9 @@
 // re-run it with --only <case>, or against main with --compare.
 //
 // Each case runs in a fresh process, so its peak memory (the process's maximum resident set size, the median over its
-// processes) is its own; a process that only loads the modules gives the baseline. Inputs come from this checkout and
+// processes) is its own. For MCP, peakRssMB is the sum of the protocol and tool process peaks, an upper bound.
+// The JSON also retains their separate peaks, a lower bound and the sampled combined peak. A process that only
+// loads the modules gives the baseline. Inputs come from this checkout and
 // code from the root being timed, so both sides of a comparison get the same inputs: the examples, the hero rig, and
 // the waterfall recipe the render and export cases start from (compiled once, by this checkout, before any timing).
 // --profiles <new directory> captures V8 CPU and sampled heap profiles in the case process.
@@ -313,6 +315,7 @@ async function child(id, root, runs, warmup) {
         }
       }
       report.peakRssMB = childPeak ?? Math.round(process.resourceUsage().maxRSS / 1024 * 10) / 10;
+      if (state.memoryTree) report.memoryTree = state.memoryTree;
       if (finishProfile) { const finish = finishProfile; finishProfile = null; await finish(); }
       const stream = createHash('sha256');
       if (streamed) {
@@ -456,6 +459,7 @@ async function main() {
         // Keep the individual peaks alongside their median so a hard memory ceiling sees every process.
         const peaks = list.map(entry => entry.peakRssMB);
         summary[label] = { frames: list[0].frames, medianMs: round(median(medians), 6), minMs: round(Math.min(...medians), 6), maxMs: round(Math.max(...medians), 6), runMinMs: round(Math.min(...all), 6), runMaxMs: round(Math.max(...all), 6), peakRssMB: median(peaks), roundPeakRssMB: peaks, hash: hashes.length === 1 ? hashes[0] : hashes, runsMs: list.map(entry => entry.ms) };
+        if (list[0].memoryTree) summary[label].roundProcessMemory = list.map(entry => entry.memoryTree);
         if (hashes.length > 1) failed = true;
       }
       report.cases[item.id] = summary;
