@@ -12,11 +12,28 @@ const scene = { format: 'pixelforge-scene', version: 1, name: 'clock', width: 2,
   instances: [{ asset: 'dot', at: [0, 0] }] };
 const call = (name, args) => ({ method: 'tools/call', params: { name, arguments: args } });
 
+function checkDescriptions(tools) {
+  const missing = [];
+  function visit(schema, at) {
+    for (const [key, child] of Object.entries(schema.properties ?? {})) {
+      const field = at + '.' + key;
+      if (!child.description?.trim()) missing.push(field);
+      visit(child, field);
+    }
+    if (schema.items) visit(schema.items, at + '[]');
+    if (typeof schema.additionalProperties === 'object') visit(schema.additionalProperties, at + '.*');
+    for (const child of schema.oneOf ?? []) visit(child, at);
+  }
+  for (const tool of tools) visit(tool.inputSchema, tool.name);
+  assert.deepEqual(missing, [], 'Describe the following named options in tools/list');
+}
+
 async function sceneTime() {
   await writeFile(path.join(dir, 'scene.json'), JSON.stringify(scene));
   const times = [undefined, 0, 0.5, -1, 60000, 60001];
   const [listing, ...calls] = mcpRequests([{ method: 'tools/list', params: {} }, ...times.map(time =>
     call('pixel_scene', { scene, time, scale: 1 }))], dir);
+  checkDescriptions(listing.result.tools);
   const declared = listing.result.tools.find(tool => tool.name === 'pixel_scene').inputSchema.properties.time;
   assert.equal(declared.type, 'integer');
   assert.equal(declared.minimum, 0);
