@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Consecutive canvas patches reuse the positions of a frame’s pixel corrections. Small paints on an already detailed frame take less time and memory.
 - Godot SpriteFrames exports write sanitized texture identifiers directly.
 - GIF export sizes its compression dictionary to the frame and palette. Small animations use less working memory.
 - Pixel cleanup skips cells whose neighbours already settle the result. Particle effects spend less time checking solid areas and outline corners.

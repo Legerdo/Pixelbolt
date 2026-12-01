@@ -73,6 +73,32 @@ test('canvas painting replaces exact pixels after translated layers, and inherit
   assert.deepEqual(renderProject(undo).frames, before.frames);
 });
 
+test('painting after an empty grid leaves a shared empty correction list alone', () => {
+  const base = recipe(), shared = [];
+  base.frames[0].pixels = shared;
+  base.frames[1].pixels = shared;
+  const pixel = { x: 0, y: 0, color: 'w' };
+  const { recipe: next } = patchRecipe(base, [
+    { grid: 'frames[a]', value: { x: 0, y: 0, rows: ['.'] } },
+    { paint: 'frames[a]', value: [pixel] }
+  ]);
+  assert.deepEqual(next.frames[0].pixels, [pixel]);
+  assert.deepEqual(next.frames[1].pixels, []);
+  assert.deepEqual(shared, []);
+});
+
+test('a coordinate changed between paints is merged at its new position', () => {
+  const base = recipe(), dot = (x, color) => ({ x, y: 0, color });
+  base.frames[0].pixels = [dot(0, 'k'), dot(1, 'w')];
+  const paint = (x, color) => ({ paint: 'frames[a]', value: [dot(x, color)] });
+  const { recipe: next } = patchRecipe(base, [
+    paint(0, 'w'), paint(1, 'k'), { set: 'frames[a].pixels[0].x', value: 1 },
+    paint(0, 'k'), paint(0, 'w')
+  ]);
+  assert.deepEqual(next.frames[0].pixels, [dot(1, 'k'), dot(0, 'w')]);
+  assert.deepEqual(base.frames[0].pixels, [dot(0, 'k'), dot(1, 'w')]);
+});
+
 test('recolor reads keys as the frame draws them, and frame scope protects dependents with palette keys', () => {
   const recipe = { version: 1, name: 'swap', width: 4, height: 1, palette: { r: '#ff0000', b: '#0000ff' }, frames: [
     { name: 'a', ops: [{ op: 'rect', x: 0, y: 0, w: 4, h: 1, color: 'r' }] },
