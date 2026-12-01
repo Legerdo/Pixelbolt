@@ -250,6 +250,16 @@ test('native headings follow repaired frame and animation names, and malformed a
   assert.throws(() => importPNG(bytes, { atlas }), /atlas\.frames\.swing 1\.png\.points\.grip.*integer x and y/);
 });
 
+test('a native atlas preserves a pivot outside the frame', async () => {
+  const spec = { version: 1, name: 'off-canvas', width: 4, height: 4, frames: [{ name: 'raised', anchor: [-2, 5], ops: [] }] };
+  const { imported, result } = await exchangeAtlas(spec);
+  assert.deepEqual(imported.frames[0].anchor, [-2, 5]);
+  assert.deepEqual(result.frames.raised.anchorPx, { x: -2, y: 5 });
+  const { bytes, atlas } = atlasPNG(['raised']);
+  atlas.frames[0].anchorPx = { x: -2, y: 5 };
+  assert.equal(importPNG(bytes, { atlas }).recipe.frames[0].anchor, undefined);
+});
+
 test('Aseprite array atlases keep 33 ms frames and turn frameTags into animations', () => {
   const { bytes, atlas } = atlasPNG(['x 0', 'x 1']);
   atlas.meta = { frameTags: [{ name: 'torch loop', from: 0, to: 1 }] };

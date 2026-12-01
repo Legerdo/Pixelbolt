@@ -207,6 +207,7 @@ function nativeFrameData(entry, where) {
     return [p.x, p.y];
   };
   const result = {};
+  if (entry.anchorPx !== undefined) result.anchor = pair(entry.anchorPx, where + '.anchorPx');
   if (entry.points !== undefined) {
     if (!isObject(entry.points)) fail(where + '.points: expected named points');
     result.points = Object.fromEntries(Object.entries(entry.points).map(([key, p]) => [key, pair(p, where + '.points.' + key)]));
@@ -276,7 +277,7 @@ export function importPNG(bytes, { name = 'imported', atlas, frame, padding, fra
       if (color !== '#00000000') pixels.push({ x, y, color });
     }
     const p = entry.anchorPx;
-    const anchor = p && [p.x, p.y].every((n, axis) => Number.isInteger(n) && n >= 0 && n <= [width, height][axis]) ? [p.x, p.y] : undefined;
+    const anchor = !nativeAtlas(atlas) && p && [p.x, p.y].every((n, axis) => Number.isInteger(n) && n >= 0 && n <= [width, height][axis]) ? [p.x, p.y] : undefined;
     return { name: names[i], duration: entry.duration ?? 100, ...(anchor && { anchor }), ...(nativeAtlas(atlas) && nativeFrameData(entry, 'atlas.frames.' + entries[i][0])), pixels };
   });
   // Typical pixel art should return as compact, palette-editable grids, not thousands of literal overrides.
