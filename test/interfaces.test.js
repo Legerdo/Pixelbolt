@@ -474,6 +474,54 @@ test('a studio on any free port never takes one a browser refuses to open', asyn
   assert.deepEqual(servers.map(server => server.address().port).filter(port => REFUSED_PORTS.has(port)), []);
 });
 
+test('a busy studio port can be refused or serve a second studio at a new address', async t => {
+  const running = [];
+  t.after(async () => {
+    for (const server of running) {
+      if (server.listening) {
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+      }
+    }
+  });
+  const first = await startStudio({ port: 0, project: tiny, quiet: true });
+  running.push(first);
+  const port = first.address().port;
+  await assert.rejects(startStudio({ port, quiet: true }), { code: 'EADDRINUSE' });
+  const second = await startStudio({ port, fallback: true, project: strip, quiet: true });
+  running.push(second);
+  assert.notEqual(second.address().port, port);
+  for (const [server, expected] of [[first, tiny], [second, strip]]) {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/project.json');
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), expected);
+  }
+  second.closeAllConnections();
+  await new Promise(resolve => second.close(resolve));
+  assert.equal(second.listening, false);
+  assert.equal(first.listening, true);
+});
+
+test('a run of browser-refused free ports closes the listener and explains how to pick a port', async t => {
+  // Let the OS bind normally. Model a platform which repeatedly hands out one of the browser's reserved numbers.
+  const create = http.createServer;
+  let listener;
+  t.mock.method(http, 'createServer', (...args) => {
+    listener = create(...args);
+    const address = listener.address.bind(listener);
+    t.mock.method(listener, 'address', () => {
+      const current = address();
+      return current && { ...current, port: 6000 };
+    });
+    return listener;
+  });
+  t.after(async () => {
+    if (listener?.listening) await new Promise(resolve => listener.close(resolve));
+  });
+  await assert.rejects(startStudio({ port: 0, quiet: true }), /browser.*--port/i);
+  assert.equal(listener.listening, false);
+});
+
 test('studio serves only its assets and exports ZIP over same-origin requests', async t => {
   const server = await startStudio({ port: 0, quiet: true });
   t.after(() => { server.closeAllConnections(); server.close(); });
