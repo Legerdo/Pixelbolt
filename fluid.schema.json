@@ -680,7 +680,7 @@
                   "type": "number",
                   "minimum": -16,
                   "maximum": 16,
-                  "description": "Gas: smoke added or held (default 0); negative drains. Liquid: share of each covered cell filled with water, 0–1 (default 1); negative drains that share of the particles there each frame."
+                  "description": "Gas: smoke added or held (default 0); negative drains. Liquid: target fill per cell, 0–1 (default 1). The local target rounds to the nearest quarter cell after coverage and emitter strength. Negative density drains that share of the particles there each frame."
                 },
                 "temperature": {
                   "type": "number",

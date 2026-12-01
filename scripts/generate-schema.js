@@ -606,7 +606,7 @@ const fluidEmitter = object({
   rate: num(0.01, 64, 'Every frame from start until end, raise the covered cells toward the amounts times this strength, so a steady source holds its level.'),
   start: int(0, 255, 'Frame of the burst or first emission; default 0.'), end: int(1, 256, 'Frame where a rate emitter stops; default the last. A short window (end: 3) gives a burst that keeps growing for a few frames.'),
   repeat: int(2, 256, 'Repeat this emitter\'s burst or [start, end) window every repeat frames (must divide frames in a looping effect; a repeating rate emitter needs end with end - start < repeat).'),
-  density: num(-16, 16, 'Gas: smoke added or held (default 0); negative drains. Liquid: share of each covered cell filled with water, 0–1 (default 1); negative drains that share of the particles there each frame.'),
+  density: num(-16, 16, 'Gas: smoke added or held (default 0); negative drains. Liquid: target fill per cell, 0–1 (default 1). The local target rounds to the nearest quarter cell after coverage and emitter strength. Negative density drains that share of the particles there each frame.'),
   temperature: num(-16, 16, 'Gas: heat added or held; heat rises by buoyancy and maps to fire ramps. Default 0. Liquid with heat: the temperature of the water it adds (default the air\'s, heat.ambient).'),
   falloff: num(0, 1, 'The amounts fall off from the centre toward the rim: 1 at the centre, 1 - falloff at the edge of the disc (or the ellipse inside the box), so a puff is densest in the middle. Default 0, a flat disc or box.'),
   velocity: vector(-16, 16, 'Flow [x, y] in pixels per frame: a rate emitter steers its cells toward it (a jet; [0, 0] holds them still, as a drop gathering at a tip), a burst adds it once.'),

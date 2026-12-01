@@ -112,6 +112,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The physics model links its air, heat and grain descriptions to the modules that implement them.
 - The live powder guide explains how to paint over an occupied cell and how to count the material that reached the board.
 - The live powder guide gives the cell-centre coordinates for a one-cell brush.
+- The fluid schema and guide explain how liquid emitters round each cell’s target fill to a whole particle.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

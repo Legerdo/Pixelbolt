@@ -34,6 +34,20 @@ const smoke = [{ field: 'density', colors: ['s', 'w'], thresholds: [0.2, 0.6] }]
 const pixelsOf = frame => { let n = 0; for (let i = 3; i < frame.data.length; i += 4) if (frame.data[i]) n++; return n; };
 const changed = (a, b) => { let n = 0; for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2] || a.data[i + 3] !== b.data[i + 3]) n++; return n; };
 
+function waterWithEmitter(emitter, fill = []) {
+  return createLiveFluid(gas({
+    kind: 'liquid', frames: 3, gravity: [0, 0], walls: FLUID_WALLS, emitters: [emitter], fill, look: smoke
+  }), { warmup: 0 });
+}
+
+test('liquid emitter density rounds the local target to quarter cells', async () => {
+  const particles = density => waterWithEmitter({ at: [8.5, 8.5], area: [1, 1], rate: 1, density }).step().particles;
+  assert.deepEqual([0.24, 0.51, 0.7, 0.85, 1].map(particles), [1, 2, 3, 3, 4]);
+  const schema = await read('fluid.schema.json'), emitter = schema.properties.effects.additionalProperties.properties.emitters.items;
+  assert.match(emitter.properties.density.description, /nearest quarter/i);
+  assert.match(emitter.properties.density.description, /coverage/i);
+});
+
 golden.test('every fluid example compiles to its golden recipe, using only its palette and grid operations', async () => {
   const sources = (await readFile(path.join(root, 'scripts/generate-examples.js'), 'utf8')).match(/\.fluid\b/g);
   assert.ok(sources.length >= 1);
