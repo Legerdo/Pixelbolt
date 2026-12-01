@@ -18,6 +18,22 @@ const unix = file => file.split(path.sep).join('/');
 // Strip single-line and block comments so commented-out examples never look like imports or exports.
 const stripComments = text => text.replace(/\/\*[\s\S]*?\*\/|^[ \t]*\/\/[^\n]*/gm, '');
 
+// Links from the engineering references name the module that defines a helper. A re-export still points readers
+// away from the implementation, so look for a declaration in the linked source.
+function documentedOwners(file, required) {
+  const guide = readFileSync(path.join(root, 'docs', file), 'utf8'), linked = new Set();
+  for (const [, symbol, module] of guide.matchAll(/\[`([A-Za-z][\w]*)`\]\(\.\.\/(src\/[\w-]+\.js)\)/g)) {
+    const code = stripComments(readFileSync(path.join(root, module), 'utf8'));
+    assert.match(code, new RegExp(`^(?:export )?(?:async )?(?:function|class|const|let) ${symbol}\\b`, 'm'), `${file}: ${module} does not define ${symbol}`);
+    linked.add(symbol);
+  }
+  for (const name of required) assert.ok(linked.has(name), `${file} should link to the implementation of ${name}`);
+}
+
+test('the module notes locate recipe, inspection and fluid implementations', () => {
+  documentedOwners('modules.md', ['paletteOverride', 'describeStampRecipe', 'inspectProject', 'readShine', 'stepShine', 'shineCodes', 'stepGas', 'electricStep']);
+});
+
 // Static relative imports and re-exports in one module: { kind, names, specifier }.
 function parseModuleLinks(text) {
   const clean = stripComments(text), links = [];
