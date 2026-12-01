@@ -99,21 +99,16 @@ const PROBE = Symbol('pose probe'), WITHIN = Symbol('motion expansion');
 // Expansion compiles poses one at a time, each as the only pose of a source made for it: the rest pose, a generated
 // pose to see what it draws, a probe of a few of its parts. An error from one of those addresses the pose where the
 // author's source has it, as the full compile does (writtenPoses), not as poses.poses[0] of that one-pose source: an
-// authored pose at its own index, and a generated pose, which is named <motion>-<label>, by its motion (the longest
-// motion name its own begins with) and its name.
-function posesWithin(input) {
-  const authored = new Map(input.poses.map((pose, i) => [pose?.name, { path: `poses.poses[${i}]` }]));
-  const motions = Object.keys(input.motions).sort((a, b) => b.length - a.length);
-  return { get(name) {
-    if (authored.has(name)) return authored.get(name);
-    const motion = typeof name === 'string' ? motions.find(key => name.startsWith(`${key}-`)) : undefined;
-    return motion === undefined ? undefined : { path: `poses.motions.${motion} (${name})`, generated: true };
-  } };
-}
+// authored pose at its own index, and a generated pose by the motion that made it.
 export function expandPoses(source) {
-  // Made at the first compile: by then expandMotions has checked that the source has poses and motions to read.
-  let written = null;
-  const compile = probe => one => compilePoses(one, { [WITHIN]: { written: written ??= posesWithin(source), probe } });
+  let authored;
+  const compile = probe => (one, motion) => {
+    // A generated probe or drawing holds one pose. Rest poses and authored replacements retain their source indices.
+    authored ??= new Map(source.poses.map((pose, i) => [pose?.name, { path: `poses.poses[${i}]` }]));
+    const name = one.poses[0].name;
+    const written = motion === undefined ? authored : new Map([[name, { path: `poses.motions.${motion} (${name})`, generated: true }]]);
+    return compilePoses(one, { [WITHIN]: { written, probe } });
+  };
   return expandMotions(source, compile(false), compile(true));
 }
 // Nominal pixels visited while drawing distinct bone and mass shapes in one compile (see rasterizeMass). Real rigs use

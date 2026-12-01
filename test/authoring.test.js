@@ -242,6 +242,15 @@ test('errors and warnings name a part of a generated pose by motion, pose and pa
   }
 });
 
+test('a longer motion name cannot take the error for another motion’s generated pose', () => {
+  const source = hero();
+  source.motions = { walk: source.motions.walk, 'walk-contact': source.motions.idle };
+  const name = 'walk-contact-a', arm = source.rig.arms[0][0];
+  const { metadata } = compilePoses(source);
+  source.parts[drawingName(metadata.poses[name].parts[arm])] = { rows: ['k'] };
+  assert.equal(errorPath(source), `poses.motions.walk (${name}).parts (${arm})`);
+});
+
 test('an error in an authored pose gives a path that patches that pose, wherever the rest pose stands in the list', () => {
   // The rest pose is compiled on its own before the motions expand; second in the list, its errors read poses.poses[0].
   for (const motions of [true, false]) for (const second of [false, true]) for (const [field, bad] of [['angle', 1.5], ['part', 'nope'], ['bend', 'side']]) {

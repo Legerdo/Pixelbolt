@@ -88,6 +88,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - A CLI render gives shell commands for patching and inspecting its delivery. Patch suggestions include the JSON list to save and the exported recipe to edit.
 - The Fluid lab names the canvas edges reached by visible gas and suggests slider or emitter changes to leave a margin.
 - Compiled matches and streamed match figures identify events scheduled after the last frame and explain how to make them run.
+- Generated pose errors name the motion that created the pose even when another motion starts with the same words.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
