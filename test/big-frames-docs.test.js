@@ -17,6 +17,19 @@ const read = async file => (await readFile(new URL(`../${file}`, import.meta.url
 const recipe = (name, width, height, frames) => ({ version: 1, name, width, height, palette: { d: '#9fb8d8' }, frames: Array.from({ length: frames }, (_, i) => ({ name: `${name}-${i}`, ops: [{ op: 'pixel', x: i % width, y: 0, color: 'd' }] })) });
 const overScene = (width, height, frames) => prepareScene({ format: 'pixelforge-scene', version: 1, name: 's', width, height, assets: { bg: recipe('bg', width, height, 1), rain: recipe('rain', width, height, frames) }, instances: [{ name: 'bg', asset: 'bg', at: [0, 0] }, { name: 'rain', asset: 'rain', at: [0, 0] }] });
 
+test('the guides describe explicit maxCells on timed sheets and the interval a stack accepts', async () => {
+  for (const file of ['docs/agent-guide.md', 'docs/art-workflow.md']) {
+    const text = await read(file);
+    assert.match(text, /\x60maxCells\x60 selects evenly spaced cells from those ticks/, file);
+    assert.match(text, /one interval that fits the whole stack/, file);
+  }
+  const source = recipe('tick', 8, 8, 4);
+  const project = renderProject(source);
+  const view = inspectProject(project, { animation: 'default', every: 50, maxCells: 3 });
+  assert.deepEqual(view.sampling.positions, [0, 1, 3]);
+  assert.equal(view.sampling.shown, 3);
+});
+
 test('an overlay over a still backdrop in a scene gets one frame fewer: 71 of 320x180, 31 of 480x270', async () => {
   const craft = await read('docs/agent-craft.md'), scene = JSON.parse(await read('scene.schema.json'));
   for (const text of [craft, await read('docs/art-workflow.md'), scene.properties.assets.description]) assert.match(text, /one frame fewer[^.]*71 of 320 ?× ?180, 31 of 480 ?× ?270/);
