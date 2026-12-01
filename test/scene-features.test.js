@@ -237,6 +237,23 @@ test('lighting.dither stays on the scene under a moving camera and works in a sc
   for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) assert.equal(view.data[(y * 64 + x) * 4], view.data[((y - y % 4) * 64 + x - x % 4) * 4], 'each block is one colour');
 });
 
+test('a trimmed asset that cannot export on the uniform grid names its pass and a working repair', async () => {
+  const { createSceneBundle } = await import('../src/scene-export.js');
+  const asset = { version: 1, name: 'motif', width: 17, height: 17, palette: { a: '#fc0' },
+    sheet: { trim: true, columns: 256, scale: 16 }, frames: [{ name: 'dot', ops: [{ op: 'pixel', x: 4, y: 4, color: 'a' }] }] };
+  const source = scene([], { assets: { decoration: asset } });
+  assert.ok(prepareScene(source).assets.decoration.recipe.sheet.trim);
+  await assert.rejects(createSceneBundle(source), error => {
+    assert.equal(error.path, 'scene.assets.decoration.recipe.project.sheet.scale');
+    assert.match(error.message, /sheet\.columns 1 at scale 16/);
+    assert.match(error.message, /uniform grid/i);
+    return true;
+  });
+  asset.sheet.columns = 1;
+  const bundle = await createSceneBundle(source);
+  assert.ok(bundle.files.has('assets/0/color.png'));
+});
+
 test('scene asset errors identify the asset, pass and every original field', async () => {
   const { resolveReferences } = await import('../src/resolve.js'), { COMPILERS } = await import('../src/presets.js');
   const build = async hero => prepareScene((await resolveReferences(scene([], { assets: { tiles, hero } }), { compilers: COMPILERS })).document);

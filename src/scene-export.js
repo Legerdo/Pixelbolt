@@ -4,7 +4,7 @@ import { prepareScene, renderScene, sceneImage, sceneColors, sceneHaze, scenePla
 import { framesGIF, gifBackground, asGIFShows, MAX_FRAMES_PIXELS } from './gif.js';
 import { parseFrameRate } from './sequence.js';
 import { encodePNG } from './png.js';
-import { PixelError, buildAtlas, inspectProject, namesAnimations, largestScale, fail } from './core.js';
+import { PixelError, errorAt, buildAtlas, inspectProject, namesAnimations, largestScale, fail } from './core.js';
 import { spriteFrames, canvasTexture, normalsYUp, tileSets, parallaxScene } from './godot.js';
 import { tileSource } from './export.js';
 import { tiledTileset, tiledMap } from './tiled.js';
@@ -136,12 +136,20 @@ export async function createSceneBundle(source, options) {
     // Asset keys may contain punctuation; use a stable numeric export directory.
     const directory = `assets/${Object.keys(alignment.assets).length}`;
     // Aligned passes share one uniform grid, even when a recipe trims its own export.
-    const atlas = buildAtlas(asset.recipe, { trim: false });
+    const aligned = (project, pass) => {
+      try { return buildAtlas(project, { trim: false }); }
+      catch (error) {
+        const scoped = errorAt(`scene.assets.${id}.${pass}`, error);
+        if (project.sheet.trim) scoped.message += '. A scene export aligns its passes on a uniform grid even when the asset trims its own sheet.';
+        throw scoped;
+      }
+    };
+    const atlas = aligned(asset.recipe, 'recipe');
     atlas.metadata.meta.image = 'color.png';
     const entry = alignment.assets[id] = { directory, metadata: `${directory}/atlas.json`, godot: `${directory}/sprite_frames.tres`, passes: {} };
     files.set(`${directory}/atlas.json`, Buffer.from(JSON.stringify(atlas.metadata, null, 2) + '\n'));
     for (const [pass, project] of Object.entries(asset)) {
-      const rendered = pass === 'recipe' ? atlas : buildAtlas(project, { trim: false }), filename = `${directory}/${pass === 'recipe' ? 'color' : pass}.png`;
+      const rendered = pass === 'recipe' ? atlas : aligned(project, pass), filename = `${directory}/${pass === 'recipe' ? 'color' : pass}.png`;
       files.set(filename, encodePNG(rendered.data, rendered.width, rendered.height));
       entry.passes[pass === 'recipe' ? 'color' : pass] = filename;
       if (pass !== 'normal') continue;
