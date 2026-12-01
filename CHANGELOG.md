@@ -4,6 +4,10 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ## Unreleased
 
+### Project builds
+
+- Run `pixelbolt build --init` in a folder of recipes and sources to create `pixelbolt.build.json`. Choose sheet, bundle, still PNG or GIF outputs in the manifest, then run `pixelbolt build`. It rebuilds changed outputs and records their hashes in `pixelbolt.build.lock.json`. Run `pixelbolt build --check` in CI to report stale or missing outputs without changing files. [Build guide](docs/game-integration.md#build-every-asset-from-a-manifest)
+
 ### MCP
 
 - Cancelling a render while it writes its export removes the partial files before the next call. The same cleanup runs when a tool times out or its process exits unexpectedly.

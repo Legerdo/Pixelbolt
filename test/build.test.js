@@ -50,6 +50,17 @@ async function fileList(dir) {
   return files.sort();
 }
 
+test('the project-build release note takes a fresh project from initialization through a clean check', async t => {
+  const f = await fixture(t), notes = await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
+  const section = notes.split(/^### Project builds\s*$/m)[1]?.split(/^##+ /m)[0];
+  assert.ok(section, 'the release notes should describe the project-build command');
+  const commands = [...section.matchAll(/`pixelbolt (build(?: --(?:init|check))?)`/g)].map(match => match[1]);
+  assert.deepEqual(commands, ['build --init', 'build', 'build --check']);
+  for (const command of commands) assert.equal(f.command(0, ...command.split(' ')).ok, true);
+  assert.ok(f.exists(manifest));
+  assert.ok(f.exists(lock));
+});
+
 test('every delivered byte matches the CLI for files, linked sources, presets and both module exports', async t => {
   const f = await fixture(t), inputs = [
     { name: 'file', file: 'art.json' },
