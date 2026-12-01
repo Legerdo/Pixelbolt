@@ -1524,6 +1524,39 @@ try {
     } finally { await page.close(); await studio.page('Page.bringToFront'); }
   });
 
+  for (const missing of ['scene.json', 'scene-source.json']) {
+    await check(`scene playback stays unavailable when ${missing} fails and recovers on reload`, async () => {
+      const page = await openPage();
+      try {
+        await page.page('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+          const fetchFile = window.fetch;
+          window.fetch = async (...args) => {
+            const file = new URL(args[0], location.href).pathname.split('/').pop();
+            if (!sessionStorage.sceneFailed && file === ${JSON.stringify(missing)}) {
+              sessionStorage.sceneFailed = '1'; return new Response('', { status: 503 });
+            }
+            const response = await fetchFile(...args);
+            if (!sessionStorage.sceneFailed && file === 'scene.json') {
+              const headers = new Headers(response.headers); headers.set('X-Pixelbolt-Scene-Source', '1');
+              return new Response(await response.text(), { headers });
+            }
+            return response;
+          };
+        })()` });
+        await page.goto(origin + '/scene.html');
+        await page.until("document.querySelector('#error').textContent.includes('503')", 'the failed scene request');
+        const controls = () => page.evaluate("['play','time','scale','lit','density','depth','save'].map(id => document.getElementById(id).disabled)");
+        assert.ok((await controls()).every(Boolean), 'scene controls need the scene and any original source');
+        assert.match(await page.evaluate("document.querySelector('#error').textContent"), /reload/i);
+        await page.reload();
+        await page.until("!document.querySelector('#play').disabled && document.querySelector('#clock').textContent !== '' && document.querySelector('#name').textContent !== 'Loading scene'", 'the recovered scene to draw');
+        assert.ok((await controls()).every(off => !off));
+        assert.equal(await page.evaluate("document.querySelector('#error').textContent"), '');
+        assert.ok(await page.evaluate("document.querySelector('#scene').getContext('2d').getImageData(0,0,document.querySelector('#scene').width,document.querySelector('#scene').height).data.some((value, index) => index % 4 === 3 && value > 0)"));
+      } finally { await page.close(); await studio.page('Page.bringToFront'); }
+    });
+  }
+
   console.log('Playground');
   await walkPlayground({ check, openPage, root, app: options.app, origins });
 
