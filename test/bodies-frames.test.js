@@ -43,6 +43,20 @@ test('the guide counts body hits in a frame as the sequence figures do', async (
   }
 });
 
+test('streamed figures report the capacity warning after the body breaks', () => {
+  const source = { format: 'pixelforge-bodies', version: 1, name: 'capped', width: 24, height: 24, palette: { k: '#123456' },
+    effects: { drop: { frames: 20, most: 3, walls: ['bottom'], gravity: [0, 0.4],
+      bodies: [{ name: 'box', shape: 'box', size: [8, 8], at: [12, 5], velocity: [0, 2], fill: 'k', breaks: { at: 0.5, pieces: 6 } }] } } };
+  const expected = compileBodies(source).warnings;
+  assert.match(expected[0], /holds at most 3 bodies/);
+  const match = bodiesFrames(source);
+  match.image(0);
+  assert.equal(match.figures().warnings, undefined);
+  match.image(match.frames - 1);
+  assert.deepEqual(match.figures().warnings, expected);
+  assert.deepEqual(createBodiesSequence(source, { fps: 25 }).info.figures.warnings, expected);
+});
+
 test('a match with a 60-character effect name draws past frame 999', () => {
   // Each shown frame was rendered as a one-frame recipe named after the effect and the frame number, over the
   // renderer's 64 characters from frame 1000 of a 60-character name.

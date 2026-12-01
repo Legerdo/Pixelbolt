@@ -186,9 +186,11 @@ test('a looping cloth is drawn once it has settled into its wind, so the last fr
   // Numbered video frames start from the same settled cloth.
   assert.deepEqual([...bodiesFrames(make()).image(0)], [...drawn.frames[0].data]);
   // A cloth that never settles is said, with what to change: this one is blown against the canvas's right edge.
-  const restless = run(source({ frames: 24, duration: 80, gravity: [0, 0.12], loop: true, bodies: [{ name: 'pole', shape: 'box', size: [40, 2], at: [24, 8], fixed: true, fill: 'g', outline: 'k' }],
-    cloths: [{ ...cloth, at: [14, 10], size: [20, 30], wind: [0.5, 0], gust: 1, slack: 0.1, shear: 0.25, bend: 0.02, tear: 4, pins: [{ at: [0, 0], x: 14, y: 10 }, { at: [19, 0], x: 33, y: 10 }] }] }, { width: 48, height: 48 }));
+  const restlessSource = source({ frames: 24, duration: 80, gravity: [0, 0.12], loop: true, bodies: [{ name: 'pole', shape: 'box', size: [40, 2], at: [24, 8], fixed: true, fill: 'g', outline: 'k' }],
+    cloths: [{ ...cloth, at: [14, 10], size: [20, 30], wind: [0.5, 0], gust: 1, slack: 0.1, shear: 0.25, bend: 0.02, tear: 4, pins: [{ at: [0, 0], x: 14, y: 10 }, { at: [19, 0], x: 33, y: 10 }] }] }, { width: 48, height: 48 });
+  const restless = run(restlessSource);
   assert.match(restless.warnings[0], /^bodies\.effects\.e\.loop: after 192 frames of its wind the cloth still ends a cycle [\d.]+ px from where it began, so the last frame does not lead into the first; raise the cloth's damping or lower its gust$/);
+  assert.deepEqual(bodiesFrames(restlessSource).figures().warnings, restless.warnings);
   // What plays once is refused by name.
   const loop = 'bodies.effects.e.loop';
   refused(make({ bodies: [{ name: 'ball', shape: 'circle', radius: 2, at: [40, 4], fill: 'r' }] }), loop, /this effect has a body that is not fixed, which plays once\. Leave loop out$/);

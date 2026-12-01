@@ -2265,6 +2265,16 @@ const territoryFigures = (turf, territory) => ({
   ...(turf && turf.stats.strikes && { strikes: turf.stats.strikes })
 });
 
+function bodyWarnings(path, effect, stats, loop, empty = false) {
+  const warnings = stats.overlaps.map(pair => `${pair}; they push apart on the first frame. Move it clear`);
+  if (effect.territory?.uneven) warnings.push(effect.territory.uneven);
+  if (empty) warnings.push(`${path}: nothing is ever on the canvas; check at against width and height`);
+  if (loop && loop.seam > 0.5) warnings.push(`${path}.loop: after ${loop.warmed} frames of its wind the cloth still ends a cycle ${loop.seam} px from where it began, so the last frame does not lead into the first; raise the cloth's damping or lower its gust`);
+  const crowded = stats.crowded.size;
+  if (crowded) warnings.push(`${path}.most: ${crowded} ${crowded === 1 ? 'body' : 'bodies'} broke into fewer pieces than asked, or not at all, because the effect holds at most ${effect.most} bodies; raise most`);
+  return warnings;
+}
+
 /** A version-1 pixelforge-bodies source → { recipe, metadata, warnings? }. One-shot: bodies don't loop. The exception
  * is an effect with `loop`, cloth in a wind that repeats, whose frames start once the cloth has settled into it. */
 export function compileBodies(source) {
@@ -2283,12 +2293,7 @@ export function compileBodies(source) {
       names.push(`${name}-${i}`);
     });
     animations[name] = { frames: names, loop: effect.loop };
-    const effectWarnings = run.stats.overlaps.map(pair => `${pair}; they push apart on the first frame. Move it clear`);
-    if (effect.territory?.uneven) effectWarnings.push(effect.territory.uneven);
-    if (!run.drawn.some(frame => frame.pixels)) effectWarnings.push(`${path}: nothing is ever on the canvas; check at against width and height`);
-    if (run.loop && run.loop.seam > 0.5) effectWarnings.push(`${path}.loop: after ${run.loop.warmed} frames of its wind the cloth still ends a cycle ${run.loop.seam} px from where it began, so the last frame does not lead into the first; raise the cloth's damping or lower its gust`);
-    const crowded = run.stats.crowded.size;
-    if (crowded) effectWarnings.push(`${path}.most: ${crowded} ${crowded === 1 ? 'body' : 'bodies'} broke into fewer pieces than asked, or not at all, because the effect holds at most ${effect.most} bodies; raise most`);
+    const effectWarnings = bodyWarnings(path, effect, run.stats, run.loop, !run.drawn.some(frame => frame.pixels));
     warnings.push(...effectWarnings);
     const played = territoryFigures(run.turf, effect.territory);
     metadata.effects[name] = {
@@ -2321,10 +2326,9 @@ export function bodiesFrames(source, effectName, { scale = 1 } = {}) {
   if (needs > MATCH_WORK) fail(path, `the match needs about ${Math.round(needs / 1e6)} million updates, more than ${MATCH_WORK / 1e6} million; lower frames, substeps, iterations, the number or size of the bodies, the obstacle faces near them (a checkerboard has one on every pixel edge) or subpixels`);
   // The world gets the symbols too: a symbol body that breaks cuts its picture into the pieces.
   const context = { width, height, symbols, subpixels: n }, world = createBodyWorld(effect, context);
-  if (effect.loop) world.settle();
+  const loop = effect.loop ? world.settle() : null;
   let at = -1, image = null;
   const fine = k > 1 ? new Uint16Array(width * n * k * height * n * k) : null;
-  const warnings = () => [...world.stats.overlaps.map(pair => `${pair}; they push apart on the first frame. Move it clear`), ...(effect.territory?.uneven ? [effect.territory.uneven] : [])];
   return {
     name: source.name, effect: name, width: width * n * k, height: height * n * k, scale: k, palette, frames: effect.frames, duration: effect.duration, loop: effect.loop,
     image: f => {
@@ -2346,6 +2350,19 @@ export function bodiesFrames(source, effectName, { scale = 1 } = {}) {
       }
       return image;
     },
-    figures: () => ({ frames: at + 1, ...(copiesOf(world, effect) && { copies: copiesOf(world, effect) }), hits: world.stats.hits, ...(effect.joints.length && { joints: effect.joints.length }), ...(effect.ropes.length && { ropes: effect.ropes.length }), ...clothFigures(world.cloths), ...(world.stats.jointBreaks.length && { brokenJoints: world.stats.jointBreaks }), escaped: world.stats.escaped, ...(world.stats.broken.length && { broken: world.stats.broken }), ...(world.stats.rest !== null && { rest: world.stats.rest }), ...(Object.keys(world.stats.paths).length && { paths: world.stats.paths }), ...territoryFigures(world.turf, effect.territory), ...(warnings().length && { warnings: warnings() }) })
+    figures: () => {
+      const warnings = bodyWarnings(path, effect, world.stats, loop);
+      return { frames: at + 1,
+        ...(copiesOf(world, effect) && { copies: copiesOf(world, effect) }),
+        hits: world.stats.hits,
+        ...(effect.joints.length && { joints: effect.joints.length }),
+        ...(effect.ropes.length && { ropes: effect.ropes.length }), ...clothFigures(world.cloths),
+        ...(world.stats.jointBreaks.length && { brokenJoints: world.stats.jointBreaks }),
+        escaped: world.stats.escaped,
+        ...(world.stats.broken.length && { broken: world.stats.broken }),
+        ...(world.stats.rest !== null && { rest: world.stats.rest }),
+        ...(Object.keys(world.stats.paths).length && { paths: world.stats.paths }), ...territoryFigures(world.turf, effect.territory),
+        ...(warnings.length && { warnings }) };
+    }
   };
 }

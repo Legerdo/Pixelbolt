@@ -53,6 +53,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Per-command help now limits overwrite, bundle-listing and sidecar notes to the commands that support those options.
 - The authoring guide now lists shell switches, MCP fields, types and omission behavior together. The published tool schemas include defaults for inspection, GIFs, sequences, scene previews and the other tools that have fixed defaults.
 - The bodies guide now counts hits per body per frame and explains how simultaneous landings appear in sequence figures.
+- A rigid-body sequence now reports a cloth loop that fails to settle and bodies that could not break into the requested number of pieces. Its figures agree with the compiler.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
