@@ -1203,7 +1203,34 @@ const isoHamlet = { format: 'pixelforge-scene', version: 1, name: 'iso-hamlet', 
     hamletOn('barrel', [3.1, 6.2]), hamletOn('barrel', [3.6, 6.6], 68), hamletOn('crate', [5.3, 6.4], 68), hamletOn('crate', [5.4, 3.1])
   ] };
 
+// The reviewed camp scene: each character uses the same pose source for its colour and normal passes.
+const campActors = Object.fromEntries(['knight', 'mage', 'ranger'].map(name => {
+  const recipe = `four-way-${name}.poses.json`;
+  return [name, { recipe, normal: { format: 'pixelforge-normals', version: 1, name: `${name}-normals`, recipe, detail: { amount: 0.35, ignore: ['x'] } } }];
+}));
+const campClearing = {
+  format: 'pixelforge-scene', version: 1, name: 'camp-clearing', width: 128, height: 80, duration: 880, background: '#121826',
+  assets: { ...campActors, meadow: 'meadow.autotile.json', fire: 'campfire.fluid.json' },
+  instances: [
+    { name: 'clearing', asset: 'meadow', at: [0, 0], tilemap: {
+      rows: ['........', '.######.', '.######.', '.######.', '.######.'],
+      legend: { '#': { frames: ['meadow-{mask}-a', 'meadow-{mask}-b', 'meadow-{mask}-c', 'meadow-{mask}-flowers'], weights: [4, 4, 4, 1], autotile: 'blob' } }, seed: 3
+    } },
+    { name: 'knight', asset: 'knight', at: [24, 30], animation: 'walk-right' },
+    { name: 'fire', asset: 'fire', at: [48, 6], animation: 'campfire', lit: false },
+    { name: 'mage', asset: 'mage', at: [80, 28], animation: 'cast-down' },
+    { name: 'ranger', asset: 'ranger', at: [52, 52], animation: 'walk-up' }
+  ],
+  lighting: { ambient: 0.3, bands: 4, dither: 0.5, lights: [
+    { at: [64, 38], height: 14, radius: 68, color: '#ffb85c', flicker: { amount: 0.14, every: 110, seed: 7 } },
+    { at: [92, 32], height: 12, radius: 32, color: '#6ceeff' },
+    { at: [16, 8], height: 28, radius: 110, color: '#8cb4ff', strength: 0.45 }
+  ] }
+};
+
 const write = await generatedWriter(new URL('../examples/', import.meta.url));
+// The published scene used the 140-column layout.
+await write('camp-clearing.scene.json', formatJSON(campClearing, 140));
 // Authored sources are pretty-printed; compiled recipes use the CLI's compact formatting.
 const authored = { 'forest-spirit': forest, 'iso-tiles': isoTiles, 'iso-glade.scene': isoGlade, 'iso-hamlet.scene': isoHamlet, ember, coin, shrine, caption, 'effects.fx': effects, 'hero-magic.fx': heroMagic, 'swing-trail.fx': swingTrail, 'fluid-blast.fx': fluidBlast, 'swing.poses': swing, 'hero.poses': hero, 'hero-sword.poses': heroSword, 'knight.poses': knight, 'fox.poses': fox, 'slime-idle.poses': slimeIdle, 'hermit-chest.poses': hermitChest, 'sprite-walk.poses': spriteWalk, 'forest-spirit.normals': spiritNormals, 'forest-spirit-lit.scene': litSpirit, ...Object.fromEntries(Object.entries(fluids).map(([name, source]) => [`${name}.fluid`, source])), ...Object.fromEntries(Object.entries(wavePresets).map(([name, source]) => [`${name}.wave`, source])), ...Object.fromEntries(Object.entries(spellPresets).map(([name, source]) => [`${name}.fx`, source])), ...Object.fromEntries(Object.entries(spellLibrary).map(([element, source]) => [`${element}-spells.fx`, source])) };
 const cutoutKnight = JSON.parse(await readFile(new URL('../showcase/four-way-walk/knight.poses.json', import.meta.url), 'utf8'));
