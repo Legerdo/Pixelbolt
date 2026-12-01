@@ -40,6 +40,17 @@ test('a request ID is text or a whole number in every negotiated version', async
   assert.equal(replies.find(reply => reply.id === 2).result.resultType, 'complete');
 });
 
+test('an explicit null tool argument object is refused, but optional arguments can be omitted', async t => {
+  const replies = await transcript(t, [init('2025-11-25'), rpc(1, 'tools/call', { name: 'pixel_help', arguments: null }),
+    rpc(2, 'tools/call', { name: 'pixel_help' }), rpc(3, 'tools/call', { name: 'pixel_help', arguments: {} })]);
+  const rejected = replies.find(reply => reply.id === 1);
+  assert.equal(rejected.error?.code, -32602);
+  assert.match(rejected.error.message, /arguments.*object/i);
+  const omitted = replies.find(reply => reply.id === 2);
+  assert.ok(omitted.result.content[0].text.length > 0);
+  assert.deepEqual(replies.find(reply => reply.id === 3).result, omitted.result);
+});
+
 test('the March 2025 session receives batches, including mixed errors and notifications', async t => {
   const march = init('2025-03-26');
   const requests = [rpc(41, 'ping'), notification('notifications/initialized'), rpc('42', 'ping'),

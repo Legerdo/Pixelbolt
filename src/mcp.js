@@ -917,7 +917,8 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
       error(-32602, `${problem}. ${guess ? `Did you mean ${JSON.stringify(guess)}?` : 'Call tools/list for the available names.'}`);
       return;
     }
-    let args = params.arguments ?? {}, parsed;
+    let { arguments: args = {} } = params;
+    let parsed;
     if (typeof args !== 'object' || args === null || Array.isArray(args)) { error(-32602, 'Invalid tool arguments: expected an object'); return; }
     // An option the tool lacks is named, with the ones it has: an agent that guessed one reads what to use instead.
     const unknown = Object.keys(args).filter(key => !Object.hasOwn(tool.inputSchema.properties, key));
