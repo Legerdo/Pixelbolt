@@ -237,6 +237,28 @@ test('lighting.dither stays on the scene under a moving camera and works in a sc
   for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) assert.equal(view.data[(y * 64 + x) * 4], view.data[((y - y % 4) * 64 + x - x % 4) * 4], 'each block is one colour');
 });
 
+test('scene asset errors identify the asset, pass and every original field', async () => {
+  const { resolveReferences } = await import('../src/resolve.js'), { COMPILERS } = await import('../src/presets.js');
+  const build = async hero => prepareScene((await resolveReferences(scene([], { assets: { tiles, hero } }), { compilers: COMPILERS })).document);
+  const badFx = { format: 'pixelforge-fx', version: 1, name: 'sparks', width: 8, height: 8, palette: { a: '#fff' }, effects: { first: { foo: 1 } } };
+  const check = (hero, path) => assert.rejects(build(hero), error => {
+    assert.equal(error.path, path);
+    assert.ok(error.message.startsWith(path + ': '), error.message);
+    return true;
+  });
+  await check(badFx, 'scene.assets.hero.fx.effects.first.foo');
+  await check({ recipe: badFx }, 'scene.assets.hero.recipe.fx.effects.first.foo');
+  await check({ recipe: tiles, normal: { format: 'pixelforge-normals', version: 1, bevel: 'large' } }, 'scene.assets.hero.normal.normals.bevel');
+  await check({ format: 'pixelforge-stack', version: 1, name: 'toy', width: 2 }, 'scene.assets.hero.stack.width');
+  const badFrames = [{ name: 'a', ops: [{ op: 'unknown' }] }, { name: 'b', ops: [{ op: 'misspelt' }] }];
+  await assert.rejects(build({ recipe: tiles, emissive: { ...tiles, frames: badFrames, animations: {} } }), error => {
+    const fields = badFrames.map((_, i) => `scene.assets.hero.emissive.project.frames[${i}].ops[0].op`);
+    assert.deepEqual(error.errors.map(item => item.path), fields);
+    assert.ok(error.errors.every((item, i) => item.error.startsWith(fields[i] + ': ')));
+    return true;
+  });
+});
+
 test('resolveReferences compiles source-format scene assets (fluid, poses) and enforces root sandboxing', async t => {
   const { mkdtemp, rm, writeFile, mkdir } = await import('node:fs/promises');
   const os = await import('node:os');

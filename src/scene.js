@@ -3,11 +3,16 @@
 // the sorted ones; `lift`, and the height of a raised iso cell (`raise`), only draw it higher. What stands on a cell of
 // an iso map is drawn with that cell, right after its tile, and a placement wider than a cell is drawn in pieces, one
 // for each cell it stands on (`pieces` in renderScene), so the ground under a building never covers it.
-import { renderProject, parseColor, fillColor, animationPosition, tileRepeat, tileReport, rampShifter, reviewPixels, scalePixels, readGuides, drawGuides, CANVAS_SIDE, FRAME_AREA, FRAME_PIXELS, frameFits, frameAreaProblem, fail, sourceVersion } from './core.js';
+import { renderProject, parseColor, fillColor, animationPosition, tileRepeat, tileReport, rampShifter, reviewPixels, scalePixels, readGuides, drawGuides, CANVAS_SIDE, FRAME_AREA, FRAME_PIXELS, frameFits, frameAreaProblem, fail, errorAt, sourceVersion } from './core.js';
 import { EASINGS, ease, pixelId, random, nearestColor, patternProblem, ditherThreshold } from './craft.js';
 import { fields, point, number, integer, compileNormals } from './authoring.js';
 import { compileStack } from './stack.js';
 import { expandTilemap, isoLayout } from './autotile.js';
+
+function readAsset(where, read) {
+  try { return read(); }
+  catch (error) { throw errorAt(where, error); }
+}
 
 // A scene is one view: up to SCENE_SIDE pixels a side and SCENE_AREA in all (1024×256, 640×360, 512×512), so a level
 // some sixty tiles long is one picture. It is the size of an animation frame (core.js), and so is each asset at most,
@@ -195,7 +200,7 @@ export function prepareScene(source, { sourceWarnings = [] } = {}) {
   for (const [id, value] of Object.entries(assetSpecs)) {
     const stack = value?.recipe ?? value;
     if (stack?.format === 'pixelforge-stack') {
-      const { recipe } = compileStack(stack, { maxPixels: stackBudget });
+      const { recipe } = readAsset(`scene.assets.${id}${value.recipe ? '.recipe' : ''}`, () => compileStack(stack, { maxPixels: stackBudget }));
       stackBudget -= recipe.width * recipe.height * recipe.frames.length;
       assetSpecs[id] = value.recipe ? { ...value, recipe } : recipe;
       stackNames.add(id);
@@ -203,7 +208,7 @@ export function prepareScene(source, { sourceWarnings = [] } = {}) {
     const entry = assetSpecs[id];
     if (entry?.normal?.format === 'pixelforge-normals') {
       const normalSource = entry.normal.recipe === undefined ? { ...entry.normal, recipe: entry.recipe } : entry.normal;
-      const compiled = compileNormals(normalSource);
+      const compiled = readAsset(`scene.assets.${id}.normal`, () => compileNormals(normalSource));
       assetSpecs[id] = { ...entry, normal: compiled.recipe };
       if (compiled.warnings) compiledWarnings.push(...compiled.warnings.map(message => `${id}.normal: ${message}`));
     }
@@ -250,7 +255,7 @@ export function prepareScene(source, { sourceWarnings = [] } = {}) {
         fail(`scene.assets.${id}`, `a scene's assets render at most 4,194,304 pixels in all, every frame of every pass; ${uses}${needs}: ${fewer}`);
       }
       sourceArea += area; used.set(id, (used.get(id) ?? 0) + area);
-      passes[key] = renderProject(spec);
+      passes[key] = readAsset(`scene.assets.${id}.${key}`, () => renderProject(spec));
       warnings.push(...passes[key].warnings.map(message => `${id}.${key}: ${message}`));
     }
     const base = passes.recipe;

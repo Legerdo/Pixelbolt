@@ -4,7 +4,7 @@
 // no larger than a request may be. The CLI sets no root and reads a referenced file of any size, as it reads its input.
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { inlineSharedPalette, fail, isObject, MAX_REQUEST_BYTES } from './core.js';
+import { inlineSharedPalette, fail, errorAt, isObject, MAX_REQUEST_BYTES } from './core.js';
 
 const within = (parent, child) => { const relative = path.relative(parent, child); return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative); };
 /**
@@ -144,7 +144,12 @@ async function resolveScene(scene, baseDir, context) {
   const assets = {};
   for (const [id, value] of Object.entries(scene.assets)) {
     const where = `scene.assets.${id}`;
-    const load = (entry, key) => (key === 'normal' ? loadNormal : key === 'emissive' ? loadRecipe : loadSceneAsset)(entry, baseDir, context, key ? `${where}.${key}` : where);
+    const load = async (entry, key) => {
+      const field = key ? `${where}.${key}` : where;
+      const read = key === 'normal' ? loadNormal : key === 'emissive' ? loadRecipe : loadSceneAsset;
+      try { return await read(entry, baseDir, context, field); }
+      catch (error) { throw errorAt(field, error); }
+    };
     if (isObject(value) && (value.recipe !== undefined || value.normal !== undefined || value.emissive !== undefined) && value.version === undefined) {
       assets[id] = {};
       for (const key of ['recipe', 'normal', 'emissive']) if (value[key] !== undefined) assets[id][key] = await load(value[key], key);

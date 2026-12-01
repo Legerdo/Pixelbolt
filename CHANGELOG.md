@@ -95,6 +95,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - On filesystems without hard links, concurrent MCP saves publish each complete revision atomically. Existing revision IDs and snapshots remain readable.
 - The grains guide shows how to copy the hourglass caps into a water preset while preserving the wood and water colours.
 - Scene views and exports carry source compiler warnings with the name of the asset and its pass, including the saved bundle review.
+- A scene asset error names its asset, pass and original input field. Multi-error replies keep every field.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

@@ -20,6 +20,13 @@ export function joinErrors(all, stopped = false) {
   if (stopped) combined.stopped = true;
   return combined;
 }
+// Nest a source or recipe error under the asset that owns it, keeping every field of a multi-error reply.
+export function errorAt(where, error) {
+  if (!(error instanceof PixelError)) return new PixelError(where, error.message);
+  if (error.path === where || error.path.startsWith(where + '.') || error.path.startsWith(where + '[')) return error;
+  const nested = (path, message) => new PixelError(`${where}.${path}`, message.slice(path.length + 2));
+  return error.errors ? joinErrors(error.errors.map(item => nested(item.path, item.error)), error.stopped) : nested(error.path, error.message);
+}
 // An error as a reply carries it. One error has its message and path. Several are each said once, in `errors`, a
 // message each (which starts with its path): the combined message would say them all a second time.
 export const errorReply = error => error.errors
