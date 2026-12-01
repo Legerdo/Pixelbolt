@@ -50,6 +50,51 @@ jobs:
           ln -s "$base/physical/temp" "$base/alias"
           TMPDIR="$base/alias" node scripts/verify-failures.mjs
 
+  deliveries:
+    name: Example round trips and independent readers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install the independent image, CSS and engine readers
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          python3 -m venv delivery-readers
+          delivery-readers/bin/python -m pip install Pillow==12.0.0 tinycss2==1.4.0
+          echo "PYTHON=$PWD/delivery-readers/bin/python" >> "$GITHUB_ENV"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 'https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip' -o godot.zip
+          echo '9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  godot.zip' | sha512sum -c
+          unzip -q godot.zip -d delivery-godot
+          chmod +x delivery-godot/Godot_v4.7.2-stable_linux.x86_64
+          echo "GODOT=$PWD/delivery-godot/Godot_v4.7.2-stable_linux.x86_64" >> "$GITHUB_ENV"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 'https://github.com/mapeditor/tiled/releases/download/v1.12.2/Tiled-1.12.2_Linux_x86_64.AppImage' -o tiled.AppImage
+          echo '5e0edbff61314f41af3c72c21ec006b363cf12047cc9cfb5bbd63a98bca3721c  tiled.AppImage' | sha256sum -c
+          chmod +x tiled.AppImage
+          ./tiled.AppImage --appimage-extract > /dev/null
+          cat > delivery-tiled <<'SH'
+          #!/bin/sh
+          root="$(dirname "$0")/squashfs-root/usr"
+          export QT_PLUGIN_PATH="$root/plugins" QT_QPA_PLATFORM=xcb
+          export LD_LIBRARY_PATH="$root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$root/bin/tiled" "$@"
+          SH
+          chmod +x delivery-tiled
+          echo "TILED=$PWD/delivery-tiled" >> "$GITHUB_ENV"
+      - name: Open every supported example delivery
+        run: xvfb-run -a node scripts/verify-deliveries.mjs --report "$RUNNER_TEMP/example-deliveries.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: example-delivery-matrix
+          path: ${{ runner.temp }}/example-deliveries.json
+          if-no-files-found: error
+          retention-days: 14
+
   test:
     name: Node ${{ matrix.node }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
