@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { generatedWriter } from './generated-files.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DITHER_PATTERNS, EASINGS } from '../src/craft.js';
@@ -1082,5 +1082,6 @@ export const SCHEMAS = [
   ['crystal.schema.json', crystal], ['powder.schema.json', powder], ['bodies.schema.json', bodies], ['normals.schema.json', normals]
 ];
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  for (const [file, value] of SCHEMAS) await writeFile(new URL(`../${file}`, import.meta.url), JSON.stringify(value, null, 2) + '\n');
+  const write = await generatedWriter(new URL('../', import.meta.url));
+  for (const [file, value] of SCHEMAS) await write(file, JSON.stringify(value, null, 2) + '\n');
 }

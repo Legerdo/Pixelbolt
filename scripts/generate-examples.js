@@ -1,4 +1,5 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { generatedWriter } from './generated-files.mjs';
 import { compileEffects, compilePoses, compileNormals, formatJSON } from '../src/index.js';
 import { wavePresets } from './wave-presets.mjs';
 import { spellPresets } from './spell-presets.mjs';
@@ -1202,7 +1203,7 @@ const isoHamlet = { format: 'pixelforge-scene', version: 1, name: 'iso-hamlet', 
     hamletOn('barrel', [3.1, 6.2]), hamletOn('barrel', [3.6, 6.6], 68), hamletOn('crate', [5.3, 6.4], 68), hamletOn('crate', [5.4, 3.1])
   ] };
 
-await mkdir(new URL('../examples/', import.meta.url), { recursive: true });
+const write = await generatedWriter(new URL('../examples/', import.meta.url));
 // Authored sources are pretty-printed; compiled recipes use the CLI's compact formatting.
 const authored = { 'forest-spirit': forest, 'iso-tiles': isoTiles, 'iso-glade.scene': isoGlade, 'iso-hamlet.scene': isoHamlet, ember, coin, shrine, caption, 'effects.fx': effects, 'hero-magic.fx': heroMagic, 'swing-trail.fx': swingTrail, 'fluid-blast.fx': fluidBlast, 'swing.poses': swing, 'hero.poses': hero, 'hero-sword.poses': heroSword, 'knight.poses': knight, 'fox.poses': fox, 'slime-idle.poses': slimeIdle, 'hermit-chest.poses': hermitChest, 'sprite-walk.poses': spriteWalk, 'forest-spirit.normals': spiritNormals, 'forest-spirit-lit.scene': litSpirit, ...Object.fromEntries(Object.entries(fluids).map(([name, source]) => [`${name}.fluid`, source])), ...Object.fromEntries(Object.entries(wavePresets).map(([name, source]) => [`${name}.wave`, source])), ...Object.fromEntries(Object.entries(spellPresets).map(([name, source]) => [`${name}.fx`, source])), ...Object.fromEntries(Object.entries(spellLibrary).map(([element, source]) => [`${element}-spells.fx`, source])) };
 const cutoutKnight = JSON.parse(await readFile(new URL('../showcase/four-way-walk/knight.poses.json', import.meta.url), 'utf8'));
@@ -1226,5 +1227,5 @@ for (const [name, source] of Object.entries(powderPresets)) authored[`${name}.po
 const compiled = { effects: compileEffects(effects).recipe, swing: compilePoses(swing).recipe, 'forest-spirit-normal': compileNormals({ ...spiritNormals, recipe: forest }).recipe };
 // Compact, as compiled files are: whatever fits in 120 columns stays on one line and grids keep one row per line, so
 // an agent reading an example pays for its content rather than its indentation.
-for (const [name, value] of Object.entries(authored)) await writeFile(new URL(`../examples/${name}.json`, import.meta.url), formatJSON(value));
-for (const [name, value] of Object.entries(compiled)) await writeFile(new URL(`../examples/${name}.json`, import.meta.url), formatJSON(value));
+for (const [name, value] of Object.entries(authored)) await write(`${name}.json`, formatJSON(value));
+for (const [name, value] of Object.entries(compiled)) await write(`${name}.json`, formatJSON(value));

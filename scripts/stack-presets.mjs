@@ -1,6 +1,7 @@
 // Draw the rally car as horizontal cuts through its chassis, tires, glazing and spoiler.
 // Hub artwork is painted straight onto the two outward-facing sidewalls.
-import { writeFile } from 'node:fs/promises';
+import { generatedWriter } from './generated-files.mjs';
+const write = await generatedWriter(new URL('../examples/', import.meta.url));
 
 const palette = { k:'#18202c', t:'#2a2b36', q:'#474651', m:'#819298', c:'#b9cbc7', l:'#e0e9d9', w:'#fff1c9', h:'#ffe593',
   o:'#ffb557', a:'#f78348', r:'#de5541', b:'#a33c3a', d:'#703039', g:'#183a49', v:'#285868', u:'#3f8391', i:'#8ac7c3', e:'#ff4351' };
@@ -52,7 +53,7 @@ const hub=['..mmm..','.mcccm.','mcclccm','mcllmcm','mccmccm','.mcccm.','..mmm..'
 const paint=['north','south'].flatMap(face=>[12,42].map(center=>({face,at:[center-3,7],decal:'hub'})));
 const source={format:'pixelforge-stack',version:1,name:'copper-rally',palette,pivot:[27,14],squash:.60,
   headings:Array.from({length:60},(_,i)=>(30+i*6)%360),duration:70,slices,decals:{hub},paint};
-await writeFile(new URL('../examples/copper-rally.stack.json',import.meta.url), JSON.stringify(source,null,2)+'\n');
+await write('copper-rally.stack.json', JSON.stringify(source,null,2)+'\n');
 
 // The isometric starters: small things a game's map stands on its tiles, each drawn in one base tone per material and
 // left to `ramps` and the light for its form. `cell: 1` puts them on a map's grid at the map's own pixel size: 16 cells
@@ -64,7 +65,7 @@ const stone = { s:'#33333f', t:'#55566a', u:'#80829a', v:'#b3b6c6', x:'#e2e5ea' 
 const turn = { projection:'iso', cell:1, headings:Array.from({length:16},(_,i)=>Math.round(i*22.5)), duration:120 };
 const build = (w, h, levels, ink) => Array.from({length:levels},(_,z)=>Array.from({length:h},(_,y)=>
   Array.from({length:w},(_,x)=>ink(x,y,z)).join('')));
-const save = (name, source) => writeFile(new URL(`../examples/${name}.stack.json`,import.meta.url),
+const save = (name, source) => write(`${name}.stack.json`,
   JSON.stringify({format:'pixelforge-stack',version:1,name,...source,...turn},null,2)+'\n');
 
 // A crate: planks inside a frame of lighter boards, a diagonal brace painted on each side.
@@ -185,7 +186,7 @@ const save = (name, source) => writeFile(new URL(`../examples/${name}.stack.json
 // The moving starters: the same kind of thing with parts that ride sockets, and animations that key those sockets by
 // frame. Each is baked for eight headings, so a game has every animation from every side.
 const eight = Array.from({length:8},(_,i)=>i*45);
-const move = (name, source) => writeFile(new URL(`../examples/${name}.stack.json`,import.meta.url),
+const move = (name, source) => write(`${name}.stack.json`,
   JSON.stringify({format:'pixelforge-stack',version:1,name,projection:'iso',cell:1,...source},null,2)+'\n');
 
 // A windmill: a tapering stone tower under a shingled cap, with four sails on a shaft that turn about it.

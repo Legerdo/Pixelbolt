@@ -29,6 +29,11 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Check generated schemas and examples
+        run: |
+          node scripts/generate-schema.js --check
+          node scripts/generate-examples.js --check
+          node scripts/stack-presets.mjs --check
       - run: node scripts/verify-docs.mjs
       - run: node scripts/verify-options.mjs
       - run: node scripts/verify-option-reference.mjs
