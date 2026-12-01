@@ -213,7 +213,7 @@ async function loadInput(entry, directory, inputs) {
   for (const file of resolution.files) inputs.add(file);
   const document = resolution.document, source = entry.kind === 'preset' || Object.hasOwn(COMPILERS, document.format);
   if (!source && entry.compile) fail(`${entry.where}.compile`, 'compile options require a compiler source or a preset; this input is already a recipe');
-  const name = portableName(document.name ?? (document.format === 'pixelforge-normals' ? `${document.recipe?.name}-normal` : undefined), `${entry.field}.name`);
+  const name = portableName(outputName(document), `${entry.field}.name`);
   return { document, name, source, baseDir, resolution };
 }
 async function makeRecipe(entry, directory, stats) {
@@ -499,6 +499,13 @@ async function deliver(out, locate, force, result, version, groups) {
   return { pixelbolt: version, inputs: out.inputs, files };
 }
 
+function outputName(document) {
+  return document.name ?? (document.format === 'pixelforge-normals' ? `${document.recipe?.name}-normal` : undefined);
+}
+
+const looksLikeRecipe = doc => isObject(doc) && typeof doc.name === 'string' &&
+  typeof doc.width === 'number' && typeof doc.height === 'number' && Array.isArray(doc.frames);
+
 async function init(directory, manifest, version) {
   if (await lstat(manifest).catch(missing)) fail(MANIFEST, `${manifest} already exists; --init only writes a first manifest`);
   const files = [], skipped = [], entries = [], used = new Set(), sheets = new Set();
@@ -521,9 +528,8 @@ async function init(directory, manifest, version) {
     else {
       try { doc = parseJSON(await readFile(disk), file); } catch (error) { reason = error.message; }
       if (!reason && doc?.format === 'pixelforge-scene') reason = 'scene';
-      else if (!reason && doc?.format === 'pixelforge-normals') reason = 'normal pass for its colour recipe';
-      else if (!reason && !Object.hasOwn(COMPILERS, doc?.format) && !(isObject(doc) && typeof doc.name === 'string' &&
-        typeof doc.width === 'number' && typeof doc.height === 'number' && Array.isArray(doc.frames))) reason = 'not a recipe or compiler source';
+      else if (!reason && doc?.format === 'pixelforge-normals' && !looksLikeRecipe(doc.recipe)) reason = 'normal pass for its colour recipe';
+      else if (!reason && !Object.hasOwn(COMPILERS, doc?.format) && !looksLikeRecipe(doc)) reason = 'not a recipe or compiler source';
     }
     if (reason) { skipped.push({ file, reason }); continue; }
     const stem = base.slice(0, -5).replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 64) || 'art';
@@ -534,7 +540,7 @@ async function init(directory, manifest, version) {
     }
     used.add(name.toLowerCase());
     let sheet = path.posix.dirname(file);
-    const sheetKey = () => fileKey(path.posix.join(sheet, `${doc.name}.png`));
+    const sheetKey = () => fileKey(path.posix.join(sheet, `${outputName(doc)}.png`));
     while (sheets.has(sheetKey())) sheet = path.posix.join(sheet, name);
     sheets.add(sheetKey());
     entries.push({ name, file, outputs: [{ sheet }] });

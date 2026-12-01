@@ -274,6 +274,30 @@ test('a junction outside the manifest folder cannot be used for existing inputs 
   }
 });
 
+test('--init discovers an embedded normal recipe and keeps its output distinct from a namesake sheet', async t => {
+  const f = await fixture(t);
+  await rm(f.at('art.json'));
+  await f.put('a-normal.json', { format: 'pixelforge-normals', version: 1, recipe });
+  // Reference-based passes still belong to their separate colour recipe.
+  await f.put('linked.json', { format: 'pixelforge-normals', version: 1, recipe: 'color.json' });
+  const first = f.command(0, 'build', '--init');
+  assert.deepEqual(first.entries, ['a-normal']);
+  assert.match(first.skipped.find(entry => entry.file === 'linked.json').reason, /colour recipe/);
+  f.command(0, 'build');
+  const standalone = await f.read('sprite-normal.png');
+  assert.ok(standalone.length);
+  assert.equal((await f.json('sprite-normal.atlas.json')).meta.image, 'sprite-normal.png');
+
+  await rm(f.at(manifest));
+  await f.put('color.json', { ...recipe, name: 'sprite-normal' });
+  f.command(0, 'build', '--init');
+  const entries = (await f.json(manifest)).entries;
+  assert.deepEqual(entries.map(entry => entry.outputs[0].sheet), ['.', 'color']);
+  f.command(0, 'build');
+  assert.deepEqual(await f.read('sprite-normal.png'), standalone);
+  assert.ok(f.exists('color/sprite-normal.png'));
+});
+
 test('--init discovers documents by content, skips export copies and chooses distinct sheet destinations', async t => {
   const f = await fixture(t);
   await f.put('aaa.pixel.json', { ...recipe, name: 'sprite' });
