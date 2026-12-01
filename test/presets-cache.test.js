@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, readdir, cp, utimes, appendFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, readFile, writeFile, readdir, cp, utimes, appendFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -62,6 +63,26 @@ test('a listing keeps each measured preset\'s facts, and the next listing reads 
   assert.equal(late.presets.find(entry => entry.file === `examples/${added}`)?.unmeasured, true, 'a preset no listing measured is listed unmeasured');
   assert.ok(measured(late).every(entry => entry.colors === 99999 || measured(second).some(other => other.name === entry.name && other.colors === entry.colors)));
   assert.equal(Object.keys(JSON.parse(await readFile(file, 'utf8'))).length, measured(second).length, 'nothing cached is dropped past the budget');
+});
+
+test('the CLI reuses measured preset facts in an existing project output directory', async t => {
+  const { pkg } = await small(t), cwd = await temp(t), cli = path.join(pkg, 'bin', 'pixelbolt.js');
+  await cp(path.join(root, 'bin', 'pixelbolt.js'), cli);
+  const list = (...args) => JSON.parse(execFileSync(process.execPath, [cli, 'presets', ...args], { cwd, encoding: 'utf8', windowsHide: true }));
+  list('--find', 'coin');
+  assert.deepEqual(await readdir(cwd), [], 'discovery alone leaves a fresh project empty');
+  const output = path.join(cwd, 'output');
+  await mkdir(output);
+  const first = list('--full');
+  const file = await cacheFile(path.join(output, '.presets'));
+  const cached = JSON.parse(await readFile(file, 'utf8'));
+  const coin = first.presets.find(preset => preset.name === 'coin');
+  const stored = Object.values(cached).find(facts => JSON.stringify(facts) === JSON.stringify(factsOf(coin)));
+  assert.ok(stored);
+  stored.colors = 9876;
+  await writeFile(file, JSON.stringify(cached));
+  assert.equal(list('--full').presets.find(preset => preset.name === 'coin').colors, 9876);
+  assert.match(JSON.stringify(list('--find', 'coin')), /9876 colours/);
 });
 
 test('a damaged cache, a malformed entry and presets no longer listed are measured again or dropped', async t => {

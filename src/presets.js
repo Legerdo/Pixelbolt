@@ -316,7 +316,7 @@ async function openCache(directory) {
 // The cache only ever saves time: when it can't be read or written, the listing measures as it would without it.
 // `concurrency: 1` uses the original in-thread path. Larger values are capped at eight and leave one available core
 // free (at least one); cached facts and a lone miss never need a pool.
-// `only`, a test of an entry, lists just those presets (a shell's `presets --find`, which has no cache to fill).
+// `only`, a test of an entry, lists just those presets (a shell's `presets --find` can use cached entries without replacing the full cache).
 export async function listPresets({ budget = 20000, cache, only, concurrency = Math.max(1, Math.min(8, availableParallelism() - 1)) } = {}) {
   if (!Number.isInteger(concurrency) || concurrency < 1) throw new RangeError('concurrency must be a positive integer');
   concurrency = Math.min(concurrency, Math.max(1, Math.min(8, availableParallelism() - 1)));

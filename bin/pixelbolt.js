@@ -484,14 +484,15 @@ async function holdsScene(file) {
   try { return JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')).format === 'pixelforge-scene'; } catch { return false; }
 }
 async function presetsText(name, full, find, out, force) {
+  const listingOptions = { budget: Infinity, cache: path.resolve('output', '.presets') };
   if (out !== undefined && (name === undefined || find !== undefined)) throw new Error('--out saves one preset\'s source: pixelbolt presets <name> --out <new.json>');
   if (find !== undefined) {
     if (name !== undefined || full) throw new Error('--find goes on its own: pixelbolt presets --find "water splash" lists the presets those words match');
     // Names are known without compiling anything, so a name match measures only the presets it lists.
     const every = await presetEntries(), named = new Set(namedLike(every, presetWords(find, '--find')).map(entry => entry.name));
-    return rowsJSON(findListing(await listPresets({ budget: Infinity, ...(named.size && { only: entry => named.has(entry.name) }) }), find, '--find', every));
+    return rowsJSON(findListing(await listPresets({ ...listingOptions, ...(named.size && { only: entry => named.has(entry.name) }) }), find, '--find', every));
   }
-  if (name === undefined) { const listing = await listPresets({ budget: Infinity }); return rowsJSON(full ? listing : briefListing(listing)); }
+  if (name === undefined) { const listing = await listPresets(listingOptions); return rowsJSON(full ? listing : briefListing(listing)); }
   if (full) throw new Error('--full goes with the listing (pixelbolt presets --full); pixelbolt presets <name> prints one preset\'s source');
   const entry = await findPreset(name, 'name', true), { source, inlined } = await loadPreset(entry);
   // Saved, the source is the file alone, ready to edit: printed, it sits inside this reply and takes a script to lift out.
