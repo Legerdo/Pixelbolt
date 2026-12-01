@@ -13,7 +13,7 @@ Every module opens with a comment saying what it does and what must stay true. B
 - **Exports**: `export.js` and `png.js` (bundles), `gif.js`, `godot.js`, `tiled.js`, `sequence.js` (video frames, never video), `scene-export.js`, `runtime.js` (the Canvas player).
 - **Node side**: `actions.js` (shared CLI/MCP actions), `resolve.js` (palette files, scene assets), `revisions.js`, `import.js` with `cutout-import.js` (PNG to movable parts), `frame-folder.js`, `write-group.js` (grouped file replacement), `check.js` (the `check` in render replies), `help.js` (help topics), `presets.js` (the shipped examples as presets), `skill.js` (`skill install`), `build.js` (`build`: a project's art from `pixelbolt.build.json`).
 - **Interfaces**: `bin/pixelbolt.js` (CLI), `src/mcp.js` with `mcp-worker.js` (MCP server, one tool call at a time in a worker), `mcp-discover.js` (the 2026-07-28 handshake) and `mcp-skills.js` (the pixel art skill), `src/server.js` and `studio/` (the local studio and its labs), `playground/` (the site's playground, not in the npm package), `packaging/` (portable builds).
-- **Regression checks** (`scripts/`): `verify-docs.mjs` (documented calls), `verify-failures.mjs` (files and errors), `verify-options.mjs` (accepted types), `verify-option-reference.mjs` (option agreement), `verify-recipes.mjs` with `recipe-cases.mjs` and `check-recipe-schemas.py` (generated inputs and outputs).
+- **Regression checks** (`scripts/`): `verify-docs.mjs` (documented calls), `verify-failures.mjs` (files and errors), `verify-options.mjs` (accepted types), `verify-option-reference.mjs` (option agreement), `verify-recipes.mjs` with `recipe-cases.mjs` and `check-recipe-schemas.py` (generated inputs and outputs), `verify-deliveries.mjs` (example exports and independent readers), `qa-studio.mjs` with `qa-playground.mjs` (browser recovery).
 - **Generated, never edited by hand**: the `*.schema.json` files (`node scripts/generate-schema.js`) and `examples/` (`node scripts/generate-examples.js`, plus the `scripts/*-presets.mjs` files that write the reviewed presets). The schema, example and stack preset generators share `scripts/generated-files.mjs` for read-only `--check`.
 
 ## What holds output in place
@@ -33,13 +33,14 @@ Simulated and drawn output is pinned by golden hashes in `test/goldens/<set>.jso
 | `font.js` glyphs | a format change: regenerate examples and every golden set, and review |
 | a `.tres`, a `.tscn`, the atlas, normal passes, autotile masks, scene planes | `node scripts/verify-godot.mjs` (a real headless Godot 4) |
 | a `.tsx`, a `.tmx`, the atlas, autotile masks, scene drawing | `node scripts/verify-tiled.mjs` (a real headless Tiled) |
-| `studio/` | `node scripts/qa-studio.mjs` (an installed Edge or Chrome, headless) |
+| `studio/` or playground loading, editing, playback or history | `node scripts/qa-studio.mjs` (an installed Edge or Chrome, headless) |
 | MCP negotiation, request handling, queue or worker lifecycle | `node --test test/mcp-conformance.test.js test/mcp-protocol.test.js test/mcp-discover.test.js test/mcp-features.test.js` |
 | an MCP tool's description or options, an operation, a help topic or a preset | `node scripts/eval-mock.mjs` (the plugin evals' copy of the listing, and the facts in their mock's instructions; a test compares them) |
 | shell walkthroughs, quick-start examples or inline help commands | `node scripts/verify-docs.mjs` (append a document path to check one page) |
 | CLI or MCP options, defaults and failure handling | `node scripts/verify-options.mjs`, `node scripts/verify-option-reference.mjs` and `node scripts/verify-failures.mjs` |
 | schema, compiler or recipe validation | `node scripts/verify-recipes.mjs` with Python’s `jsonschema` installed for this check |
 | `packaging/`, the portable build scripts | `node scripts/build-studio.mjs`, then `node scripts/verify-studio.mjs` on the built archive |
+| example exports, playback metadata or atlas re-import | `node scripts/verify-deliveries.mjs` (Python with Pillow and tinycss2, plus Godot and Tiled; see `docs/modules.md`) |
 | binary exports (PNG, APNG, GIF, ZIP) | also check with an independent image decoder |
 | anything else in `src/` or `bin/` (`check.js`, `patch.js`, `presets.js`, `help.js`, the CLI) | `npm run test:related -- <the files>`, then `npm test` |
 

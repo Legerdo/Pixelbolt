@@ -1,6 +1,7 @@
 // Walks the studio in a real browser, the way a person would use it: every sample, editing, a broken recipe, the
 // preview controls, downloads that really land on disk, draft recovery, keyboard access, narrow and wide windows and
-// the scene page. It drives an installed Chromium-based browser (Edge or Chrome) headless, with a throwaway profile,
+// the scene page. Playground cases exercise the site's pages against the same package engine. Each check and its
+// failure details are kept in walk-report.json. It drives an installed Chromium-based browser (Edge or Chrome) headless, with a throwaway profile,
 // over the DevTools protocol, using only Node's own WebSocket (Node.js 22 or newer). Nothing is installed.
 //   node scripts/qa-studio.mjs [--app <package folder>] [--browser <program>] [--browser-arg <flag>]... [--out <new folder>]
 // --app is the package to serve: this checkout by default, or the app folder of an extracted portable build.
@@ -48,7 +49,7 @@ let lost = null, current = null;
 const check = async (name, run) => {
   current = name;
   try { const detail = await run(); results.push({ name, ok: true }); console.log(`  ok    ${name}${detail ? ` (${detail})` : ''}`); }
-  catch (error) { results.push({ name, ok: false }); console.log(`  FAIL  ${name}\n        ${String(error.message).replace(/\n/g, '\n        ')}`); if (lost) throw lost; }
+  catch (error) { results.push({ name, ok: false, error: error.message }); console.log(`  FAIL  ${name}\n        ${String(error.message).replace(/\n/g, '\n        ')}`); if (lost) throw lost; }
   current = null;
 };
 const note = text => console.log(`  note  ${text}`);
@@ -66,7 +67,7 @@ const server = await startStudio({ port: 0, quiet: true }), origin = `http://127
 // Every studio the walk opens; a linked recipe gets one of its own from `pixelbolt preview`.
 const origins = [origin];
 const browser = spawn(program, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--mute-audio', '--window-size=1440,900', ...options['browser-arg'], 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-let exitCode = 1, closeBrowser = null;
+let exitCode = 1, closeBrowser = null, browserName = null, walkError = null;
 try {
   // The browser writes its DevTools address into the profile. The program that was started may hand over to another
   // process and exit at once (Edge does on Windows), so its exit says nothing; the file does.
@@ -114,7 +115,7 @@ try {
     try { socket.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) })); } catch (error) { pending.delete(id); reject(error); }
   });
   closeBrowser = () => Promise.race([send('Browser.close'), sleep(3000)]);
-  const version = await send('Browser.getVersion');
+  const version = await send('Browser.getVersion'); browserName = version.product;
   console.log(`Studio ${origin} from ${path.resolve(options.app)}\nBrowser ${version.product}, headless, throwaway profile\nKeeping screenshots and downloads in ${kept}`);
 
   // Everything a page reports as wrong, and every address it asks for, is collected for the last check.
@@ -1626,7 +1627,7 @@ try {
   console.log('Afterwards');
   await check('no page reported an error, and no request left this computer', () => {
     const foreign = requests.filter(url => !origins.some(studioOrigin => url.startsWith(`${studioOrigin}/`)) && !/^(data|blob|about|file):/.test(url));
-    assert.deepEqual(problems, []); assert.deepEqual(foreign, []);
+    assert.deepEqual([...new Set(problems)], []); assert.deepEqual([...new Set(foreign)], []);
     return `${requests.length} requests, all to ${origins.join(' or ')} or local files`;
   });
   if (dialogs.length) note(`Confirmations the studio asked for and the walk accepted: ${[...new Set(dialogs)].join(' | ')}`);
@@ -1634,11 +1635,15 @@ try {
 } catch (error) {
   // A browser that went away ends the walk where it was, with the summary of what had been checked; anything else is
   // a fault in the walk itself.
+  walkError = error.stack ?? error.message;
   if (error !== lost) console.error(error.stack);
   else { console.log(current ? `The walk stopped in "${current}": its browser is gone.` : `The walk stopped ${results.length ? `after "${results.at(-1).name}"` : 'before its first check'}: ${lost.message}`); summary(); }
 }
 finally {
   // Ask the browser to quit; then stop whatever still runs on this run's profile, which nothing else uses.
+  try {
+    await writeFile(path.join(kept, 'walk-report.json'), JSON.stringify({ browser: browserName, passed: exitCode === 0, checks: results, ...(walkError && { error: walkError }) }, null, 2) + '\n', { flag: 'wx' });
+  } catch (error) { console.error(`Could not save the browser report: ${error.message}`); exitCode = 1; }
   await closeBrowser?.().catch(() => {});
   browser.kill(); server.closeAllConnections(); server.close();
   await sleep(500);
