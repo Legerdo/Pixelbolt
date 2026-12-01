@@ -66,6 +66,20 @@ test('MCP answers ping while a call runs, and stops a cancelled call without ans
   } finally { await mcp.end(); }
 });
 
+test('an unknown MCP tool names the requested spelling and points to a tool the client can discover', async t => {
+  const mcp = session({ directory: await temp(t, 'tool-spelling') });
+  t.after(() => mcp.end());
+  await mcp.init().answered;
+  const typo = (await mcp.call('pixel_rendr', {}).answered).error;
+  assert.equal(typo.code, -32602);
+  assert.match(typo.message, /"pixel_rendr".*"pixel_render"/);
+  const other = (await mcp.call('absent', {}).answered).error;
+  assert.equal(other.code, -32602);
+  assert.match(other.message, /"absent".*tools\/list/);
+  const response = await mcp.request('tools/list').answered;
+  assert.ok(response.result.tools.some(tool => tool.name === 'pixel_render'));
+});
+
 test('MCP ignores cancelling initialize, an unknown request or one already answered', async t => {
   const dir = await temp(t, 'cancel-ignored'), mcp = session({ directory: dir });
   try {
@@ -88,7 +102,7 @@ test('MCP answers every request queued behind a long call, in order, past the po
     // More requests than the server holds before it pauses reading; the rest wait in the pipe.
     const many = Array.from({ length: 300 }, () => mcp.call('no_such_tool', {}));
     const replies = await Promise.all(many.map(request => request.answered));
-    assert.ok(replies.every(reply => reply.error?.code === -32602 && reply.error.message === 'Unknown tool'));
+    assert.ok(replies.every(reply => reply.error?.code === -32602 && reply.error.message.includes('"no_such_tool"') && reply.error.message.includes('tools/list')));
     const ids = new Set(many.map(request => request.id));
     assert.deepEqual(mcp.received.filter(message => ids.has(message.id)).map(message => message.id), many.map(request => request.id));
     assert.match(info(await slow.answered).error, /^pixel_compile took longer than 1 s and was stopped/);

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import os from 'node:os';
-import { PixelError, MAX_REQUEST_BYTES, CANVAS_SIDE, errorReply, isObject, renderProject, inspectProject, briefCells, briefComparison } from './core.js';
+import { PixelError, MAX_REQUEST_BYTES, CANVAS_SIDE, errorReply, isObject, meant, renderProject, inspectProject, briefCells, briefComparison } from './core.js';
 import { createRevisionStore } from './revisions.js';
 import { ensureOutputFolder, removeEmptyOutputFolders, writeFailure } from './write-group.js';
 import { prepareStack } from './stack.js';
@@ -906,7 +906,13 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
     }
     if (method !== 'tools/call') { error(-32601, `Unknown method: ${method}`); return; }
     const tool = tools.find(t => t.name === params?.name);
-    if (!tool) { error(-32602, 'Unknown tool'); return; }
+    if (!tool) {
+      const name = params?.name;
+      const guess = typeof name === 'string' && meant(name, tools.map(entry => entry.name));
+      const problem = typeof name === 'string' ? `Unknown tool ${JSON.stringify(name)}` : 'Expected a tool name in params.name';
+      error(-32602, `${problem}. ${guess ? `Did you mean ${JSON.stringify(guess)}?` : 'Call tools/list for the available names.'}`);
+      return;
+    }
     let args = params.arguments ?? {}, parsed;
     if (typeof args !== 'object' || args === null || Array.isArray(args)) { error(-32602, 'Invalid tool arguments: expected an object'); return; }
     // An option the tool lacks is named, with the ones it has: an agent that guessed one reads what to use instead.
