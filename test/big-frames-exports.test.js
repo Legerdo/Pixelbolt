@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { renderProject, inspectProject } from '../src/core.js';
 import { createBundle } from '../src/export.js';
 import { animationGIF } from '../src/gif.js';
-import { decodePNG } from '../src/import.js';
+import { decodePNG, importPNG } from '../src/import.js';
 import { encodePNG } from '../src/png.js';
 import { folderGIF } from '../src/frame-folder.js';
 import { createSequence } from '../src/sequence.js';
@@ -56,7 +56,22 @@ test('a frame PNG past 4096 a side reads back: a GIF of an export\'s frames/ fol
   const gif = folderGIF(path.join(dir, 'frames'), { fps: 12 });
   assert.deepEqual([gif.width, gif.height, gif.frames], [5120, 320, 3]);
   assert.deepEqual([decodePNG(encodePNG(new Uint8ClampedArray(16384 * 4), 16384, 1)).width, decodePNG(encodePNG(new Uint8ClampedArray(16 * 4), 1, 16)).height], [16384, 16]);
-  assert.throws(() => decodePNG(encodePNG(new Uint8ClampedArray(16385 * 4), 16385, 1)), { message: 'import: PNG dimensions exceed 16384 per side or 16,777,216 pixels' });
+  assert.throws(() => decodePNG(encodePNG(new Uint8ClampedArray(16385 * 4), 16385, 1)), { path: 'import', message: /16385×1.*16,384.*fewer columns/ });
+});
+
+test('a strip wider than the PNG import limit names its size and can be reimported in fewer columns', async () => {
+  const source = { version: 1, name: 'line', width: 512, height: 1, palette: { ink: '#445566' },
+    frames: Array.from({ length: 33 }, (_, x) => ({ name: `f${x}`, ops: [{ op: 'pixel', x, color: 'ink' }] })) };
+  const bundle = columns => createBundle({ ...source, sheet: { columns } });
+  const strip = await bundle(33);
+  assert.throws(() => importPNG(strip.files.get('line.png'), { frame: [512, 1] }),
+    { path: 'import', message: /16896×1.*16,384.*fewer columns/ });
+  const tall = encodePNG(new Uint8ClampedArray(16385 * 4), 1, 16385);
+  assert.throws(() => decodePNG(tall), { path: 'import', message: /1×16385.*more columns/ });
+  const packed = await bundle(32);
+  const atlas = JSON.parse(packed.files.get('line.atlas.json'));
+  const restored = renderProject(importPNG(packed.files.get('line.png'), { atlas }).recipe);
+  assert.deepEqual(restored.frames.map(f => [f.name, f.data]), renderProject(source).frames.map(f => [f.name, f.data]));
 });
 
 test('contact sheets of big frames fit 4096 a side: fewer columns, then evenly spaced cells, and a scale asked for is still refused', () => {

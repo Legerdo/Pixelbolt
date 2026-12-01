@@ -33,9 +33,13 @@ export function decodePNG(bytes) {
     if (type === 'IHDR') {
       if (header || length !== 13) fail('invalid IHDR');
       const width = data.readUInt32BE(0), height = data.readUInt32BE(4), depth = data[8], kind = COLOR_TYPES[data[9]];
-      // As large as any PNG Pixelbolt writes (png.js holds each to 16,777,216 pixels): a 1024-pixel frame at scale 16
-      // is 16384 a side, so an export's frames/ and sheet read back.
-      if (!width || !height || width > 16384 || height > 16384 || width * height > 16777216) fail('PNG dimensions exceed 16384 per side or 16,777,216 pixels');
+      // A single 1024-pixel frame at scale 16 fits this side limit. A full strip can be wider.
+      if (!width || !height) fail('PNG width and height must be positive; export the image with both dimensions at least one pixel');
+      if (width * height > 16777216) fail(`the ${width}×${height} PNG exceeds 16,777,216 pixels; split it into smaller images before importing`);
+      if (width > 16384 || height > 16384) {
+        const layout = width > 16384 ? 'fewer columns' : 'more columns';
+        fail(`the ${width}×${height} PNG exceeds the import limit of 16,384 pixels per side; re-export a sprite sheet with ${layout} or split the image before importing`);
+      }
       if (!kind || !kind[2].includes(depth) || data[10] || data[11] || data[12] > 1) fail('invalid IHDR: unknown colour type, bit depth, compression, filter or interlace method');
       if (depth === 16) fail(`16-bit ${kind[0]} PNG is unsupported: Pixelbolt keeps 8 bits per channel and does not round colours; export 8 bits per channel`);
       if (data[12]) fail('interlaced PNG is unsupported; save it without interlacing');
