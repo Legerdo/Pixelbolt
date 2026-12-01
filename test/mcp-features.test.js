@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile, readFile, readdir, mkdir } from 'node:fs/promises';
+import fs, { mkdtemp, rm, writeFile, readFile, readdir, mkdir } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startMCP, MAX_ARGUMENT_DEPTH } from '../src/mcp.js';
+import { createToolRunner, startMCP, MAX_ARGUMENT_DEPTH } from '../src/mcp.js';
 import { MAX_REQUEST_BYTES } from '../src/core.js';
 import { encodePNG } from '../src/png.js';
 import { createOverlay } from '../src/overlays.js';
@@ -28,6 +29,50 @@ function session(options) {
   return { input, running, request, call, waiting, init: () => request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } }) };
 }
 const strip = { version: 1, name: 'strip', width: 4, height: 2, palette: { k: '#000' }, frames: [{ name: 'a', ops: [{ op: 'pixel', x: 3, y: 1, color: 'k' }] }, { name: 'b', duration: 90 }] };
+
+test('a late GIF write failure preserves the folder for both render and scene', async t => {
+  const dir = await temp(t, 'failed-delivery'), output = path.join(dir, 'exports');
+  const previous = path.join(output, 'earlier.bin'), original = Buffer.from([17, 0, 255, 182]);
+  await mkdir(output); await writeFile(previous, original);
+  const write = fs.writeFile;
+  const failedFiles = [];
+  const fail = t.mock.method(fs, 'writeFile', async (file, bytes, options) => {
+    if (!String(file).endsWith('.gif')) return write(file, bytes, options);
+    // A disk can fill after accepting the beginning of a file.
+    await write(file, Buffer.from(bytes).subarray(0, 3), options);
+    failedFiles.push(path.basename(file));
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC', path: file });
+  });
+  syncBuiltinESMExports();
+  t.after(() => { fail.mock.restore(); syncBuiltinESMExports(); });
+  const render = createToolRunner({ directory: output, root: dir, version: '1.0.0' });
+  const result = await render('pixel_render', { project: strip, gif: {} });
+  assert.equal(result.isError, true);
+  assert.equal(failedFiles.length, 1);
+  assert.deepEqual(await readdir(output), ['earlier.bin'], 'a failed render left an export or revision');
+  assert.deepEqual(await readFile(previous), original);
+  const error = JSON.parse(result.content[0].text);
+  assert.match(error.error, /disk.*full/i);
+  assert.ok(error.error.includes(failedFiles[0]));
+  assert.match(error.error, /writable|free .*space/i);
+
+  const subdir = path.join(dir, 'new', 'exports');
+  const sceneTool = createToolRunner({ directory: subdir, root: dir, version: '1.0.0' });
+  const scene = { format: 'pixelforge-scene', version: 1, name: 'stage', width: 4, height: 2,
+    duration: 80, assets: { strip }, instances: [{ asset: 'strip', at: [0, 0] }] };
+  const view = await sceneTool('pixel_scene', { scene, gif: {}, export: true });
+  assert.equal(view.isError, true);
+  assert.deepEqual(failedFiles.slice(1), ['stage.gif']);
+  assert.deepEqual(await readdir(dir), ['exports'], 'a failed scene left new output directories');
+  const detail = JSON.parse(view.content[0].text);
+  assert.ok(detail.error.includes('stage.gif'));
+  assert.match(detail.error, /writable|free .*space/i);
+  fail.mock.restore(); syncBuiltinESMExports();
+  const saved = JSON.parse((await render('pixel_render', { project: strip, gif: {} })).content[0].text);
+  assert.ok(saved.ok, saved.error);
+  assert.match(saved.revision, /^[0-9a-f]{12}$/);
+  assert.deepEqual(await readFile(previous), original);
+});
 
 test('pose matrix axes and pixels agree across CLI, MCP and a reused stack revision', async t => {
   const dir=await temp(t,'pose-matrix'), mcp=session({directory:dir,root:dir});

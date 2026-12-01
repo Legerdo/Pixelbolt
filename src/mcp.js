@@ -164,10 +164,6 @@ export function createToolRunner({ directory, root, version, protectCopies = wor
     const { document, files } = await resolveReferences(project, { baseDir: root, root }), resolved = relativeToRoot(files);
     return { recipe: drawn(document), resolved, sources: resolved };
   };
-  const newFolder = async name => {
-    await mkdir(output, { recursive: true }).catch(storageFailure);
-    return mkdtemp(path.join(output, `${name}-`)).catch(storageFailure);
-  };
   // saveAs: copies of chosen export files at the paths the user named, inside the server root. Everything is checked
   // before anything is written, on real paths (symbolic links and junctions resolved): a file this export lacks, a
   // changed file type, a path outside the root or inside the revision store, the palette and asset files the recipe
@@ -397,6 +393,13 @@ export function createToolRunner({ directory, root, version, protectCopies = wor
     }
   };
   return async function runTool(name, args, ui = false) {
+    const parents = new Set();
+    let pendingFolder;
+    const newFolder = async label => {
+      await ensureOutputFolder(output, parents).catch(storageFailure);
+      pendingFolder = await mkdtemp(path.join(output, label + '-')).catch(storageFailure);
+      return pendingFolder;
+    };
     try {
       const properties = tools.find(tool => tool.name === name)?.inputSchema.properties;
       for (const [key, value] of Object.entries(args)) {
@@ -562,7 +565,7 @@ export function createToolRunner({ directory, root, version, protectCopies = wor
         // Every PNG this call writes carries the recipe, video frames included.
         if (embedRecipe === true) for (const files of [bundle, frames]) if (files) await embedBundleRecipe(files, recipe, version);
         const saves = await planSaves(saveAs, overwrite, bundle, gifs, animation, frames, [...sources, ...normalSources]);
-        const savedRevision = await keep(recipe, sources), out = await newFolder(bundle.project.name);
+        const out = await newFolder(bundle.project.name);
         const files = await writeBundle(bundle, out);
         if (frames) {
           const sequenceFiles = await writeBundle(frames, path.join(out, 'sequence'));
@@ -574,6 +577,7 @@ export function createToolRunner({ directory, root, version, protectCopies = wor
           await writeFile(file, item.data, { flag: 'wx' });
           if (listFiles === true) files.push(file);
         }
+        const savedRevision = await keep(recipe, sources);
         // A copy that can't be written undoes the copies, not the export: the folder and the revision are whole, and
         // the error carries both under the names a finished render gives them.
         try {
@@ -687,7 +691,17 @@ export function createToolRunner({ directory, root, version, protectCopies = wor
         }
         return { content: [textContent({ ok: true, revision: await keep(imported.recipe, inputs), ...cutout, name: project.name, width: project.width, height: project.height, frames: project.frames.length, provenance: imported.provenance, ...(imported.notes && { notes: imported.notes }), preview: viewSummary(view) }), imageContent(view.sheet)], ...(preview && preview(project)) };
       }
-    } catch (cause) { return { isError: true, content: [textContent({ ...errorReply(cause), ...cause.made })] }; }
+    } catch (cause) {
+      if (!cause.made) {
+        if (pendingFolder) {
+          if (cause.code) cause = new PixelError('--out', `Could not write ${cause.path ?? pendingFolder}: ${writeFailure(cause)}. Choose a writable MCP export folder with --out.`);
+          try { await rm(pendingFolder, { recursive: true, force: true }); }
+          catch (cleanup) { cause.message += `. Could not remove the incomplete export at ${pendingFolder}: ${writeFailure(cleanup)}.`; }
+        }
+        await removeEmptyOutputFolders(parents);
+      }
+      return { isError: true, content: [textContent({ ...errorReply(cause), ...cause.made })] };
+    }
   };
 }
 
