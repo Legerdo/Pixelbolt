@@ -7,6 +7,7 @@ import path from 'node:path';
 import { startMCP } from '../src/mcp.js';
 import { resolveReferences } from '../src/resolve.js';
 import { encodePNG } from '../src/png.js';
+import { prepareScene } from '../src/scene.js';
 
 const strip = { version: 1, name: 'strip', width: 4, height: 2, palette: { k: '#000' }, frames: [{ name: 'a', ops: [{ op: 'pixel', x: 3, y: 1, color: 'k' }] }] };
 // A folder link: a junction on Windows, which needs no special rights, and a symbolic link elsewhere.
@@ -27,6 +28,28 @@ async function layout(t) {
   return { root, rootLink: path.join(dir, 'rootlink') };
 }
 const linked = reference => ({ ...strip, palette: { $ref: reference } });
+
+test('a bad external swatch identifies the palette file and key while respecting recipe and scene overrides', async t => {
+  const { root } = await layout(t), options = { baseDir: root, root };
+  await writeFile(path.join(root, 'swatches.json'), JSON.stringify({ k: '#12ggff', w: '#abc' }));
+  const project = linked('swatches.json');
+  const expectSwatch = async (doc, field) => assert.rejects(resolveReferences(doc, options), error => {
+    assert.equal(error.path, field);
+    assert.match(error.message, /swatches\.json.*"k".*hex color or transparent/);
+    assert.ok(!error.message.includes('#12ggff'));
+    return true;
+  });
+  await expectSwatch(project, 'project.palette.$ref');
+  const local = { ...project, palette: { ...project.palette, k: '#456' } };
+  assert.deepEqual((await resolveReferences(local, options)).document.palette, { k: '#456', w: '#abc' });
+  const scene = { format: 'pixelforge-scene', version: 1, name: 'scene', width: 4, height: 2, assets: { hero: project }, instances: [] };
+  await expectSwatch({ ...scene, palette: 'swatches.json' }, 'scene.palette');
+  await writeFile(path.join(root, 'theme.json'), JSON.stringify({ k: '#789' }));
+  for (const themed of [{ ...scene, palette: 'theme.json' }, { ...scene, assets: { hero: { recipe: project, palette: 'theme.json' } } }]) {
+    const { document } = await resolveReferences(themed, options);
+    assert.ok(prepareScene(document).assets.hero);
+  }
+});
 
 test('references under the server root may not follow a link out of it', async t => {
   const { root, rootLink } = await layout(t);
