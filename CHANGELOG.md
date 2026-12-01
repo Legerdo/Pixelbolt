@@ -14,6 +14,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The renderer writes opaque samples directly, including their blend provenance. Layered sprites take less time to draw. Large solid rectangles and ellipses fill contiguous rows, including when clipped at the canvas edge.
 - PNG import builds editable rows directly from RGBA bytes. Large stills use less time and memory to recover their palette and hidden colours. Contact sheets draw unscaled cells directly on the sheet and copy repeated frames from their first cell. Motion strips copy opaque pixels directly onto their background.
 - Crystal growth compiles palette rows directly from their pixel codes and shares empty rows across frames.
+- The MCP coordinator starts without loading the tool worker’s compilers and exporters, reducing startup time and memory for stdio calls.
 - CLI help and ordinary recipe validation start without loading the source compilers or reading the preset cache fingerprint.
 - Rigid-body contacts project velocities directly onto each contact axis. Dense piles and matches visit nearby bodies in index order without sorting the candidate list for each body.
 - The benchmark now measures every compiler, editing and export operations, cold CLI and MCP calls, and the five original work limits. Comparisons check complete results and report peak memory alongside time.
