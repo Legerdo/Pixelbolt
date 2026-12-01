@@ -25,6 +25,21 @@ async function transcript(t, messages, options) {
   return text.trim() ? text.trim().split('\n').map(line => JSON.parse(line)) : [];
 }
 
+test('a request ID is text or a whole number in every negotiated version', async t => {
+  for (const version of ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']) {
+    const replies = await transcript(t, [init(version), ping(1.5), ping(0), ping('1.5')]);
+    const invalid = replies.find(reply => reply.id === null);
+    assert.equal(invalid?.error?.code, -32600, version);
+    assert.match(invalid.error.message, /id.*integer|string.*id/i);
+    assert.deepEqual(replies.find(reply => reply.id === 0).result, {});
+    assert.deepEqual(replies.find(reply => reply.id === '1.5').result, {});
+  }
+  const params = { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} } };
+  const replies = await transcript(t, [rpc(2.5, 'ping', params), rpc(2, 'ping', params)]);
+  assert.equal(replies.find(reply => reply.id === null).error.code, -32600);
+  assert.equal(replies.find(reply => reply.id === 2).result.resultType, 'complete');
+});
+
 test('the March 2025 session receives batches, including mixed errors and notifications', async t => {
   const march = init('2025-03-26');
   const requests = [rpc(41, 'ping'), notification('notifications/initialized'), rpc('42', 'ping'),

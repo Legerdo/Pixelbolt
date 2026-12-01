@@ -947,8 +947,11 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
   const reply = (bytes, message, respond = send) => enqueue(undefined, undefined, bytes, () => respond(message), respond);
   const invalid = (id = null, message = 'Invalid request') => ({ jsonrpc: '2.0', id, error: { code: -32600, message } });
   function dispatch(request, bytes, respond) {
-    if (!request || typeof request !== 'object' || Array.isArray(request) || request.jsonrpc !== '2.0' || typeof request.method !== 'string' || ('id' in request && typeof request.id !== 'string' && !(typeof request.id === 'number' && Number.isFinite(request.id)))) {
+    if (!request || typeof request !== 'object' || Array.isArray(request) || request.jsonrpc !== '2.0' || typeof request.method !== 'string') {
       return reply(bytes, invalid(), respond);
+    }
+    if (Object.hasOwn(request, 'id') && typeof request.id !== 'string' && !Number.isInteger(request.id)) {
+      return reply(bytes, invalid(null, 'Invalid request ID: send a string or an integer.'), respond);
     }
     if (!Object.hasOwn(request, 'id')) {
       // A cancelled request still waiting is skipped; a running one is stopped. initialize can't be cancelled.
