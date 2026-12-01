@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { renderProject, PixelError } from '../src/core.js';
 import { prepareScene } from '../src/scene.js';
-import { compilePoses, compileAutotile, compileNormals } from '../src/authoring.js';
+import { compilePoses, compileAutotile, compileNormals, point } from '../src/authoring.js';
 import { compileEffects } from '../src/fx.js';
 import { compileFluid } from '../src/fluid.js';
 import { compileWaves } from '../src/wave.js';
@@ -94,6 +94,14 @@ test('source compilers report an unsupported version at its field', () => {
   }
   assert.throws(() => compilePoses({ format: 'pixelforge-poses', version: 2, motions: {} }), { path: 'poses.version' });
   assert.throws(() => compilePoses({ format: 'different', version: 1 }), { path: 'poses' });
+});
+
+test('an invalid coordinate identifies its axis and an invalid pair identifies the field', () => {
+  assert.deepEqual(point([-5, 5], 'origin', 5), [-5, 5]);
+  for (const [value, path] of [[['1', 0], 'origin[0]'], [[0, 1.2], 'origin[1]'],
+    [[-6, 0], 'origin[0]'], [[0, 6], 'origin[1]'], [[2], 'origin'], [null, 'origin']]) {
+    assert.throws(() => point(value, 'origin', 5), { path });
+  }
 });
 
 test('committed *.schema.json files match scripts/generate-schema.js byte for byte', async () => {

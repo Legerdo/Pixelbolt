@@ -139,5 +139,5 @@ test('a placement of a long asset is not refused for a step the scene never wrot
     assert.deepEqual([...data.subarray(0, 4)], [224, 64, 48, 255], `scale ${scale}`);
   }
   // A step the scene writes is still held to the bound.
-  assert.throws(() => prepareScene(scene({ step: [5000, 0] })), { path: 'scene.instances[0].step', message: /expected two integer coordinates within ±4096/ });
+  assert.throws(() => prepareScene(scene({ step: [5000, 0] })), { path: 'scene.instances[0].step[0]', message: /expected an integer from -4096 to 4096/ });
 });

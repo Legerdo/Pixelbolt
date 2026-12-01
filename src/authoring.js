@@ -12,7 +12,9 @@ export function fields(value, keys, path, nullable = []) {
   for (const key of Object.keys(value)) if (!keys.includes(key) || (value[key] === null && !nullable.includes(key))) fail(`${path}.${key}`, 'unknown or null field');
 }
 export function point(value, path, bound = 4096) {
-  if (!Array.isArray(value) || value.length !== 2 || value.some(v => !Number.isInteger(v) || Math.abs(v) > bound)) fail(path, `expected two integer coordinates within ±${bound}`);
+  if (!Array.isArray(value) || value.length !== 2) fail(path, `expected two integer coordinates within ±${bound}`);
+  integer(value[0], `${path}[0]`, -bound, bound);
+  integer(value[1], `${path}[1]`, -bound, bound);
   return value;
 }
 // What the source formats share when they read a number: one within bounds, a whole one, [x, y], and a value or a

@@ -126,7 +126,7 @@ test('structural fields reject invalid values with their source path', () => {
     [s => { s.parts.leg.bone.base = 4; }, 'poses.parts.leg.bone.base'],
     [s => { s.parts.leg.bone.outline = '#fff'; }, 'poses.parts.leg.bone.outline'],
     [s => { s.parts.body.mass.size = [1, 5]; }, 'poses.parts.body.mass.size[0]'],
-    [s => { s.parts.body.points.hip = [65, 0]; }, 'poses.parts.body.points.hip'],
+    [s => { s.parts.body.points.hip = [65, 0]; }, 'poses.parts.body.points.hip[0]'],
     [s => { s.parts.body.points.hip = 'end'; }, 'poses.parts.body.points.hip'],
     [s => { s.poses[0].parts[0].squash = .91; }, 'poses.poses[0].parts[0].squash'],
     [s => { s.poses[0].parts[1].squash = 1; }, 'poses.poses[0].parts[1].squash']

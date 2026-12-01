@@ -167,7 +167,7 @@ test('hierarchy, reach, views and relighting errors identify their source fields
   for (const [change, path] of [
     [s => { s.poses[0].parts[2].angle = 1.5; }, 'poses.poses[0].parts[2].angle'],
     [s => { s.poses[0].parts[1].bend = 'side'; }, 'poses.poses[0].parts[1].bend'],
-    [s => { s.poses[0].parts[1].reach = [2, .5]; }, 'poses.poses[0].parts[1].reach'],
+    [s => { s.poses[0].parts[1].reach = [2, .5]; }, 'poses.poses[0].parts[1].reach[1]'],
     [s => { s.poses[0].parts[1].reach = [2, 3]; }, 'poses.poses[0].parts[1].reach'],
     [s => { delete s.poses[0].parts[1].angle; s.poses[0].parts[1].reach = [2, 3]; s.poses[0].parts[1].at = [1, 0]; }, 'poses.poses[0].parts[1].at'],
     [s => { s.poses[0].relight = true; }, 'poses.poses[0].relight'],

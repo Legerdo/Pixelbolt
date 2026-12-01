@@ -321,7 +321,7 @@ test('attachments and lights move with their plane, and depth marks with the vie
   fails(bad => { bad.instances[3].parallax = [1, 9]; }, /parallax\[1\]: expected a number from 0 to 4/);
   fails(bad => { bad.instances.push({ asset: 'red', at: [0, 0], parallax: 1, attach: { instance: 'far' } }); }, /an attached placement moves with its target/);
   fails(bad => { bad.camera = [{ time: 10, at: [0, 0] }, { time: 10, at: [1, 0] }]; }, /key times must increase strictly/);
-  fails(bad => { bad.camera = [1.5, 0]; }, /scene\.camera: expected two integer coordinates/);
+  fails(bad => { bad.camera = [1.5, 0]; }, /scene\.camera\[0\]: expected an integer/);
   fails(bad => { bad.camera = [{ time: 0, at: [0, 0], zoom: 2 }]; }, /zoom/);
   const schema = JSON.parse(readFileSync(path.join(root, 'scene.schema.json'), 'utf8'));
   assert.equal(schema.properties.camera.oneOf.length, 2);
