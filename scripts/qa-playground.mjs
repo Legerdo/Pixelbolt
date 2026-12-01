@@ -13,9 +13,14 @@ async function playgroundServer(root, app) {
   for (const name of ['index.html', 'app.js', 'lib.js', 'png.js', 'render.js', 'share.js', 'worker.js', 'playground.css', 'examples.json']) {
     routes.set('/playground/' + (name === 'index.html' ? '' : name), path.join(root, 'playground', name));
   }
-  const modules = 'authoring autotile bodies cloth constraints core craft electric fluid fluid-bodies fluid-grid fluid-heat fluid-render fluid-solvers fluid-source font fx gif inspect light motions pose-geometry recipe scene shapes slopes stack stack-facets stack-paths terrain territory wave';
+  for (const name of ['index.html', 'app.js', 'lib.js', 'characters.css']) {
+    routes.set('/playground/characters/' + (name === 'index.html' ? '' : name), path.join(root, 'playground/characters', name));
+  }
+  const modules = 'authoring autotile bodies cloth constraints core craft electric fluid fluid-bodies fluid-grid fluid-heat fluid-render fluid-solvers fluid-source font fx gif godot tiled inspect light motions pose-geometry recipe scene shapes slopes stack stack-facets stack-paths terrain territory wave';
   for (const name of modules.split(' ')) routes.set('/src/' + name + '.js', path.join(app, 'src', name + '.js'));
-  routes.set('/examples/forest-spirit.json', path.join(app, 'examples/forest-spirit.json'));
+  for (const name of ['forest-spirit.json', 'four-way-knight.poses.json', 'four-way-mage.poses.json']) {
+    routes.set('/examples/' + name, path.join(app, 'examples', name));
+  }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (req.method !== 'GET') { res.writeHead(405).end(); return; }
@@ -92,6 +97,46 @@ export async function walkPlayground({ check, openPage, root, app, origins }) {
         assert.equal(await page.evaluate('document.body.dataset.digest'), before.digest);
         assert.equal(await page.evaluate('history.length'), before.entries);
         assert.ok(await page.evaluate("document.querySelector('#engine-version').textContent.includes(" + JSON.stringify(version) + ")"));
+      } finally { await page.close(); }
+    });
+    await check('Character Studio recovers from a failed first compile and preserves the last usable character on a failed switch', async () => {
+      const page = await openPage();
+      try {
+        // Return an ordinary, invalid pose source once for each character. Its next fetch reads the real preset.
+        await page.page('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+          const fetchFile = window.fetch, seen = new Set();
+          window.fetch = async (...args) => {
+            const response = await fetchFile(...args), file = new URL(args[0], location.href).pathname;
+            if (!/^\\/examples\\/four-way-(knight|mage)\\.poses\\.json$/.test(file) || seen.has(file)) return response;
+            seen.add(file);
+            const bad = await response.json(); bad.version = 0;
+            return Response.json(bad);
+          };
+        })()` });
+        await page.goto(site.origin + '/playground/characters/?engine=/src/');
+        const status = "document.querySelector('#status').textContent";
+        await page.until(status + ".includes('version')", 'the first invalid rig to identify its version');
+        assert.equal(await page.evaluate('document.body.dataset.state'), 'error');
+        assert.equal(await page.evaluate("document.querySelector('#export-recipe').disabled"), true);
+        await page.evaluate("window.dispatchEvent(new Event('resize'))");
+        await page.click('#presets [value="four-way-knight"]');
+        const selected = "document.querySelector('#presets [aria-pressed=true]')?.value";
+        await page.until("document.body.dataset.state === 'ready' && " + selected + " === 'four-way-knight'", 'the corrected knight to compile');
+        const visible = () => page.evaluate(`({
+          hint: document.querySelector('#hint').textContent, cli: document.querySelector('#cli').textContent,
+          animation: document.querySelector('#animation').value, colors: [...document.querySelectorAll('#swatches input')].map(el => el.value),
+          exporting: !document.querySelector('#export-recipe').disabled, width: document.querySelector('#character').width,
+          selected: ${selected}
+        })`);
+        const knight = await visible();
+        assert.equal(knight.exporting, true);
+        await page.click('#presets [value="four-way-mage"]');
+        await page.until(status + ".includes('version')", 'the invalid mage to identify its version');
+        assert.deepEqual(await visible(), knight);
+        await page.click('#step-forward');
+        await page.click('#presets [value="four-way-mage"]');
+        await page.until("document.body.dataset.state === 'ready' && " + selected + " === 'four-way-mage'", 'the corrected mage to compile');
+        assert.match((await visible()).cli, /four-way-mage/);
       } finally { await page.close(); }
     });
   } finally { site.close(); }

@@ -1,3 +1,4 @@
+// Runs the Character Studio. Only a successfully compiled character may own the canvas, controls and exports.
 import { shareLink, embedRecipe } from '../share.js';
 import { encodePNG } from '../png.js';
 import { engineBase, engineOverride, formatSize } from '../lib.js';
@@ -45,8 +46,9 @@ function engineFor(version) {
   return engines.get(base);
 }
 
+const sourceURL = (base, file) => bundled ? new URL(`./presets/${file}`, location.href).href : new URL(`../examples/${file}`, base).href;
 async function sourceFor(base, file) {
-  const primary = bundled ? new URL(`./presets/${file}`, location.href).href : new URL(`../examples/${file}`, base).href;
+  const primary = sourceURL(base, file);
   if (!sources.has(primary)) {
     const load = async url => {
       const response = await fetch(url, { credentials: 'omit', redirect: 'error' });
@@ -72,27 +74,29 @@ function activeAnimation() {
   return state.project.animations[state.animation] ?? Object.values(state.project.animations)[0] ?? null;
 }
 
+function compileCharacter(candidate) {
+  const source = recolorSource(candidate.baseSource, candidate.palette);
+  const { recipe } = candidate.engine.authoring.compilePoses(source);
+  const project = candidate.engine.core.renderProject(recipe), names = Object.keys(project.animations);
+  const animation = Object.hasOwn(project.animations, candidate.animation) ? candidate.animation : pickAnimation(names, 'down', 'walk');
+  return { ...candidate, source, recipe, project, grouped: groupAnimations(names), animation };
+}
+
 function recompile() {
-  if (!state) return;
-  const source = recolorSource(state.baseSource, state.palette);
-  const compiled = state.engine.authoring.compilePoses(source);
-  const project = state.engine.core.renderProject(compiled.recipe);
-  state.source = source;
-  state.recipe = compiled.recipe;
-  state.project = project;
-  state.grouped = groupAnimations(Object.keys(project.animations));
-  if (!project.animations[state.animation]) {
-    state.animation = pickAnimation(Object.keys(project.animations), 'down', 'walk');
-  }
+  state = compileCharacter(state);
+  showCharacter();
+}
+
+function showCharacter() {
   if (!state.grouped.availableDirections.length) fourWayGrid = false;
   framePos = 0; elapsed = 0;
   updateCanvasSize();
   renderCurrentFrame();
   updateControls();
   if (!bundled) {
-    const mine = generation;
-    shareLink(source, state.version, { base: new URL('../', location.href).href })
-      .then(link => { if (mine === generation) $('remix').href = link; }, () => {});
+    const current = state;
+    shareLink(current.source, current.version, { base: new URL('../', location.href).href })
+      .then(link => { if (current === state) $('remix').href = link; }, () => {});
   }
 }
 
@@ -222,38 +226,39 @@ async function loadCharacter(id, { version = CHARACTER_TOY_VERSION, animation = 
   const character = characterById(id) ?? CHARACTERS[0];
   const mine = ++generation;
   loading = character;
-  fourWayGrid = false;
+  let sourceKey;
   updateControls();
   note(`Loading ${character.title}…`);
   try {
     const engine = await engineFor(version);
+    sourceKey = sourceURL(engine.base, character.file);
     const baseSource = await sourceFor(engine.base, character.file);
     if (mine !== generation) return;
-    if (initialSpeed && SPEEDS.includes(initialSpeed)) {
-      speed = initialSpeed;
-      $('speed').value = String(speed);
-    }
     const mergedPalette = { ...baseSource.palette };
     for (const [k, v] of Object.entries(palette)) {
       const hex = normalizeHex(v);
       if (hex && Object.hasOwn(mergedPalette, k)) mergedPalette[k] = hex;
     }
     const hasCustom = Object.keys(mergedPalette).some(k => normalizeHex(mergedPalette[k]) !== normalizeHex(baseSource.palette[k]));
-    state = {
-      character, version, engine, baseSource, source: baseSource, recipe: null, project: null,
-      grouped: null, animation, palette: mergedPalette, theme: hasCustom ? '' : character.themes[0].id
-    };
+    state = compileCharacter({ character, version, engine, baseSource, animation, palette: mergedPalette,
+      theme: hasCustom ? '' : character.themes[0].id });
+    fourWayGrid = false;
+    if (initialSpeed && SPEEDS.includes(initialSpeed)) {
+      speed = initialSpeed;
+      $('speed').value = String(speed);
+    }
     loading = null;
     $('hint').textContent = character.hint;
     $('cli').textContent = `pixelbolt compile ${character.file} --out ${character.id}.json`;
     $('active-engine').textContent = bundled ? '· offline bundle' : `· engine ${version}${override.base ? ' (local test override)' : ''}`;
     buildThemes();
     buildSwatches();
-    recompile();
+    showCharacter();
     note('');
     setStatus('');
   } catch (error) {
     if (mine !== generation) return;
+    if (sourceKey) sources.delete(sourceKey);
     loading = null; note(''); setStatus(error.message);
   } finally {
     if (mine === generation) updateControls();
