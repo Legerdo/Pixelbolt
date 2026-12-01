@@ -32,6 +32,11 @@ jobs:
       - run: node scripts/verify-docs.mjs
       - run: node scripts/verify-options.mjs
       - run: node scripts/verify-option-reference.mjs
+      - name: Check generated recipes with the published schemas and the renderer
+        run: |
+          python3 -m venv "$RUNNER_TEMP/schema-check"
+          "$RUNNER_TEMP/schema-check/bin/python" -m pip install jsonschema==4.25.0
+          node scripts/verify-recipes.mjs "$RUNNER_TEMP/schema-check/bin/python"
       - run: node showcase/waves/build.mjs --check
       - name: Check failure safety with a linked temporary folder
         run: |
