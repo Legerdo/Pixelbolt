@@ -49,6 +49,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - MCP discovery now accepts scene timestamps past 60,000 ms and documents the shared CLI and MCP default of 0 ms.
 - MCP discovery describes every named tool option, including scene density, crop dimensions, patch values and delivery checks.
 - The CLI now prints its package version with `pixelbolt version` or `pixelbolt --version`. Motion inspection help explains the default travel speed and the `--speed` override.
+- Patch help names inspect for cleanup counts. Render help names the gif command for blending onto a background.
 - Per-command help now limits overwrite, bundle-listing and sidecar notes to the commands that support those options.
 - The authoring guide now lists shell switches, MCP fields, types and omission behavior together. The published tool schemas include defaults for inspection, GIFs, sequences, scene previews and the other tools that have fixed defaults.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.

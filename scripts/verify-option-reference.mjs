@@ -176,15 +176,30 @@ function commandHelp(cli) {
   const commands = new Set([...usage.matchAll(/^  pixelbolt ([a-z][a-z-]*)\b/gm)].map(match => match[1]));
   commands.delete('help');
   assert.deepEqual([...commands].sort(), Object.keys(cli.options).sort(), 'global help and OPTIONS');
+  const unknown = [];
   for (const command of commands) {
     const reply = runCLI([command, '--help'], dir);
     assert.equal(reply.status, 0, reply.stderr);
     const supported = cli.options[command];
     const flags = new Set([...reply.stdout.matchAll(/--([a-z][a-z-]*)/g)].map(match => match[1]));
     for (const flag of supported) assert.ok(flags.has(flag), command + ' help lacks --' + flag);
+    for (const match of reply.stdout.matchAll(/--([a-z][a-z-]*)/g)) {
+      const flag = match[1];
+      const preceding = reply.stdout.slice(0, match.index).match(/\b([a-z][a-z-]*) $/)?.[1];
+      const owner = commands.has(preceding) ? preceding : command;
+      if (flag === 'help' || cli.options[owner].includes(flag)) continue;
+      if (command === 'version' && flag === 'version') {
+        const alias = runCLI(['--version'], dir), named = runCLI(['version'], dir);
+        assert.equal(alias.status, 0, alias.stderr);
+        assert.equal(alias.stdout, named.stdout);
+      } else {
+        unknown.push(command + ' help offers ' + owner + ' --' + flag);
+      }
+    }
     assert.equal(reply.stdout.includes('--force allows overwriting'), supported.includes('force'), command + ' force guidance');
     assert.match(reply.stdout, /pixelbolt help guide "Option reference"/);
   }
+  assert.deepEqual(unknown, [], 'qualify an option that belongs to a different command');
 }
 
 // Run each numeric or coordinate operand in the context that consumes it. One accepted value guards

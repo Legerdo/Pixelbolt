@@ -173,9 +173,9 @@ Patch: --changes holds a list applied in order: {"set": "palette.c", "value": "#
 {"grid": "frames[rest]", "value": {"x": 3, "y": 4, "rows": ["kk.", ".k."]}}, and recolor, move and cleanup on regions.
 Patch accepts correction overlays as --changes; a changed base fails with a fingerprint conflict.
 A cleanup change ({"cleanup": "frames[run-2]", "value": {"corners": true, "strays": true}}) previews
-proposed fixes for doubled corners and stray pixels; --diagnostics counts both per frame.
-GIF keeps exact colours (at most 256 per frame, never quantized), 1-bit transparency unless --background blends
-onto a colour, and 10 ms timing steps; the result's notes list what changed. Default scale: 1, the frames' own size.
+proposed fixes for doubled corners and stray pixels. Use inspect --diagnostics to count both per frame.
+GIF keeps up to 256 exact colours per frame with 1-bit transparency and 10 ms timing steps. Use gif --background
+to blend onto a colour. The notes list what changed. Default scale: 1, the frames' own size.
 gif-frames reads the folder's numbered PNGs in number order, one GIF frame each, by the same rules; frames whose
 colours differ get colour tables of their own. --loops is the number of plays (0, the default, loops for ever).
 Build reads pixelbolt.build.json and records the files it wrote in pixelbolt.build.lock.json. Commit both files.
