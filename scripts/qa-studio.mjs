@@ -1595,6 +1595,31 @@ try {
     } finally { await page.close(); await studio.page('Page.bringToFront'); }
   });
 
+  await check('Studio restores the exact text of an invalid saved draft and enables export when the edit is repaired', async () => {
+    const page = await openPage();
+    try {
+      await page.goto(origin + '/'); await ready(page);
+      const original = JSON.parse(await page.evaluate("document.querySelector('#source').value"));
+      const broken = '{"name":"unfinished-studio-draft",\n  "palette":';
+      const typeText = async text => {
+        await page.evaluate("document.querySelector('#source').focus(); document.querySelector('#source').select()");
+        await page.page('Input.insertText', { text });
+      };
+      await typeText(broken);
+      await page.until("!document.querySelector('#error').hidden && document.querySelector('#export').disabled", 'the invalid edit to disable export');
+      await page.until("Object.values(localStorage).some(value => value.includes('unfinished-studio-draft'))", 'the invalid source to be saved as a draft');
+      await page.reload(); await ready(page);
+      await page.until("!document.querySelector('#draft').hidden", 'the saved draft to be offered');
+      await page.click('#draft-restore');
+      await page.until("!document.querySelector('#error').hidden && document.querySelector('#export').disabled", 'the restored draft to report its syntax error');
+      assert.equal(await page.evaluate("document.querySelector('#source').value"), broken);
+      await typeText(JSON.stringify({ ...original, name: 'repaired-studio-draft' }));
+      await page.until("document.querySelector('#project-name').textContent === 'Repaired studio draft' && !document.querySelector('#export').disabled && document.querySelector('#error').hidden", 'the repaired draft to render and export');
+      await page.click('#new');
+      await page.until("document.querySelector('#project-name').textContent === 'New sprite'", 'the checked draft to be cleared');
+    } finally { await page.close(); await studio.page('Page.bringToFront'); }
+  });
+
   console.log('Playground');
   await walkPlayground({ check, openPage, root, app: options.app, origins });
 
