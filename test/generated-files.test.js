@@ -14,7 +14,7 @@ const run = (dir, script, ...args) => spawnSync(process.execPath, [path.join('sc
 test('schema and example generators check drift without writing it away', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-generators-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  for (const name of ['src', 'scripts', 'package.json', 'showcase/four-way-walk/knight.poses.json']) {
+  for (const name of ['src', 'scripts', 'package.json', 'showcase/four-way-walk/knight.poses.json', 'playground/characters/presets']) {
     await mkdir(path.dirname(path.join(dir, name)), { recursive: true });
     await cp(path.join(root, name), path.join(dir, name), { recursive: true });
   }
@@ -33,6 +33,10 @@ test('schema and example generators check drift without writing it away', async 
 
     result = run(dir, script);
     assert.equal(result.status, 0, result.stderr);
+    if (script === 'generate-examples.js') for (const name of ['four-way-mage']) {
+      const file = `examples/${name}.poses.json`;
+      assert.deepEqual(await readFile(path.join(dir, file)), await readFile(path.join(root, file)), file);
+    }
     const cleanBytes = await readFile(a);
     assert.deepEqual(cleanBytes, await readFile(path.join(root, existing)));
     assert.equal(run(dir, script, '--check').status, 0);
