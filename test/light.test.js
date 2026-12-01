@@ -334,6 +334,26 @@ test('a particle effect\'s light follows what shines a little late and is gone a
   assert.equal(sudden.frames[4].ops, undefined);
 });
 
+test('one-shot shine is drawn one frame at a time and a loop bounds the readings kept for its second pass', () => {
+  const source = spell({ ...WALL, ease: 0.5 }, { frames: 40, emitters: [
+    { at: [12, 14], sprite: { symbol: 'lamp', draw: true } }, flare(0, 3)
+  ] });
+  const once = compileEffects(source, { stats: true });
+  assert.equal(once.work.lightCacheBytes, 0);
+  delete source.effects.glow.residue;
+  source.effects.glow.loop = true;
+  const small = compileEffects(source, { stats: true });
+  assert.equal(small.work.lightCacheBytes, source.width * source.height * 5 * 40);
+  // The same light on a larger empty canvas crosses the cache limit partway round the cycle.
+  const large = compileEffects({ ...source, width: 256, height: 192 }, { stats: true });
+  const reading = 256 * 192 * 5;
+  assert.equal(large.work.lightCacheBytes, Math.floor(8 * 1024 * 1024 / reading) * reading);
+  for (let i = 0; i < 40; i++) {
+    for (const [x, y] of [[20, 16], [35, 16], [46, 27]]) assert.equal(lightAt(large.recipe, i, x, y), lightAt(small.recipe, i, x, y));
+  }
+  assert.equal(large.metadata.effects.glow.seam.jump, small.metadata.effects.glow.seam.jump);
+});
+
 test('a looping particle effect\'s light runs on through its seam', () => {
   // A flare in the first three frames of six. Played once, its first frame has half its light; in a loop the first
   // frame also holds what the cycle before left, and the frame that follows the last is the first.

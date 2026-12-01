@@ -1146,13 +1146,22 @@ function lightFrames(shine, made, after, run, context) {
     for (let c = 0; c < N; c++) if (power[c] > 1) power[c] = 1;
     return { kinds, sides, light: Float32Array.from(spreadLight(memory, power, solid ?? open, shine.reach, shine.depth)) };
   };
-  const reads = made.map((frame, i) => read(frame, run.solids ? run.solids[i] : null)), lit = new Float64Array(N), { ease: share } = shine;
+  const reading = i => read(made[i], run.solids?.[i]), lit = new Float64Array(N), { ease: share } = shine;
+  // A loop can reuse the readings from its settling pass. Cap the saved planes even when --frames thins
+  // only the delivered animation. Beyond the cap the drawing pass reads that frame's operations again.
+  const cached = [], limit = 8 * 1024 * 1024;
+  let cacheBytes = 0;
   const step = light => { for (let c = 0; c < N; c++) lit[c] += ((light ? light[c] : 0) - lit[c]) * share; };
   if (loop) {
     // Once round the cycle from the dark, then scaled to what going round it for ever comes to: every turn leaves
     // (1 − ease) to the power of the frame count of the light it began with.
     let left = 1;
-    for (const { light } of reads) { step(light); left *= 1 - share; }
+    for (let i = 0; i < made.length; i++) {
+      const frame = reading(i), bytes = frame.kinds.byteLength + (frame.sides?.byteLength ?? 0) + (frame.light?.byteLength ?? 0);
+      step(frame.light);
+      left *= 1 - share;
+      if (cacheBytes + bytes <= limit) { cached[i] = frame; cacheBytes += bytes; }
+    }
     for (let c = 0; c < N; c++) lit[c] /= 1 - left;
   }
   const grids = ({ kinds, sides }, light) => {
@@ -1160,13 +1169,15 @@ function lightFrames(shine, made, after, run, context) {
     return whole && sides ? { whole, back: codeGrid(codes, width, height, c => sides[c] < 2), front: codeGrid(codes, width, height, c => sides[c] === 3) } : { whole };
   };
   let first = null;
-  const frames = reads.map((frame, i) => {
+  const frames = made.map((_, i) => {
+    const frame = cached[i] ?? reading(i);
+    if (cached[i]) cached[i] = null;
     step(frame.light);
     if (!i && after) first = Float64Array.from(lit);
     return grids(frame, lit);
   });
   // The frame after a loop's last is read for what its pixels are, and lit as frame 0 is.
-  return { frames, next: after ? grids(read(after, run.next.solid), first) : null, shining };
+  return { frames, next: after ? grids(read(after, run.next.solid), first) : null, shining, cacheBytes };
 }
 
 // Frame durations eased from `from` to `to` milliseconds across the effect: `in` stays quick and slows at the end,
@@ -1398,7 +1409,7 @@ function trialCompile(source, change, options) {
 }
 
 // With `stats`, the result also has `work`: the pixels its shape layers' painting visited (`painted`), every frame and
-// each loop's seam probe together, to hold the work instead of timing it.
+// each loop's seam probe together, and the most bytes of shine readings held between frames (lightCacheBytes).
 // `frames`: how many frames of each animation the compile keeps (compile --frames, pixel_compile frames; resize.js
 // keepFrames thins them after). The pixels a recipe's frames hold are counted against the frames kept, so an effect
 // made at a screen size may simulate more frames than fit and deliver fewer; the recipe returned still has them all.
@@ -1467,6 +1478,7 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
   // what can reach it (reaching).
   // simulated: the drawing operations every effect simulates (simulate, LIMITS.simulated), and by each effect (`by`).
   // records: what each effect simulated, by name, for a route a later effect's refusal points at it (`earlier`).
+  let lightCacheBytes = 0;
   const shapeWork = { spent: 0 }, probed = { spent: 0 }, simulated = { spent: 0, by: new Map() }, pointed = new Set(), touching = new Map(), ending = new Map(), records = new Map();
   // totalFrames: the frames the effects counted so far make (at most 256); keptFrames: those delivered with `frames`
   // (the pixels' total is on them); counted: each effect's own frames, how many of the recipe's each makes and whether
@@ -1824,6 +1836,7 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
       if (loop) { const own = { spent: 0 }; after = opsAt(count, run.next, own); probed.spent += own.spent; }
       // The effect's light is drawn last, over everything it falls on (lightFrames).
       const lights = shine ? lightFrames(shine, made, after, run, { ...context, loop }) : null, lit = (ops, grid) => (grid ? [...ops, grid] : ops);
+      if (lights) lightCacheBytes = Math.max(lightCacheBytes, lights.cacheBytes);
       if (lights && !lights.shining && first) loopNotes.push(`${path}.shine.keys: nothing the effect draws is in ${Object.keys(effect.shine.keys).length === 1 ? 'this colour' : 'these colours'}, so nothing shines: name the palette keys of its brightest pixels`);
       const names = made.map(({ ops, back, front }, i) => {
         const points = Object.keys(run.cues[i]).length ? run.cues[i] : null, light = lights?.frames[i];
@@ -2047,7 +2060,7 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
     const route = !even ? 'lower' : keep || !thins ? `${fits}, or lower` : `${fits}: it keeps that many of each animation's, evenly spaced, without cutting the effect short; or lower`;
     fail(single ? `fx.effects.${shares[0][0]}` : 'fx.effects', `${what} need about ${delivered.total.toLocaleString('en-US')} drawing operations (${Math.round(delivered.total / delivered.count)} a frame)${by} and a recipe makes at most ${LIMITS.operations.toLocaleString('en-US')}${even ? ', ' : ': '}${route} burst, rate or trail`);
   }
-  return JSON.parse(JSON.stringify({ recipe, metadata, ...(warnings.length && { warnings }), ...(stats && { work: { painted: shapeWork.spent + probed.spent } }) }));
+  return JSON.parse(JSON.stringify({ recipe, metadata, ...(warnings.length && { warnings }), ...(stats && { work: { painted: shapeWork.spent + probed.spent, lightCacheBytes } }) }));
 }
 
 // What can still be drawn on a one-shot's last frame, by how the effect is written: an emitter whose last spawn and
