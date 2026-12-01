@@ -74,6 +74,83 @@ test('revision reads reject traversal and corruption, and never overwrite damage
   assert.equal(await readFile(file, 'utf8'), 'damaged');
 });
 
+test('a writer can finish when another failed save removes their still-empty store', async t => {
+  const dir = await directory(t), output = path.join(dir, 'store'), store = createRevisionStore(output);
+  const next = { ...recipe, name: 'next' }, full = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  const nativeOpen = fs.open;
+  let secondStarted, resumeSecond, winner, attempts = 0;
+  const waiting = new Promise(resolve => { secondStarted = resolve; });
+  const resume = new Promise(resolve => { resumeSecond = resolve; });
+  const hold = t.mock.method(fs, 'open', async (file, flags, ...rest) => {
+    if (flags === 'wx' && path.basename(path.dirname(file)) === '.revisions') {
+      attempts++;
+      if (attempts === 1) {
+        winner = store.remember(next);
+        await waiting;
+        throw full;
+      }
+      if (attempts === 2) { secondStarted(); await resume; }
+    }
+    return nativeOpen(file, flags, ...rest);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { resumeSecond(); hold.mock.restore(); syncBuiltinESMExports(); });
+  try {
+    await assert.rejects(store.remember(recipe), error => error === full);
+    assert.deepEqual(await readdir(dir), [], 'the failed writer still owns the empty folder');
+  } finally { resumeSecond(); }
+  const id = await winner;
+  assert.deepEqual(await store.read(id), next);
+  await assertSingleSnapshot(output, id);
+});
+
+test('failure to open the first snapshot preserves both new and pre-existing store directories', async t => {
+  const dir = await directory(t), existing = path.join(dir, 'existing'), snapshotDir = path.join(existing, '.revisions');
+  await mkdir(snapshotDir, { recursive: true });
+  const original = Buffer.from([0x12, 0, 255, 0x41]);
+  await writeFile(path.join(snapshotDir, 'previous.bin'), original);
+  const full = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  const nativeOpen = fs.open;
+  const failed = t.mock.method(fs, 'open', (file, flags, ...rest) =>
+    flags === 'wx' && path.basename(path.dirname(file)) === '.revisions' ? Promise.reject(full) : nativeOpen(file, flags, ...rest));
+  syncBuiltinESMExports();
+  t.after(() => { failed.mock.restore(); syncBuiltinESMExports(); });
+  for (const location of [path.join(dir, 'new', 'store'), existing]) {
+    await assert.rejects(createRevisionStore(location).remember(recipe), error => error === full);
+    assert.deepEqual(await readdir(dir), ['existing']);
+    assert.deepEqual(await readdir(snapshotDir), ['previous.bin']);
+    assert.deepEqual(await readFile(path.join(snapshotDir, 'previous.bin')), original);
+  }
+});
+
+test('an interrupted publication is invisible to a new store and the same recipe can be retried', async t => {
+  const dir = await directory(t), output = path.join(dir, 'new', 'store'), root = path.join(output, '.revisions');
+  const store = createRevisionStore(output), reader = createRevisionStore(output);
+  const id = createHash('sha256').update(JSON.stringify(recipe)).digest('hex').slice(0, 12);
+  const target = path.join(root, id), nativeRename = fs.rename;
+  const link = t.mock.method(fs, 'link', async () => { throw Object.assign(new Error('no hard links'), { code: 'ENOTSUP' }); });
+  let interrupt = true;
+  const rename = t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === target && interrupt) {
+      interrupt = false;
+      assert.deepEqual(JSON.parse(await readFile(path.join(from, 'recipe.json'), 'utf8')), recipe);
+      await assert.rejects(reader.read(id), /unknown revision/);
+      throw Object.assign(new Error('interrupted before publication'), { code: 'EIO' });
+    }
+    return nativeRename(from, to);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { link.mock.restore(); rename.mock.restore(); syncBuiltinESMExports(); });
+  await assert.rejects(store.remember(recipe), /interrupted before publication/);
+  assert.deepEqual(await readdir(dir), [], 'failed publication left new directories');
+  await assert.rejects(reader.read(id), /unknown revision/);
+  assert.equal(await store.remember(recipe), id);
+  assert.deepEqual(await reader.read(id), recipe);
+  assert.equal(await createRevisionStore(output).remember(recipe), id);
+  assert.deepEqual(await readdir(root), [id]);
+  assert.deepEqual(await readdir(dir), ['new']);
+});
+
 test('older rendered recipes recover the same revision id without modifying the bundle', async t => {
   const dir = await directory(t), bundle = path.join(dir, 'sprite-legacy');
   await mkdir(bundle);

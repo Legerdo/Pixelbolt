@@ -1,8 +1,9 @@
 // Immutable recipe snapshots. Publish complete files atomically; never replace an existing revision.
-import { access, readFile, open, mkdir, mkdtemp, link, rename, rm, unlink, readdir } from 'node:fs/promises';
+import { access, readFile, open, mkdtemp, link, rename, rm, unlink, readdir } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { PixelError } from './core.js';
+import { ensureOutputFolder, removeEmptyOutputFolders } from './write-group.js';
 
 export const revisionIdFromText = text => createHash('sha256').update(text).digest('hex').slice(0, 12);
 const fail = message => { throw new PixelError('revision', message); };
@@ -41,6 +42,22 @@ async function publishDirectory(folder, id, temporary, text) {
   } finally { await rm(staging, { recursive: true, force: true }); }
 }
 
+async function openSnapshot(temporary, parents) {
+  const folder = path.dirname(temporary);
+  for (;;) {
+    await ensureOutputFolder(folder, parents);
+    try { return await open(temporary, 'wx'); }
+    catch (error) {
+      // A different first writer may have rolled back the still-empty store between mkdir and open.
+      // Recreate a vanished directory. Preserve an open error if the directory is still there.
+      if (error.code !== 'ENOENT') throw error;
+      try { await access(folder); }
+      catch (cause) { if (cause.code === 'ENOENT') continue; throw cause; }
+      throw error;
+    }
+  }
+}
+
 export function createRevisionStore(directory) {
   const root = path.resolve(directory), folder = path.join(root, '.revisions');
   async function remember(recipe) {
@@ -50,20 +67,25 @@ export function createRevisionStore(directory) {
       verifyText(id, existing, text);
       return id;
     }
-    await mkdir(folder, { recursive: true });
-    const temporary = path.join(folder, `.${randomUUID()}.tmp`);
-    const handle = await open(temporary, 'wx');
+    const parents = new Set();
     try {
-      try { await handle.writeFile(text); await handle.sync(); }
-      finally { await handle.close(); }
-      try { await link(temporary, file); }
-      catch (error) {
-        if (error.code === 'EEXIST') verifyText(id, await readText(file), text);
-        else if (['EACCES', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK', 'EXDEV', 'EINVAL'].includes(error.code)) {
-          await publishDirectory(folder, id, temporary, text);
-        } else throw error;
-      }
-    } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+      const temporary = path.join(folder, `.${randomUUID()}.tmp`);
+      const handle = await openSnapshot(temporary, parents);
+      try {
+        try { await handle.writeFile(text); await handle.sync(); }
+        finally { await handle.close(); }
+        try { await link(temporary, file); }
+        catch (error) {
+          if (error.code === 'EEXIST') verifyText(id, await readText(file), text);
+          else if (['EACCES', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK', 'EXDEV', 'EINVAL'].includes(error.code)) {
+            await publishDirectory(folder, id, temporary, text);
+          } else throw error;
+        }
+      } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+    } catch (error) {
+      await removeEmptyOutputFolders(parents);
+      throw error;
+    }
     return id;
   }
   async function read(id) {
