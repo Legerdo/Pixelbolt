@@ -282,6 +282,20 @@ test('a sheet already at scale 1 is its own native sheet: said once, not drawn, 
   assert.deepEqual([info.native, info.nativeSheet, images.length], ['same as sheet', undefined, 1]);
 });
 
+test('selecting preview frames retains the documented whole-project diagnostics', async t => {
+  const dir = await folder(t, 'diagnostic-selection'), cli = cliIn(dir);
+  await writeFile(path.join(dir, 'two.json'), JSON.stringify({ version: 1, name: 'two', width: 2, height: 2,
+    frames: [{ name: 'shown', ops: [{ op: 'pixel', x: 0, y: 0, color: '#fff' }] }, { name: 'omitted' }] }));
+  const answer = cli('inspect', 'two.json', '--frames', 'shown', '--diagnostics', '--full');
+  assert.equal(answer.status, 0, answer.stderr);
+  const view = JSON.parse(answer.stdout);
+  assert.deepEqual(view.cells, ['shown: 100 ms']);
+  assert.deepEqual(view.diagnostics.frames.map(frame => frame.frame), ['shown', 'omitted']);
+  const help = cli('help', 'workflow', 'Inspection options');
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /diagnostics cover the whole project/i);
+});
+
 test('diagnostics of a long full-screen effect list findings only for the frames kept and add up the rest', async t => {
   // 48 frames of 320x180 rain: every frame has stray splash pixels. The reply was 19.9 KB of coordinates.
   const rain = compileEffects({ format: 'pixelforge-fx', version: 1, name: 'rain', width: 320, height: 180,
