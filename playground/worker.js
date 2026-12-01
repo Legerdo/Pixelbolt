@@ -1,3 +1,4 @@
+// Decodes source files and renders on a worker. Only complete results for the current request reach the editor.
 import { loadEngine, renderRecipe, framesDigest, sceneSheet, assertInline } from './render.js';
 import { encodePNG } from './png.js';
 import { checkVersion, recipeKind, RECIPE_LIMIT, EMBED_LIMIT, shareLink, readShareLink, embedRecipe, readEmbeddedRecipe } from './share.js';
@@ -82,7 +83,9 @@ export async function handleRequest(request, onSource = () => {}) {
     text = sourceText(opened.recipe, EDITOR_LINES); version = opened.version;
   } else if (type === 'open') {
     if (request.png) {
-      const opened = await readEmbeddedRecipe(new Uint8Array(request.png));
+      // A File can be sent again after a history restore without keeping another copy of its bytes.
+      const bytes = request.png instanceof Blob ? await request.png.arrayBuffer() : request.png;
+      const opened = await readEmbeddedRecipe(new Uint8Array(bytes));
       if (!opened) throw new Error('This PNG carries no Pixelbolt recipe.');
       text = sourceText(opened.recipe, EDITOR_LINES); version = opened.version;
     } else { parse(text); }

@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readZip } from './build-studio.mjs';
+import { walkPlayground } from './qa-playground.mjs';
 import { FLUID_PRESETS } from '../studio/fluid-controls.js';
 import { EFFECT_PRESETS } from '../studio/effects-controls.js';
 import { POWDER_SCENES, POWDER_TOOLS, SANDBOX_SOURCE, pixelDigest, readReplayLink, replayLink } from '../studio/powder-controls.js';
@@ -1445,6 +1446,9 @@ try {
     await studio.size(1440, 900);
     return `the grid at ${shown} px`;
   });
+
+  console.log('Playground');
+  await walkPlayground({ check, openPage, root, app: options.app, origins });
 
   console.log('Afterwards');
   await check('no page reported an error, and no request left this computer', () => {

@@ -382,7 +382,7 @@ test('a link or PNG whose recipe would indent past the editor line limit opens c
   assert.ok(JSON.stringify(wide, null, 2).split('\n').length > EDITOR_LINES);
   const link = (await handleRequest({ ...request, type: 'share', text: JSON.stringify(wide), base: 'https://skulitom.github.io/Pixelbolt/playground/' })).link;
   const png = (await handleRequest({ ...request, type: 'export', export: 'frame', text: JSON.stringify(wide), frame: 0, scale: 1 })).files[0].data;
-  for (const opening of [{ type: 'link', hash: link }, { type: 'open', png: png.buffer }]) {
+  for (const opening of [{ type: 'link', hash: link }, { type: 'open', png: png.buffer }, { type: 'open', png: new File([png], 'sprite.png', { type: 'image/png' }) }]) {
     let opened;
     const result = await handleRequest({ ...request, ...opening }, source => { opened = source; });
     assert.equal(opened.text, JSON.stringify(wide), opening.type); assert.equal(result.name, 'tiny');
@@ -633,7 +633,42 @@ test('main-thread lifecycle handles reduced motion, stale results, errors, cance
   assert.match(elements.get('version-message').textContent, new RegExp(`This recipe was made with Pixelbolt ${escape(other)}`));
   assert.equal(elements.get('examples').options.some(option => option.value === 'honey.fluid.json'), compareVersions(other, '0.9.1') >= 0);
   elements.get('use-pin').click(); assert.equal(workers[3].requests.at(-1).version, pin);
+  assert.equal(globalThis.location.hash, `#v=${pin}&r=valid`);
   events.get('pagehide')(); await flush();
+}));
+test('restoring a playground tab reopens an interrupted source and resumes edits without losing their ownership', () => playgroundPage('restore-source', async page => {
+  const { $, events, workers, flush } = page;
+  const restore = async () => { events.get('pagehide')({ persisted: true }); await flush(); events.get('pageshow')?.({ persisted: true }); await flush(); };
+  const initialWorker = workers.at(-1);
+  await restore();
+  assert.notEqual(workers.at(-1), initialWorker, 'Back starts a new worker for an interrupted example');
+  assert.equal(page.asked().type, 'example');
+  assert.equal(page.asked().file, 'forest-spirit.json');
+  page.source('forest-spirit');
+  await restore();
+  assert.equal(page.asked().type, 'render', 'an already decoded recipe renders from the editor');
+  assert.equal(page.asked().text, page.named('forest-spirit'));
+  await page.render('forest-spirit');
+  const count = workers.length;
+  await restore();
+  assert.equal(workers.length, count, 'a completed render stays ready');
+  assert.equal(page.shown().state, 'ready');
+  page.type(page.named('kept-edit'));
+  await restore();
+  assert.equal(page.asked().text, page.named('kept-edit'));
+  assert.ok(events.has('beforeunload'), 'unshared edits still belong to the tab');
+  await page.refuse('invalid edit');
+  await restore();
+  assert.equal(page.shown().error, 'invalid edit');
+  assert.equal($('recipe').value, page.named('kept-edit'));
+  const png = new File([new Uint8Array([137, 80, 78, 71])], 'sprite.png', { type: 'image/png' });
+  $('open-file').files = [png]; $('open-file').emit('change'); await flush();
+  await restore();
+  assert.equal(page.asked().type, 'open');
+  assert.equal(page.asked().png, png);
+  assert.equal(page.asked().png.size, 4);
+  page.source('opened');
+  await page.render('opened');
 }));
 test('the scale line says where frame PNGs stop for a big frame, and the zoom list offers Fit', () => playgroundReady('big-frame', async page => {
   const { $ } = page;
