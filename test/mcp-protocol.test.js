@@ -31,6 +31,24 @@ const slowSource = () => ({ format: 'pixelforge-fluid', version: 1, name: 'slow'
   fill: [{ x: 0, y: 0, w: 64, h: 52 }], emitters: [], look: [{ field: 'density', colors: ['a', 'b'], thresholds: [0.3, 0.6] }] } } });
 const info = reply => JSON.parse(reply.result.content[0].text);
 
+test('MCP rejects malformed method params at the request boundary, including ping', async t => {
+  const mcp = session({ directory: await temp(t, 'param-types') });
+  t.after(mcp.end);
+  await mcp.init().answered;
+  for (const method of ['tools/list', 'ping', 'tools/call', 'server/discover']) {
+    for (const params of [37, 'options', false, null, []]) {
+      const { id, answered } = mcp.request(method, params);
+      const reply = await answered;
+      assert.equal(reply.id, id);
+      assert.equal(reply.error?.code, -32602, method);
+      assert.match(reply.error.message, /params.*object/i);
+      assert.equal(Object.hasOwn(reply, 'result'), false);
+    }
+  }
+  assert.deepEqual((await mcp.request('ping', {}).answered).result, {});
+  assert.deepEqual((await mcp.request('ping').answered).result, {});
+});
+
 test('closing a client after a completed call lets its idle tool worker exit normally', async t => {
   const dir = await temp(t, 'idle-exit'), mcp = session({ directory: dir });
   t.after(mcp.end);

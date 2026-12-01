@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### MCP
 
+- MCP methods reject a malformed `params` value and tell the caller to send named fields or omit it.
 - `pixelbolt mcp` hands the pixel art skill to clients that support MCP's Skills extension (2026-07-28), so one server gives an agent the tools and the skill. Claude Code's public beta of MCP skills names it `/pixelbolt:pixelbolt-pixel-art` for a server named `pixelbolt`. The server now declares resources to every 2026-07-28 client, as the extension requires; 2025 clients see no change. `--no-skill` turns it off, and the plugins use that flag because they already carry the skill. Pass it beside a copy installed on its own too: the names differ, so both would be listed.
 
 ### Speed

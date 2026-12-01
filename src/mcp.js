@@ -868,6 +868,10 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
   // One request, already parsed and checked by receive(), answered in arrival order.
   async function handle(request, signal) {
     const { id, method, params } = request;
+    if (params !== undefined && !isObject(params)) {
+      send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: send an object with named fields, or omit params.' } });
+      return;
+    }
     const context = discoverRequest(request, versions, UI_MIME);
     if (context?.error) { send({ jsonrpc: '2.0', id, error: context.error }); return; }
     const error = (code, message) => send({ jsonrpc: '2.0', id, error: { code: context && code === -32002 ? -32602 : code, message } });
