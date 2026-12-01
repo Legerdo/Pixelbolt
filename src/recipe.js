@@ -662,7 +662,11 @@ export function renderProject(spec, options = {}) {
         const at = (py * width + px) * 4;
         if (!erase && c[3]) touch(px, py);
         if (erase) { data.fill(0, at, at + 4); origins.set(at / 4, false); }
-        else origins.paint(data, at, c, 1, mixed);
+        else if (c[3] === 255) {
+          // An opaque sample replaces all four channels, including a copied pixel's blend provenance.
+          data[at] = c[0]; data[at + 1] = c[1]; data[at + 2] = c[2]; data[at + 3] = 255;
+          origins.set(at / 4, mixed);
+        } else origins.paint(data, at, c, 1, mixed);
       };
       // Palette characters, optionally remapped to other palette keys or colors for this operation only.
       const paletteSampler = () => {
