@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { mcpRequests, runCLI } from './check-cli.mjs';
+import { mcpRequests, rejectedPreview, runCLI } from './check-cli.mjs';
+import { previewSource } from './verify-docs.mjs';
+import { TOOL_TIME_LIMIT } from '../src/mcp.js';
+import { STUDIO_PORT } from '../src/server.js';
+import { createRevisionStore } from '../src/revisions.js';
 
 const dir = await mkdtemp(path.join(await realpath(os.tmpdir()), 'pixelbolt-option-reference-'));
 const scene = { format: 'pixelforge-scene', version: 1, name: 'clock', width: 2, height: 2,
@@ -153,7 +157,7 @@ async function optionReference(tools) {
   const [bin, guide] = await Promise.all(['../bin/pixelbolt.js', '../docs/agent-guide.md'].map(file => readFile(new URL(file, import.meta.url), 'utf8')));
   const cli = cliDeclarations(bin), reference = documentedSections(guide), result = agreement(cli, tools, reference);
   const topics = mcpRequests(reference.sections.map(({ title }) => call('pixel_help', { topic: 'guide', name: title })), dir);
-  for (const [i, { title, command, text }] of reference.sections.entries()) {
+  for (const [i, { title, text }] of reference.sections.entries()) {
     const help = runCLI(['help', 'guide', title], dir);
     assert.equal(help.status, 0, help.stderr);
     const topic = topics[i].result;
@@ -162,25 +166,109 @@ async function optionReference(tools) {
       assert.ok(Buffer.byteLength(published) < 12 * 1024, title + ' help size');
       assert.ok(published.replaceAll('\r\n', '\n').trimEnd().endsWith(text), title + ' help differs from guide');
     }
-    const local = runCLI([command, '--help'], dir);
-    assert.equal(local.status, 0, local.stderr);
-    const flags = new Set([...local.stdout.matchAll(/--([a-z][a-z-]*)/g)].map(match => match[1]));
-    for (const flag of cli.options[command]) assert.ok(flags.has(flag), command + ' help lacks --' + flag);
-    assert.match(local.stdout, /pixelbolt help guide "Option reference"/);
   }
-  return result;
+  commandHelp(cli);
+  return { ...result, reference };
 }
 
-function forceHelp() {
+function commandHelp(cli) {
   const usage = runCLI(['help'], dir).stdout;
   const commands = new Set([...usage.matchAll(/^  pixelbolt ([a-z][a-z-]*)\b/gm)].map(match => match[1]));
+  commands.delete('help');
+  assert.deepEqual([...commands].sort(), Object.keys(cli.options).sort(), 'global help and OPTIONS');
   for (const command of commands) {
-    if (command === 'help') continue;
-    const help = runCLI([command, '--help'], dir);
-    assert.equal(help.status, 0, help.stderr);
-    const supported = !['validate', 'preview', 'mcp', 'schema', 'share', 'version'].includes(command);
-    assert.equal(help.stdout.includes('--force allows overwriting'), supported, command + ' force guidance');
+    const reply = runCLI([command, '--help'], dir);
+    assert.equal(reply.status, 0, reply.stderr);
+    const supported = cli.options[command];
+    const flags = new Set([...reply.stdout.matchAll(/--([a-z][a-z-]*)/g)].map(match => match[1]));
+    for (const flag of supported) assert.ok(flags.has(flag), command + ' help lacks --' + flag);
+    assert.equal(reply.stdout.includes('--force allows overwriting'), supported.includes('force'), command + ' force guidance');
+    assert.match(reply.stdout, /pixelbolt help guide "Option reference"/);
   }
+}
+
+// Run each numeric or coordinate operand in the context that consumes it. One accepted value guards
+// against mistaking an unrelated missing input or output error for validation of the option.
+async function shellOperands(reference) {
+  const samples = {
+    integer: ['1', '1.5'], number: ['1.5', 'letters'], milliseconds: ['40', '0.5'], seconds: ['2', 'letters'],
+    rate: ['25', 'letters'], WxH: ['2x2', '2xnone'], 'x,y': ['0,0', '0,'], 'x,y,w,h': ['0,0,1,1', '0,,1,1']
+  };
+  await writeFile(path.join(dir, 'walk.json'), await readFile(new URL('../examples/sprite-walk.poses.json', import.meta.url)));
+  const plans = {
+    validate: () => ['dot.json'],
+    inspect: flag => ['speed', 'ground'].includes(flag) ? ['walk.json', '--motion', 'walk']
+      : ['dot.json', ...(flag === 'every' ? ['--animation', 'default'] : [])],
+    render: (flag, out) => ['dot.json', '--out', out],
+    gif: (flag, out) => [flag === 'fps' ? 'animated.json' : 'dot.json', '--out', out + '.gif'],
+    'gif-frames': (flag, out) => ['numbered', '--out', out + '.gif', ...(flag === 'fps' ? [] : ['--fps', '25'])],
+    sequence: (flag, out) => ['dot.json', '--out', out, ...(flag === 'fps' ? [] : ['--fps', '25'])],
+    preview: () => ['dot.json'], mcp: () => [],
+    compile: (flag, out) => ['--preset', 'coin', '--out', out + '.json'],
+    scene: (flag, out) => ['animated.json', '--image', out + '.png'],
+    import: (flag, out) => ['numbered/dot-default_0001.png', '--out', out + '.json', ...(flag === 'frame' ? [] : ['--frame', '6x5'])]
+  };
+  let count = 0;
+  for (const { command, rows } of reference.sections) {
+    for (const row of rows) {
+      const [switchCell, type] = row.slice(2, -2).split(' | ');
+      if (!Object.hasOwn(samples, type)) continue;
+      const flag = switchCell.slice(3, -1);
+      const [sample, invalid] = samples[type], value = command === 'preview' ? '0' : command === 'import' && flag === 'frame' ? '6x5'
+        : command === 'import' && flag === 'padding' ? '0' : flag === 'offset' && command === 'inspect' ? '0' : sample;
+      for (const [valid, operand] of [[true, value], [false, invalid]]) {
+        const args = [command, ...plans[command](flag, [command, flag, valid].join('-')), '--' + flag, operand];
+        if (command === 'preview' && valid) {
+          const loaded = await previewSource(args, dir);
+          assert.equal(loaded.name, 'dot');
+          continue;
+        }
+        const reply = command === 'preview' ? await rejectedPreview(args, dir) : runCLI(args, dir);
+        if (valid) assert.equal(reply.status, 0, args.join(' ') + ' ' + reply.stderr);
+        else {
+          assert.equal(reply.status, 1, args.join(' ') + ' should reject ' + operand);
+          const problem = JSON.parse(reply.stderr);
+          const detail = (problem.path + ' ' + problem.error).toLowerCase().replaceAll('-', '');
+          assert.ok(detail.includes(flag.replaceAll('-', '')), args.join(' ') + ': ' + problem.error);
+        }
+      }
+      count++;
+    }
+  }
+  return count;
+}
+
+async function cliDefaults(reference) {
+  function omission(command, flag) {
+    const group = reference.sections.find(section => section.command === command);
+    const row = group.rows.find(line => line.startsWith('| `--' + flag + '` |'));
+    assert.ok(row, command + ' --' + flag);
+    return row.slice(2, -2).split(' | ').at(-1);
+  }
+  const rate = omission('gif', 'fps').match(/^`(\d+)` for a scene\./)[1];
+  const duration = cliJSON(['gif', 'animated.json', '--fps', rate, '--out', 'explicit-clock.gif']);
+  assert.equal(duration.fps.label ?? duration.fps, rate);
+  const bytes = file => readFile(path.join(dir, file));
+  assert.deepEqual(await bytes('clock.gif'), await bytes('explicit-clock.gif'));
+  cliJSON(['gif', 'dot.json', '--out', 'explicit-dot.gif', '--scale', omission('gif', 'scale')]);
+  assert.deepEqual(await bytes('dot.gif'), await bytes('explicit-dot.gif'));
+  const loop = omission('gif-frames', 'loops');
+  const folder = ['gif-frames', 'numbered', '--fps', '25'];
+  const automatic = cliJSON([...folder, '--out', 'auto-loop.gif']);
+  const supplied = cliJSON([...folder, '--out', 'explicit-loop.gif', '--loops', loop]);
+  assert.equal(automatic.loops, Number(loop));
+  assert.equal(supplied.loops, automatic.loops);
+  assert.deepEqual(await bytes('auto-loop.gif'), await bytes('explicit-loop.gif'));
+
+  const serverRoot = await mkdtemp(path.join(dir, 'server-'));
+  await writeFile(path.join(serverRoot, 'input.png'), await readFile(path.join(dir, 'auto.png')));
+  const [imported] = mcpRequests([call('pixel_import', { path: 'input.png' })], serverRoot, []);
+  assert.ok(!imported.result.isError, imported.result.content[0].text);
+  const saved = JSON.parse(imported.result.content[0].text);
+  const store = createRevisionStore(path.join(serverRoot, omission('mcp', 'out')));
+  assert.equal((await store.read(saved.revision)).name, saved.name);
+  assert.equal(Number(omission('mcp', 'time-limit')) * 1000, TOOL_TIME_LIMIT);
+  assert.equal(Number(omission('preview', 'port').match(/^Try (\d+),/)[1]), STUDIO_PORT);
 }
 
 function cliJSON(args) {
@@ -197,7 +285,19 @@ function toolPair(name, omitted, supplied) {
   });
 }
 
-async function observedDefaults() {
+async function observedDefaults(tools) {
+  // Send the defaults advertised to a real client. A matching edit to the guide and the schema must
+  // still agree with the behavior of an omitted option. Exercise conditional defaults in their own mode.
+  const fields = toolFields(tools);
+  function defaultsAt(group) {
+    const prefix = group + '.', values = {};
+    for (const [key, { schema }] of fields) {
+      if (!key.startsWith(prefix) || !Object.hasOwn(schema, 'default')) continue;
+      const name = key.slice(prefix.length);
+      if (!name.includes('.')) values[name] = schema.default;
+    }
+    return values;
+  }
   const project = { ...scene.assets.dot, width: 2, height: 2, frames: [
     { name: 'one', duration: 80, ops: [{ op: 'pixel', x: 0, y: 1, color: 'k' }] },
     { name: 'two', from: 'one', duration: 40, ops: [{ op: 'pixel', x: 1, y: 0, color: 'k' }] }
@@ -209,28 +309,27 @@ async function observedDefaults() {
   await put('dot.json', project);
   await put('matrix.json', source);
 
-  const [short, explicit] = toolPair('pixel_help', { topic: 'presets' }, { topic: 'presets', full: false });
+  const [short, explicit] = toolPair('pixel_help', { topic: 'presets' }, { topic: 'presets', ...defaultsAt('pixel_help') });
   assert.deepEqual(short, explicit);
   const base = { project, scale: 1 };
-  const [inspect, styled] = toolPair('pixel_inspect', base, { ...base, grid: false, palette: false, native: false,
-    diagnostics: false, background: 'checker', view: 'color', step: 1, offset: 0 });
+  const [inspect, styled] = toolPair('pixel_inspect', base, { ...base, ...defaultsAt('pixel_inspect') });
   assert.deepEqual(inspect, styled);
   cliJSON(['inspect', 'dot.json', '--scale', '1', '--out', 'cells.png']);
   assert.equal((await bytes('cells.png')).toString('base64'), inspect.images[0]);
 
   const poseSheet = { poses: ['open'], headings: [0], focus: 'digit' };
   const [pose, focused] = toolPair('pixel_inspect', { source, poseSheet, scale: 1 },
-    { source, poseSheet: { ...poseSheet, size: 64, phase: 0 }, scale: 1 });
+    { source, poseSheet: { ...poseSheet, ...defaultsAt('pixel_inspect.poseSheet') }, scale: 1 });
   assert.deepEqual(pose, focused);
   const posed = cliJSON(['inspect', 'matrix.json', '--pose-sheet', JSON.stringify(poseSheet), '--scale', '1', '--out', 'pose.png']);
   assert.deepEqual([posed.width, posed.height], [64, 64]);
   assert.equal((await bytes('pose.png')).toString('base64'), pose.images[0]);
 
-  const [compiled, baked] = toolPair('pixel_compile', { source }, { source, metadata: false, slices: false });
+  const [compiled, baked] = toolPair('pixel_compile', { source }, { source, ...defaultsAt('pixel_compile') });
   assert.deepEqual(compiled, baked);
   const painting = { paint: 'frames[one]', value: [{ x: 0, y: 0, color: 'k' }] };
   const [patch, inherited] = toolPair('pixel_patch', { project, changes: [painting] },
-    { project, changes: [{ ...painting, scope: 'inherited' }] });
+    { project, changes: [{ ...painting, ...defaultsAt('pixel_patch.changes[]') }] });
   assert.equal(patch.info.revision, inherited.info.revision);
   assert.deepEqual(patch.info.frames, inherited.info.frames);
   assert.deepEqual(patch.info.frames.changed.map(change => change.frame), ['one', 'two']);
@@ -240,11 +339,15 @@ async function observedDefaults() {
 
   const sequence = { fps: 25, size: '6x5' };
   const [render, configured] = toolPair('pixel_render', { project, gif: {}, sequence, saveAs: { sheet: 'auto.png' } },
-    { project, gif: { scale: 1 }, sequence: { ...sequence, step: 1, loops: 1, fit: 'contain', align: 'center', offset: [0, 0] },
-      listFiles: false, share: false, embedRecipe: false, saveAs: { sheet: 'explicit.png' }, overwrite: false });
+    { project, ...defaultsAt('pixel_render'), gif: defaultsAt('pixel_render.gif'),
+      sequence: { ...sequence, ...defaultsAt('pixel_render.sequence') }, saveAs: { sheet: 'explicit.png' } });
   for (const key of ['files', 'revision', 'gifs', 'sequence', 'share']) assert.deepEqual(render.info[key], configured.info[key], key);
   assert.deepEqual(render.images, configured.images);
   assert.deepEqual(await bytes('auto.png'), await bytes('explicit.png'));
+  const [refused] = mcpRequests([call('pixel_render', { project, saveAs: { sheet: 'explicit.png' },
+    overwrite: fields.get('pixel_render.overwrite').schema.default })], dir);
+  assert.equal(refused.result.isError, true, 'default overwrite must refuse an existing copy');
+  assert.match(refused.result.content[0].text, /explicit\.png/);
   const renderFile = (file, result) => readFile(path.join(result.info.directory, file));
   const files = ['gifs/default.gif', 'sequence/sequence.json', 'sequence/dot-default_0001.png', 'sequence/dot-default_0003.png'];
   for (const file of files) assert.deepEqual(await renderFile(file, render), await renderFile(file, configured), file);
@@ -253,9 +356,10 @@ async function observedDefaults() {
   cliJSON(['sequence', 'dot.json', '--fps', '25', '--size', '6x5', '--out', 'numbered']);
   for (const file of files.slice(1)) assert.deepEqual(await bytes('numbered', path.basename(file)), await renderFile(file, render), file);
 
-  const animated = { ...scene, width: 3, height: 3, duration: 120, assets: { dot: project } };
+  const animated = { ...scene, width: 3, height: 3, duration: 120, assets: { dot: project },
+    lighting: { ambient: 0.25, bands: 4, scope: 'all', lights: [] } };
   const [view, defaults] = toolPair('pixel_scene', { scene: animated, scale: 1, gif: {} }, { scene: animated, scale: 1,
-    time: 0, view: 'color', lit: true, density: false, export: false, gif: { scale: 1, fps: 25 } });
+    ...defaultsAt('pixel_scene'), gif: defaultsAt('pixel_scene.gif') });
   assert.deepEqual(view.images, defaults.images);
   assert.deepEqual(await readFile(view.info.gif.file), await readFile(defaults.info.gif.file));
   assert.equal(view.info.gif.fps, '25');
@@ -271,8 +375,6 @@ async function sceneTime() {
   const [listing, ...calls] = mcpRequests([{ method: 'tools/list', params: {} }, ...times.map(time =>
     call('pixel_scene', { scene, time, scale: 1 }))], dir);
   checkDescriptions(listing.result.tools);
-  const { count, defaults } = await optionReference(listing.result.tools);
-  console.log(count + ' option rows agree across CLI, MCP, guide and help, including ' + defaults + ' explicit tool defaults.');
   const declared = listing.result.tools.find(tool => tool.name === 'pixel_scene').inputSchema.properties.time;
   assert.equal(declared.type, 'integer');
   assert.equal(declared.minimum, 0);
@@ -301,11 +403,15 @@ async function sceneTime() {
       assert.deepEqual(await readFile(path.join(dir, file)), Buffer.from(reply.content.find(item => item.type === 'image').data, 'base64'));
     }
   }
+  return listing.result.tools;
 }
 
 try {
-  forceHelp();
-  await sceneTime();
-  await observedDefaults();
-  console.log('Scene time agrees across the CLI, MCP schema and rendered output.');
+  const tools = await sceneTime();
+  const { count, defaults, reference } = await optionReference(tools);
+  await observedDefaults(tools);
+  await cliDefaults(reference);
+  const operands = await shellOperands(reference);
+  console.log(count + ' option rows agree across CLI, MCP, guide and help, including ' + defaults + ' tool defaults.');
+  console.log(operands + ' numeric and coordinate shell options accepted valid values and rejected invalid ones.');
 } finally { await rm(dir, { recursive: true, force: true }); }

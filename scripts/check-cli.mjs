@@ -24,13 +24,13 @@ export async function rejectedPreview(args, cwd) {
   return { status, stdout, stderr };
 }
 
-export function mcpRequests(requests, cwd) {
+export function mcpRequests(requests, cwd, serverArgs = ['--root', cwd, '--out', path.join(cwd, 'output')]) {
   const messages = [
     { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'interface-check', version: '1' } } },
     ...requests.map((request, i) => ({ ...request, id: i + 2 }))
   ];
   const input = messages.map(message => JSON.stringify({ jsonrpc: '2.0', ...message })).join('\n') + '\n';
-  const child = runCLI(['mcp', '--root', cwd, '--out', path.join(cwd, 'output')], cwd, input);
+  const child = runCLI(['mcp', ...serverArgs], cwd, input);
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stderr, '');
   const replies = new Map(child.stdout.trim().split(/\r?\n/).map(line => {

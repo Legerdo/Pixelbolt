@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   documentation:
-    name: Documentation, failure safety and strict options
+    name: Documentation, failure safety and option agreement
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -25,6 +25,7 @@ jobs:
           package-manager-cache: false
       - run: node scripts/verify-docs.mjs
       - run: node scripts/verify-options.mjs
+      - run: node scripts/verify-option-reference.mjs
       - name: Check failure safety with a linked temporary folder
         run: |
           base=$(mktemp -d "$RUNNER_TEMP/pixelbolt-failure-path-XXXXXX")
