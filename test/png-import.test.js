@@ -221,6 +221,35 @@ test('a native still atlas remains still after PNG import and export', async () 
   assert.equal(importPNG(bytes, { atlas }).recipe.animations, undefined, 'untagged external sheets keep their default playback');
 });
 
+test('a native PNG atlas keeps named points, headings and tile collision on re-export', async () => {
+  const recipe = {
+    version: 1, name: 'directional-tiles', width: 6, height: 5,
+    frames: [
+      { name: 'east', duration: 80, anchor: [3, 5], points: { hand: [-1, 2] }, tile: { weight: 2, terrain: 'wall', oneWay: true, collision: [[0, 1], [6, 1], [6, 5], [0, 5]] }, ops: [{ op: 'pixel', x: 2, y: 2, color: '#fa3' }] },
+      { name: 'west', duration: 120, points: { hand: [5, 2] }, tile: { corners: ['mud', 'mud', 'mud', 'mud'] }, ops: [] }
+    ],
+    animations: { sway: { frames: ['west', 'east'], loop: false } },
+    headings: { frames: { 0: 'east', 180: 'west' }, animations: { walk: { 0: 'sway' } }, toward: { 0: [1, 0], 180: [-1, 0] } }
+  };
+  const { atlas, result } = await exchangeAtlas(recipe);
+  assert.deepEqual(result.meta.headings, atlas.meta.headings);
+  for (const name of ['east', 'west']) {
+    for (const key of ['points', 'tile', 'anchorPx', 'duration']) assert.deepEqual(result.frames[name][key], atlas.frames[name][key], name + '.' + key);
+  }
+  assert.deepEqual(result.animations, atlas.animations);
+});
+
+test('native headings follow repaired frame and animation names, and malformed atlas points identify their path', () => {
+  const { bytes, atlas } = atlasPNG(['swing 1.png', 'swing 2.png']);
+  atlas.meta = { app: 'Pixelbolt', version: '1', headings: { frames: { 45: 'swing 2.png' }, animations: { walk: { 45: 'turn right' } } } };
+  atlas.animations = { 'turn right': { frames: ['swing 1.png', 'swing 2.png'], loop: true } };
+  const { recipe } = importPNG(bytes, { atlas });
+  assert.deepEqual(recipe.headings, { frames: { 45: 'swing-2' }, animations: { walk: { 45: 'turn-right' } } });
+  assert.equal(atlas.meta.headings.frames[45], 'swing 2.png');
+  atlas.frames[0].points = { grip: { x: 2 } };
+  assert.throws(() => importPNG(bytes, { atlas }), /atlas\.frames\.swing 1\.png\.points\.grip.*integer x and y/);
+});
+
 test('Aseprite array atlases keep 33 ms frames and turn frameTags into animations', () => {
   const { bytes, atlas } = atlasPNG(['x 0', 'x 1']);
   atlas.meta = { frameTags: [{ name: 'torch loop', from: 0, to: 1 }] };
