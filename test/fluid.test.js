@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { renderProject, analyzeProject, parseColor, PixelError } from '../src/core.js';
 import { compileFluid, createLiveFluid, FLUID_FIELDS, FLUID_WALLS } from '../src/fluid.js';
 import { startMCP } from '../src/mcp.js';
+import { helpText } from '../src/help.js';
 import { packageFiles } from '../scripts/build-studio.mjs';
 import { FLUID_SHOWCASE, buildFluidGIFs } from '../showcase/fluid/build.mjs';
 import { goldens } from '../scripts/goldens.mjs';
@@ -56,6 +57,20 @@ test('a submerged rate emitter adds water only when a cell has room', async () =
   assert.equal(full.step().particles, before);
   const schema = await read('fluid.schema.json'), properties = schema.properties.effects.additionalProperties.properties.emitters.items.properties;
   assert.match(properties.velocity.description, /full liquid cell.*no water/i);
+});
+
+test('a live emitter repeats its end window and a zero boost keeps it off for the requested steps', async () => {
+  const tap = { name: 'tap', at: [8, 8], radius: 0.5, start: 0, end: 1, rate: 1, density: 1,
+    sparks: { count: 1, life: 32, speed: 0, colors: ['w'] } };
+  const live = createLiveFluid(gas({ frames: 3, buoyancy: 0, emitters: [tap], look: smoke }), { warmup: 0 });
+  assert.equal(live.step().sparks, 1);
+  assert.equal(live.step(2).sparks, 1);
+  assert.equal(live.step().sparks, 2);
+  assert.equal(live.boost('tap', 0, 6).step(6).sparks, 2);
+  assert.equal(live.step(3).sparks, 3);
+  const guide = await helpText('workflow', 'Live fluid');
+  assert.match(guide, /start.*end.*repeat every.*frames/i);
+  assert.match(guide, /boost\(name, 0, n\)/);
 });
 
 golden.test('every fluid example compiles to its golden recipe, using only its palette and grid operations', async () => {
