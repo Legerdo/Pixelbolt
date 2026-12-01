@@ -508,6 +508,23 @@ test('a knock breaks what it hits, as hard as it is hit, and not the row behind 
   assert.equal(throwAt(20, 0.8).broken, undefined);
 });
 
+test('the documented slab breaks at its edge and reports the same pieces on replay', async () => {
+  const source = x => scene({ frames: 10, gravity: [0, 0], walls: [], bodies: [
+    { name: 'ball', shape: 'circle', radius: 3, at: [x, 8], velocity: [0, 2], density: 1, fill: 'w' },
+    { name: 'slab', shape: 'box', size: [18, 4], at: [24, 24], density: 1, fill: 'w', breaks: { at: 1, pieces: 4 } }
+  ] }, { height: 48 });
+  const figures = x => { const match = bodiesFrames(source(x)); match.image(9); return match.figures(); };
+  assert.equal(figures(24).broken, undefined);
+  const breaks = [{ body: 'slab', frame: 6, pieces: 2 }];
+  assert.deepEqual(figures(32).broken, breaks);
+  assert.deepEqual(run(source(32)).effect.broken, breaks);
+  assert.throws(() => compileBodies({ ...source(24), seed: 42 }), error => error.path === 'bodies.seed');
+  const model = await readFile(path.join(root, 'docs/physics-model.md'), 'utf8');
+  assert.match(model, /no top-level `seed`/i);
+  assert.match(model, /x = 32.*frame 6/);
+  assert.match(model, /figures\(\)\.broken \?\? \[\]/);
+});
+
 test('what breaks a body goes on through its pieces, and a knock passes through a body that cannot break', () => {
   const ledges = y => [9, 39].map(x => ({ shape: 'box', size: [18, 3], at: [x, y + 1.5], fixed: true, fill: 's' }));
   const crate = (name, y, at = 1) => ({ name, shape: 'box', size: [18, 6], at: [24, y - 3], density: 0.8, friction: 0.6, bounce: 0.05, fill: 'r', breaks: { at, pieces: 6, speed: 1 } });
