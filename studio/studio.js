@@ -1,4 +1,5 @@
-import { renderProject, buildAtlas, parseColor, reviewPixels, onionPixels, partColors, animationPosition, animationNeighbors, inlineSharedPalette, MAX_REQUEST_BYTES } from '/core.js';
+// Run the Studio editor and its previews. Recover unsaved text from this browser and keep each tab’s draft separate.
+import { renderProject, buildAtlas, portableName, parseColor, reviewPixels, onionPixels, partColors, animationPosition, animationNeighbors, inlineSharedPalette, MAX_REQUEST_BYTES } from '/core.js';
 import { animationGIF } from '/gif.js';
 import { createDraftStore, claimTab, openTabs } from '/draft.js';
 import { compilePoses } from '/authoring.js';
@@ -253,7 +254,7 @@ function compile() {
     frameImages = project.frames.map(f => imageCanvas(f.data, project.width, project.height));
     $('project-name').textContent = title(project.name);
     $('dimensions').textContent = `${project.width} × ${project.height} px`;
-    $('source-filename').textContent = `${project.name}${poseMetadata ? '.poses' : nextSpec.format === 'pixelforge-wave' ? '.wave' : isStack ? '.stack' : ''}.json`;
+    $('source-filename').textContent = sourceFilename(project.name, nextSpec.format);
     const oldAnimation = $('animation').value;
     $('animation').replaceChildren(...Object.keys(project.animations).map(key => { const option = document.createElement('option'); option.value = key; option.textContent = title(key); return option; }));
     if (project.animations[oldAnimation]) $('animation').value = oldAnimation;
@@ -311,7 +312,15 @@ function resumeStackBake() {
 function keepDraft() {
   clearTimeout(draftTimer);
   if (!dirty || source.readOnly || (drafts && ownOffer())) return;
-  if (drafts?.save(source.value, $('source-filename').textContent) || draftWarned) return;
+  // Leaving the tab can flush the editor before its queued preview has read the new name.
+  let filename = $('source-filename').textContent;
+  if (!valid) {
+    try {
+      const current = JSON.parse(source.value.replace(/^\uFEFF/, ''));
+      filename = sourceFilename(portableName(current.name, 'project.name'), current.format);
+    } catch { /* A broken edit keeps its previous usable filename and its complete text. */ }
+  }
+  if (drafts?.save(source.value, filename) || draftWarned) return;
   draftWarned = true;
   toast(drafts ? 'This browser is not keeping drafts (storage is off or full). Use Save JSON.' : 'The studio did not finish starting, so it is not keeping drafts. Use Save JSON.');
 }
@@ -477,12 +486,16 @@ $('new').addEventListener('click', () => {
   setSource({ version: 1, name: 'new-sprite', width: 16, height: 16, palette: { g: '#72b58d' }, frames: [{ name: 'idle', duration: 150, ops: [] }] });
   source.focus();
 });
+function sourceFilename(name, format, plainSuffix = '') {
+  const suffix = format === 'pixelforge-poses' ? '.poses' : format === 'pixelforge-wave' ? '.wave' : format === 'pixelforge-stack' ? '.stack' : plainSuffix;
+  return `${name}${suffix}.json`;
+}
 // The file Save JSON gives the editor's text, and the one the Frames dialog's command reads: a pose or wave source keeps
 // its format word, as the name above the editor, the CLI and examples/ give it.
 function savedName() {
   let format;
   try { format = JSON.parse(source.value.replace(/^﻿/, ''))?.format; } catch { /* Broken drafts can still be saved. */ }
-  return `${project?.name ?? 'sprite'}.${format === 'pixelforge-poses' ? 'poses' : format === 'pixelforge-wave' ? 'wave' : format === 'pixelforge-stack' ? 'stack' : 'pixel'}.json`;
+  return sourceFilename(project?.name ?? 'sprite', format, '.pixel');
 }
 // The browser may ask where to save, and the page never learns whether the file was kept, so nothing is settled here:
 // the draft stays until the user edits again (the draft then follows) or confirms replacing or leaving the recipe.

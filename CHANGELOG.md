@@ -35,6 +35,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Importing Pixelbolt’s sheet and atlas for a set of stills preserves the absence of animation on the next export.
 - Importing a Pixelbolt atlas now preserves its attachment points, tile properties, collision polygons and directional headings.
 - A pivot outside the frame keeps its signed pixel coordinates when a Pixelbolt atlas is imported.
+- Leaving a tab immediately after renaming a recipe keeps the new name with its saved draft, even before the preview updates.
 - The browser architecture check follows Studio’s root-relative imports and literal dynamic imports, and detects bare Node built-ins as well as prefixed ones.
 - Lint now reports Node-only globals in Studio, the playground and the browser runtime, while permitting both environments in browser QA.
 - Godot addon verification resolves temporary projects to their physical paths so relative CLI discovery also works beneath a linked temporary folder.

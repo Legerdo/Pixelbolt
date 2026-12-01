@@ -781,8 +781,13 @@ try {
     assert.equal(await kept(second), 'tab-a.json', 'loading a sample in one tab removed the other\'s draft');
     const coin = await second.evaluate(`document.getElementById('source').value`);
     await second.evaluate(`(() => { const source = document.getElementById('source'); source.focus(); source.select(); })()`);
+    // Save as the tab would when leaving immediately after an edit, before the debounced preview.
+    await second.evaluate(`document.getElementById('source').addEventListener('input', () => window.dispatchEvent(new PageTransitionEvent('pagehide')), { once: true })`);
     await second.page('Input.insertText', { text: coin.replace('"name": "coin"', '"name": "tab-b"') });
-    await second.until(`Object.values(localStorage).some(value => value.includes('tab-b.json'))`, "the second tab's draft");
+    await second.until(`document.getElementById('project-name').textContent === 'Tab b'`, 'the renamed source to compile');
+    const saved = await second.evaluate(`Object.values(localStorage).map(JSON.parse).find(draft => JSON.parse(draft.text).name === 'tab-b')`);
+    assert.ok(saved, 'leaving the tab kept its edited source');
+    assert.deepEqual([saved.name, JSON.parse(saved.text).name], ['tab-b.json', 'tab-b'], 'the filename and source must agree when leaving before the preview updates');
     // Each tab's process keeps its own copy of localStorage, and another tab's write reaches it a moment later, so the
     // first tab waits for the second tab's draft too before the walk checks that both are kept.
     await until(`Object.values(localStorage).some(value => value.includes('tab-b.json'))`, "the second tab's draft to reach the first tab");
