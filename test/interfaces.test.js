@@ -107,11 +107,31 @@ test('CLI --expand prints an editable source that compiles to identical recipe a
   assert.deepEqual(compilePoses(expanded), compilePoses(source));
 });
 
+test('version and its global alias identify the CLI, and inspect explains the stored travel speed', async () => {
+  const expected = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
+  for (const spelling of ['version', '--version']) {
+    const result = quietCLI('pixelbolt', [spelling]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trimEnd(), expected);
+    assert.equal(result.stderr, '');
+    assert.equal(quietCLI('pixelbolt', [spelling, 'extra']).status, 1);
+    assert.equal(quietCLI('pixelbolt', [spelling, '--force']).status, 1);
+  }
+  const help = quietCLI('pixelbolt', ['inspect', '--help']);
+  assert.match(help.stdout, /stored travel speed/i);
+  const walk = ['inspect', 'examples/hero.poses.json', '--motion', 'walk'];
+  for (const [args, speed] of [[[], 24], [['--speed', '32'], 32]]) {
+    const result = quietCLI('pixelbolt', [...walk, ...args]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).motion.speed, speed);
+  }
+});
+
 test('CLI help describes its text output and commands for checkout and portable builds', () => {
   const result = quietCLI('pixelbolt', ['help']);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
-  assert.ok(result.stdout.includes('Command results except help and the preview server are JSON. Errors exit with code 1.\n'));
+  assert.ok(result.stdout.includes('Command results except help, version and the preview server are JSON. Errors exit with code 1.\n'));
   assert.ok(result.stdout.includes('Checkout: node bin/pixelbolt.js <command>. Portable build folder: .\\pixelbolt (Windows) or ./pixelbolt (macOS/Linux).\n'));
   assert.doesNotMatch(result.stdout, /All command results except the preview server are JSON|No installation needed:/);
 });

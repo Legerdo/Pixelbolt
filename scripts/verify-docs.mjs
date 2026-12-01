@@ -138,7 +138,9 @@ function remainingCli(page, text, found) {
         item.attached = cmd.slice(0, split) + ' ' + input + cmd.slice(split) + (end ? ' ' + end : '');
         if (cmd.startsWith('compile --metadata ')) item.attached += ' --out compiled.json';
       } else if (cmd === '<command>' || !cmd) item.skip = 'launcher or version pin without a subcommand';
-      else if (!cmd.includes(' ')) item.skip = 'command name used as a reference, without an example invocation';
+      else if (!cmd.includes(' ')) {
+        if (!launcher || !['version', '--version'].includes(cmd)) item.skip = 'command name used as a reference, without an example invocation';
+      }
       else if (incomplete.test(cmd)) item.skip = 'option name only, without its value or input';
       else assert.fail(page + ':' + (i + 1) + ' unhandled documented CLI example: ' + span);
       found.push(item);
@@ -1203,7 +1205,9 @@ async function executeCommand(page, item, cwd, argv, script) {
     assert.ok(expanded.poses.length);
     assert.equal(expanded.motions, undefined);
   }
-  if (argv[0] === 'schema') {
+  if (['version', '--version'].includes(argv[0])) {
+    assert.equal(stdout.trimEnd(), (await jsonFile(path.join(root, 'package.json'))).version);
+  } else if (argv[0] === 'schema') {
     assert.deepEqual(JSON.parse(stdout), await jsonFile(path.join(root, 'schema.json')));
   } else if (argv[0] === 'presets') {
     assert.ok(Object.keys(JSON.parse(stdout)).length, 'expected a preset reply');
@@ -2117,6 +2121,11 @@ async function generatedHelpRedirects(tmp) {
   const fresh = () => mkdtemp(path.join(tmp, 'redirect-'));
   const usage = execFileSync(process.execPath, [cli, 'help'], { cwd: await fresh(), encoding: 'utf8' });
   count++;
+  const expectedVersion = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
+  for (const spelling of ['version', '--version']) {
+    assert.equal(execFileSync(process.execPath, [cli, spelling], { cwd: await fresh(), encoding: 'utf8' }).trimEnd(), expectedVersion);
+    count++;
+  }
   const commands = new Set([...usage.matchAll(/^  pixelbolt ([a-z-]+)\b/gm)].map(match => match[1]));
   assert.ok(commands.has('inspect'));
   for (const command of commands) {

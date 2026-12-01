@@ -24,6 +24,7 @@ process.stdout.on('error', error => {
 
 const HELP = `Pixelbolt — text to pixels, without dependencies
 
+  pixelbolt version                        Print the package version (also --version)
   pixelbolt init [file.json]               Create an editable example
   pixelbolt build [folder | pixelbolt.build.json] [--check] [--only a,b] [--force] [--keep folder]
                                            Rebuild what changed among the outputs a project's manifest lists;
@@ -158,7 +159,8 @@ totals and the three frames with the most to clean up, their findings, and the r
 lists every frame).
 --guides '{"horizon":40,"vanish":[[64,40]],"iso":{"tile":[32,16]}}' (or a file) draws perspective guides over the
 enlarged sheet; scene --image takes the same.
---motion name --speed px/s reviews contacts, ground, pose spread, loop seam and gait, and draws the limb arcs.
+--motion name reviews contacts, ground, pose spread, loop seam and gait, and draws the limb arcs.
+It uses the animation's stored travel speed. --speed px/s reviews the same gait at a different speed.
 Input may be a pose source, or a compiled recipe with --metadata meta.json. --ground row overrides the
 metadata's ground. With a cutout walk, --track mask.json follows a part's standing pixels through occlusions.
 --max-cells 1-256 samples long sequences with explicit omission metadata; evenly spaced samples can alias with a
@@ -185,7 +187,7 @@ animates on twos for recipes, compiled sources and powder. Omit --animation and 
 stepped frame after frame (--animation names the effect), so a match may run past a recipe's 256 frames, and its
 bodies are drawn at the video's pixels: a picture that turns keeps every pixel. A pixelforge-powder source is stepped
 the same way (--animation names the clip): a clip may run to 18000 frames, on a grid up to 1024 pixels a side.
-Command results except help and the preview server are JSON. Errors exit with code 1.
+Command results except help, version and the preview server are JSON. Errors exit with code 1.
 Checkout: node bin/pixelbolt.js <command>. Portable build folder: .\\pixelbolt (Windows) or ./pixelbolt (macOS/Linux).
 `;
 
@@ -205,6 +207,7 @@ const OPTIONS = {
   preview: ['port', 'open'],
   mcp: ['out', 'root', 'time-limit', 'no-skill'],
   schema: [],
+  version: [],
   compile: ['out', 'metadata', 'preview', 'force', 'expand', 'preset', 'draft-views', 'size', 'frames', 'animation', 'slices'],
   autotile: ['out', 'metadata', 'preview', 'force'],
   scene: ['out', 'force', 'image', 'time', 'view', 'scale', 'guides', 'list-files', 'embed-recipe'],
@@ -516,7 +519,8 @@ async function helpTopic([asked, ...words]) {
   return helpText(topic, name, 'cli');
 }
 try {
-  const [command = 'help', ...rest] = process.argv.slice(2);
+  const [asked = 'help', ...rest] = process.argv.slice(2);
+  const command = asked === '--version' ? 'version' : asked;
   // `<command> --help` shows that command's lines of the help and the notes about it (the quick start points agents
   // there for options); `help` alone shows all of it. An option's value is never that request, so `--name -h` names
   // something -h and `--find -h` looks for it.
@@ -530,7 +534,7 @@ try {
     if (positional.length > 1 && command !== 'validate') throw new Error(`Too many positional arguments for ${command}: ${positional.map(value => JSON.stringify(value)).join(' ')}. Quote a path that contains spaces. ${usageFor(command)}`);
     if (!Object.hasOwn(OPTIONS, command)) throw unknownCommand(command);
     for (const key of Object.keys(options)) if (!OPTIONS[command].includes(key)) throw new Error(`--${key} is not supported by ${command}${optionMiss(key, command)}`);
-    if (['schema', 'mcp'].includes(command) && positional.length) throw new Error(`${command} does not accept a filename`);
+    if (['schema', 'mcp', 'version'].includes(command) && positional.length) throw new Error(`${command} does not accept a filename`);
     const printOnly = ['inspect', 'patch', 'presets'].includes(command) || (command === 'compile' && (options.expand || options['draft-views'] !== undefined));
     if (options.force && printOnly && !options.out && !options.image && !options.preview) {
       throw new Error('--force needs a file to replace. Give an output with --out, or omit --force to print the result.');
@@ -569,7 +573,8 @@ try {
         throw Object.assign(new Error(`Cannot create the example at ${target}: ${writeFailure(error)}. Choose a writable folder.`), { path: target });
       }
       print({ ok: true, file });
-    } else if (command === 'schema') process.stdout.write(await readFile(new URL('../schema.json', import.meta.url), 'utf8'));
+    } else if (command === 'version') process.stdout.write((await engineVersion()) + '\n');
+    else if (command === 'schema') process.stdout.write(await readFile(new URL('../schema.json', import.meta.url), 'utf8'));
     else if (command === 'presets') {
       console.log(await presetsText(positional[0], options.full === true, options.find, options.out, options.force));
     } else if (command === 'skill') {
