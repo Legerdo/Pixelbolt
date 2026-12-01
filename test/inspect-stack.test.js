@@ -67,6 +67,29 @@ test('P-167: the CLI takes --stack groups and --under a frame of another recipe'
   assert.match(JSON.parse(run('--stack', 'body++plate').stderr).error, /--stack expects groups of frame names: body\+plate,body\+fin/);
 });
 
+test('inspect filters foreground layers over the complete backdrop', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-under-layers-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const layer = (name, x, color) => ({ name, ops: [{ op: 'pixel', x, y: 0, color }] });
+  const base = { version: 1, name: 'sprite', width: 4, height: 1 };
+  const foreground = path.join(dir, 'sprite.json'), ground = path.join(dir, 'ground.json');
+  await writeFile(foreground, JSON.stringify({ ...base, frames: [{ name: 'idle', layers: [layer('body', 0, '#f00'), layer('hat', 1, '#fff')] }] }));
+  for (const shared of [false, true]) {
+    const layers = [layer('ground', 1, '#0f0')];
+    if (shared) layers.push(layer('body', 2, '#ff0'));
+    await writeFile(ground, JSON.stringify({ ...base, name: 'ground', background: '#00f', frames: [{ name: 'ground', layers }] }));
+    const out = path.join(dir, 'look-' + shared + '.png');
+    const result = spawnSync(process.execPath, [path.join(root, 'bin/pixelbolt.js'), 'inspect', foreground,
+      '--layers', 'body', '--under', ground, '--scale', '1', '--out', out], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const png = decodePNG(await readFile(out)), gap = (png.width - 4) / 2;
+    const offset = (gap * png.width + gap) * 4;
+    assert.deepEqual([...png.data.subarray(offset, offset + 16)], [
+      255, 0, 0, 255, 0, 255, 0, 255, ...(shared ? [255, 255, 0, 255] : [0, 0, 255, 255]), 0, 0, 255, 255
+    ]);
+  }
+});
+
 test('--under is drawn under the --beside recipes too, never goes with --motion, and its file is never written over', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-under-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

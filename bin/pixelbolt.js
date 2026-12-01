@@ -372,9 +372,9 @@ const underOf = value => {
 };
 // The file a JSON option names, when its value is not the JSON itself.
 const optionFile = value => (value === undefined || String(value).trimStart().startsWith('{') ? undefined : value);
-async function readUnder(value, layerOptions) {
+async function readUnder(value) {
   const { file, frameName } = underOf(value);
-  const { document } = await readResolved(file, '--under'), other = renderProject(Object.hasOwn(COMPILERS, document?.format ?? '') ? COMPILERS[document.format](document).recipe : document, layerOptions);
+  const { document } = await readResolved(file, '--under'), other = renderProject(Object.hasOwn(COMPILERS, document?.format ?? '') ? COMPILERS[document.format](document).recipe : document);
   const frame = frameName === undefined ? other.frames[0] : other.frames.find(f => f.name === frameName);
   if (!frame) throw new Error(`--under ${file} has no frame ${JSON.stringify(frameName)}; its frames: ${other.frames.slice(0, 12).map(f => f.name).join(', ')}${other.frames.length > 12 ? ` and ${other.frames.length - 12} more` : ''}`);
   return { width: other.width, height: other.height, data: frame.data };
@@ -769,7 +769,7 @@ try {
         const { document } = await readResolved(file, '--beside');
         beside.push({ file, name: path.basename(file), recipe: Object.hasOwn(COMPILERS, document?.format ?? '') ? COMPILERS[document.format](document).recipe : document });
       }
-      const drawnWith = { ...(options.guides !== undefined && { guides: await readGuidesOption(options.guides) }), ...(options.under !== undefined && { under: await readUnder(options.under, layerOptions) }) };
+      const drawnWith = { ...(options.guides !== undefined && { guides: await readGuidesOption(options.guides) }), ...(options.under !== undefined && { under: await readUnder(options.under) }) };
       const metadata = compiled?.metadata ?? (options.metadata ? await readProject(options.metadata, '--metadata') : undefined);
       const referenceDoc = options.reference ? (await readResolved(options.reference, '--reference')).document : undefined;
       const reference = referenceDoc === undefined ? undefined : Object.hasOwn(COMPILERS, referenceDoc?.format ?? '') ? COMPILERS[referenceDoc.format](referenceDoc).recipe : referenceDoc;
