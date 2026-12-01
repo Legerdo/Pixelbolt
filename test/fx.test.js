@@ -690,6 +690,15 @@ test('a one-shot that still draws on its last frame is warned about, with what c
   const beside = compileEffects(effects({ frames: 6, emitters: [prop, { at: [12, 12], burst: 3, speed: [0.5, 1], life: 3, shapes: ['dot'] }] }));
   assert.deepEqual([beside.metadata.effects.burst.residue, beside.warnings], [0, undefined]);
   assert.ok(renderProject(beside.recipe).frames.at(-1).data.some(value => value), 'the prop is still drawn on the last frame');
+  const particle = { at: [10, 10], burst: 1, speed: 0, life: 6, shapes: ['dot'] };
+  for (const [behind, residue] of [[false, 1], [true, 0]]) {
+    const result = compileEffects(effects({ frames: 6, emitters: [prop, { ...particle, behind }] }));
+    assert.equal(result.metadata.effects.burst.residue, residue, 'only a visible particle survives over the prop');
+  }
+  const stand = { ...prop, depth: 'between' };
+  const split = compileEffects(effects({ frames: 6, emitters: [stand, { ...particle, depth: 'back' }] }));
+  assert.equal(split.metadata.effects.burst.residue, 0);
+  assert.equal(split.metadata.effects['burst-back'].residue, 1, 'the back still draws its particle without the stand-in');
   const late = compileEffects(effects({ frames: 6, emitters: [prop, { at: [4, 4], burst: 1, speed: 0, life: 6, shapes: ['dot'] }] }));
   assert.equal(late.metadata.effects.burst.residue, 1);
   assert.match(late.warnings[0], /burst still draws 1 pixel on its last frame \(frame 5\), so it is cut off where the effect ends\. What can be there: emitters\[1\], born in frame 0 and living up to 6 frames, so drawn through frame 5\./);

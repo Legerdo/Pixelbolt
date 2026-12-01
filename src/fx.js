@@ -678,10 +678,8 @@ function simulate(effect, context) {
     if (count) mark(e, born, q.x + ox, q.y + oy);
   };
   const layered = emitters.some(e => e.behind);
-  // kept: what a one-shot's last frame shows of the sprites it draws (a prop, a stand-in, an animation played frame for
-  // frame), which is not something the effect left behind (the residue review). A release has taken its sprite apart
-  // by then.
-  let counted = null, kept = null;
+  // For the residue review, retain the sprite-only version of a last-frame grid before its particles are added.
+  let counted = null, finalSprites = null;
   const end = total + (loop ? 1 : 0);
   for (let t = 0; t < end; t++) {
     // recording: one of the effect's own frames; the frame after a loop's last is drawn but not counted.
@@ -751,12 +749,6 @@ function simulate(effect, context) {
     // Draw oldest first, with `behind` emitters' particles under everyone else's. Particles partly off the canvas are
     // cropped into grid operations and trails keep only their on-canvas pixels, so nothing clips.
     const sheets = drawing ? emitters.map((e, index) => (e.sprite && (e.sprite.draw || e.pixel) ? sheet(e, index, t) : null)) : null;
-    if (drawing && !loop && t === total - 1) emitters.forEach((e, index) => {
-      if (!e.sprite?.draw || !sheets[index]?.any) return;
-      kept ??= new Uint8Array(width * height);
-      const { chars } = sheets[index];
-      for (let c = 0; c < chars.length; c++) if (chars[c]) kept[c] = 1;
-    });
     // What is left of a solid sprite, before its own pixel particles are drawn into its sheet.
     if (drawing && solids) for (const index of solid) {
       if (!sheets[index]?.any) continue;
@@ -829,9 +821,20 @@ function simulate(effect, context) {
         if (!s?.any) return;
         let x0 = width, y0 = height, x1 = -1, y1 = -1;
         for (let c = 0; c < s.chars.length; c++) if (s.chars[c]) { const x = c % width, y = (c - x) / width; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-        const rows = [];
-        for (let y = y0; y <= y1; y++) { let row = ''; for (let x = x0; x <= x1; x++) { const code = s.chars[y * width + x]; row += code ? String.fromCharCode(code) : '.'; } rows.push(row); }
-        const grid = { op: 'grid', x: x0, y: y0, rows };
+        const gridFrom = chars => {
+          const rows = [];
+          for (let y = y0; y <= y1; y++) {
+            let row = '';
+            for (let x = x0; x <= x1; x++) row += chars[y * width + x] ? String.fromCharCode(chars[y * width + x]) : '.';
+            rows.push(row);
+          }
+          return { op: 'grid', x: x0, y: y0, rows };
+        };
+        const grid = gridFrom(s.chars);
+        if (!loop && t === total - 1 && e.sprite?.draw) {
+          const bare = e.pixel ? sheet(e, index, t) : s;
+          if (bare.any) (finalSprites ??= new Map()).set(grid, bare === s ? grid : gridFrom(bare.chars));
+        }
         props.add(grid);
         if (e.depth === 'between') between[t - first].push(grid);
         else (e.depth === 'back' ? leadingBack : leading)[e.behind].push(grid);
@@ -899,7 +902,7 @@ function simulate(effect, context) {
   if (crowded) overcrowded();
   // The next cycle's first frame, drawn as the recorded ones are, for the seam review only.
   const next = loop ? { output: output.pop(), behind: behind.pop(), back: { output: back.output.pop(), behind: back.behind.pop() }, between: between.pop(), blobs: blobs.pop(), solid: solids ? solids.pop() : null } : null;
-  return { output, behind, back, between, blobs, next, operations, culled, stats, cues, props, solids, kept, released, shareHolds, byFrame };
+  return { output, behind, back, between, blobs, next, operations, culled, stats, cues, props, solids, finalSprites, released, shareHolds, byFrame };
 }
 
 // The frames compile --frames n keeps of an animation of F frames, as resize.js keepFrames thins it: all of them when
@@ -1739,12 +1742,11 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
       }
       const empty = () => Array.from({ length: count }, () => []);
       const run = emitters.length ? simulate({ frames: count, loop, seed, emitters, view, solid: shine?.solid }, context)
-        : { output: empty(), behind: empty(), back: { output: empty(), behind: empty() }, between: empty(), blobs: empty(), operations: 0, culled: 0, stats: [], cues: Array.from({ length: count }, () => ({})), props: new WeakSet(), solids: null, kept: null,
+        : { output: empty(), behind: empty(), back: { output: empty(), behind: empty() }, between: empty(), blobs: empty(), operations: 0, culled: 0, stats: [], cues: Array.from({ length: count }, () => ({})), props: new WeakSet(), solids: null, finalSprites: null,
           next: loop ? { output: [], behind: [], back: { output: [], behind: [] }, between: [], blobs: [], solid: null } : null };
       simulated.spent += run.operations;
       simulated.by.set(base, (simulated.by.get(base) ?? 0) + run.operations);
       if (shapes) for (const layer of shapes.layers) if (layer.cue && !Object.hasOwn(run.cues[layer.t0], layer.cue)) run.cues[layer.t0][layer.cue] = [Math.floor(layer.at[0] + 0.5), Math.floor(layer.at[1] + 0.5)];
-      if (!loop) ending.set(name, { stays, kept: run.kept, reach: stays ? [] : reaching(emitters, shapes, count) });
       const spawned = run.stats.reduce((sum, s) => sum + s.spawned, 0);
       if (spawned > LIMITS.spawned) {
         // The release that spawned the most is the one to lower, when it spawned most of them.
@@ -1804,6 +1806,15 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
         if (tape) memory.replay = null;
         return frame;
       });
+      if (!loop) {
+        const end = { stays, reach: stays ? [] : reaching(emitters, shapes, count) };
+        if (run.finalSprites) {
+          // Keep the real drawing order for the whole frame and each part. The stand-in appears only in the whole.
+          const last = made.at(-1), spritesOf = ops => ops.filter(op => run.finalSprites.has(op)).map(op => run.finalSprites.get(op));
+          end.sprites = { whole: spritesOf(last.ops), ...(parts && { back: spritesOf(last.back), front: spritesOf(last.front) }) };
+        }
+        ending.set(name, end);
+      }
       // The frame after a loop's last, for the seam review; it takes its own painting budget and joins no animation.
       let after = null;
       if (loop) { const own = { spent: 0 }; after = opsAt(count, run.next, own); probed.spent += own.spent; }
@@ -1911,7 +1922,7 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
   const leftover = new Set();
   for (const [name, animation, effect] of reviewed) {
     const of = effect.turn?.of ?? name, length = animation.frames.length;
-    const end = ending.get(effect.part?.of ?? name), kept = end?.kept;
+    const end = ending.get(effect.part?.of ?? name);
     // What the review keeps of the frames as they go by: the first and the last, a loop's largest step from one frame
     // to the next, and for a whole effect (not a part) each frame's light and what it draws on the canvas's edges.
     let first = null, last = null, largest = 0;
@@ -1926,7 +1937,16 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
       const count = onEdges(frame);
       for (const side of EDGE_SIDES) if (count[side]) { const e = (edges[side] ??= { pixels: 0, frames: [k, k] }); e.pixels = Math.max(e.pixels, count[side]); e.frames[1] = k; }
     });
-    const residue = () => { let n = 0; for (let i = 3, c = 0; i < last.length; i += 4, c++) if (last[i] && !(kept && kept[c])) n++; return n; };
+    const residue = () => {
+      const ops = end?.sprites?.[effect.part?.side ?? 'whole'];
+      let sprites;
+      if (ops?.length) renderRuns([{ name: 'background', ops }], data => { sprites = data; });
+      let count = 0;
+      for (let i = 0; i < last.length; i += 4) {
+        if (last[i + 3] && (!sprites || last[i] !== sprites[i] || last[i + 1] !== sprites[i + 1] || last[i + 2] !== sprites[i + 2] || last[i + 3] !== sprites[i + 3])) count++;
+      }
+      return count;
+    };
     // A part (what goes behind a character, or in front) is reviewed with its whole effect; it gets its own residue or seam.
     if (effect.part) {
       if (animation.loop === false) effect.residue = residue();
