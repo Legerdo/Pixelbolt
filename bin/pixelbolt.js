@@ -125,11 +125,13 @@ const HELP = `Pixelbolt — text to pixels, without dependencies
                                            into ~/.claude/skills (Claude Code), ./.claude/skills with --project, or
                                            a skills folder you name; its commands run npx -y pixelbolt@<this version>
 
-Options: --force allows overwriting exported files, and removes an earlier export's frames the new one no longer has. No command writes over a file it reads, however the path is spelled (patch may save over the recipe it edits). '-' reads JSON from stdin, for one input a call. An option is given once; a list goes in one value, separated by commas.
+Options: '-' reads JSON from stdin, for one input a call. An option is given once; a list goes in one value, separated by commas.
+--force allows overwriting exported files, and removes an earlier export's frames the new one no longer has. No command writes over a file it reads, however the path is spelled (patch may save over the recipe it edits).
 --embed-recipe on render or scene embeds the resolved recipe in exported PNGs (not scene asset passes).
 render and scene reply with their folder once and the files in it to deliver, with frames/<frame name>.png standing
 for each frame (and, past 16, animations/<animation name>.png for each animation) and without what the preview page
-runs on (its scripts, README.txt); --list-files lists every file. compile, autotile and import save their metadata only with --metadata <new.json>.
+runs on (its scripts, README.txt); --list-files lists every file.
+compile, autotile and import save their metadata only with --metadata <new.json>.
 Palette references ({"$ref": "palette.json"}), scene asset files and a normals source's recipe resolve from the
 input file's folder.
 Inspect: --frames a,b or --animation name (one or the other) picks cells (* and ? in a name match frames: --frames 'flash-*');
@@ -237,7 +239,8 @@ function asksForHelp(args) {
   return false;
 }
 // The notes under the usage list, by the words each starts with, and the commands each is about (null: every one).
-const NOTES = [['Options:', null], ['--embed-recipe on render', ['render', 'scene']], ['render and scene reply', ['render', 'scene', 'compile', 'autotile', 'import']],
+const NOTES = [['Options:', null], ['--force allows', Object.keys(OPTIONS).filter(command => OPTIONS[command].includes('force'))],
+['--embed-recipe on render', ['render', 'scene']], ['render and scene reply', ['render', 'scene']], ['compile, autotile and import save', ['compile', 'autotile', 'import']],
 ['Palette references', null], ['Inspect:', ['inspect']], ['Patch accepts', ['patch']], ['GIF keeps', ['gif', 'render']], ['gif-frames reads', ['gif-frames']],
 ['Sequence writes', ['sequence']], ['Command results', null], ['Patch: --changes', ['patch']], ['Build reads', ['build']]];
 function unknownCommand(command) {

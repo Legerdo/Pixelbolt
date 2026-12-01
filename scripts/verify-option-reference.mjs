@@ -28,6 +28,18 @@ function checkDescriptions(tools) {
   assert.deepEqual(missing, [], 'Describe the following named options in tools/list');
 }
 
+function forceHelp() {
+  const usage = runCLI(['help'], dir).stdout;
+  const commands = new Set([...usage.matchAll(/^  pixelbolt ([a-z][a-z-]*)\b/gm)].map(match => match[1]));
+  for (const command of commands) {
+    if (command === 'help') continue;
+    const help = runCLI([command, '--help'], dir);
+    assert.equal(help.status, 0, help.stderr);
+    const supported = !['validate', 'preview', 'mcp', 'schema', 'share', 'version'].includes(command);
+    assert.equal(help.stdout.includes('--force allows overwriting'), supported, command + ' force guidance');
+  }
+}
+
 async function sceneTime() {
   await writeFile(path.join(dir, 'scene.json'), JSON.stringify(scene));
   const times = [undefined, 0, 0.5, -1, 60000, 60001];
@@ -65,6 +77,7 @@ async function sceneTime() {
 }
 
 try {
+  forceHelp();
   await sceneTime();
   console.log('Scene time agrees across the CLI, MCP schema and rendered output.');
 } finally { await rm(dir, { recursive: true, force: true }); }
