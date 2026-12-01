@@ -6,6 +6,8 @@ import { decodePNG, importPNG } from '../src/import.js';
 import { encodePNG } from '../src/png.js';
 import { patchRecipe } from '../src/patch.js';
 import { compilePoses, compileNormals } from '../src/authoring.js';
+import { compileFluid, createLiveFluid } from '../src/fluid.js';
+import { compileEffects } from '../src/fx.js';
 import { compileBodies } from '../src/bodies.js';
 import { compileCrystals } from '../src/crystal.js';
 import { compilePowder } from '../src/powder.js';
@@ -29,6 +31,32 @@ test('320x180 and 640x360 animations render and export, every frame at its size'
     assert.deepEqual([sheet.width, sheet.height], [2 * width, height]);
     assert.ok(bundle.files.has('animations/default.png'));
   }
+});
+
+test('fluid grids and emitter groups give working ways to deliver a larger effect', async () => {
+  const fluid = {
+    format: 'pixelforge-fluid', version: 1, name: 'smoke', width: 8, height: 129, palette: { w: '#fff' },
+    effects: { smoke: { frames: 2, emitters: [{ at: [4, 4], radius: 2, burst: 1, density: 1 }], look: [{ field: 'density', colors: ['w'], thresholds: [0.1] }] } }
+  };
+  for (const run of [compileFluid, createLiveFluid]) {
+    assert.throws(() => run(fluid), /fluid\.height: .*smaller simulation grid.*sheet\.scale/);
+    assert.throws(() => run({ ...fluid, height: 8, width: 129 }), /fluid\.width: .*smaller simulation grid.*sheet\.scale/);
+  }
+  const { recipe } = compileFluid({ ...fluid, height: 128, sheet: { scale: 2 } });
+  const frame = decodePNG((await createBundle(recipe)).files.get('frames/smoke-0.png'));
+  assert.deepEqual([frame.width, frame.height], [16, 256]);
+  assert.ok(frame.data.some((byte, index) => index % 4 === 3 && byte > 0));
+
+  const emitter = { at: [4, 4], burst: 1, life: 1, shapes: ['dot'] };
+  const family = [{ ...emitter, name: 'root' }, { from: 'root', when: 'death', burst: 1, life: 1, shapes: ['dot'] }];
+  const others = Array(15).fill(emitter);
+  const fx = { format: 'pixelforge-fx', version: 1, name: 'sparks', width: 8, height: 8,
+    palette: { w: '#fff' }, symbols: { dot: ['w'] }, effects: { all: { frames: 4, emitters: [...others, ...family] } } };
+  assert.throws(() => compileEffects(fx), /fx\.effects\.all\.emitters: .*split independent groups.*child with its parent/);
+  const split = compileEffects({ ...fx, effects: { sparks: { frames: 4, emitters: others }, flash: { frames: 4, emitters: family } } });
+  assert.deepEqual(Object.keys(renderProject(split.recipe).animations), ['sparks', 'flash']);
+  assert.equal(split.metadata.effects.sparks.emitters.reduce((n, e) => n + e.spawned, 0), 15);
+  assert.deepEqual(split.metadata.effects.flash.emitters.map(e => e.spawned), [1, 1]);
 });
 
 test('a sheet keeps 8 columns up to 512-wide frames, and fewer for wider ones so it stays within 4096', () => {

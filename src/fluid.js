@@ -554,6 +554,11 @@ function simulate(effect, context) {
   };
 }
 
+function gridSide(value, path) {
+  if (Number.isInteger(value) && value > 128) fail(path, 'expected an integer from 4 to 128; use a smaller simulation grid and increase sheet.scale for a larger export');
+  return integer(value, path, 4, 128);
+}
+
 // Reads a whole source and checks it as compileFluid does. Each effect is read in turn, checked against the frame
 // limit, and passed to `each(name, effect, { width, height, path })`, which returns its frames' operations (or null to
 // leave them empty, as a live runner does). The renderer then checks the recipe, so a live runner gets every check
@@ -564,7 +569,7 @@ function buildRecipe(source, each) {
   sourceVersion(source, 'fluid');
   const palette = source.palette ?? {};
   if (!isObject(palette)) fail('fluid.palette', 'expected a palette object');
-  const width = integer(source.width, 'fluid.width', 4, 128), height = integer(source.height, 'fluid.height', 4, 128);
+  const width = gridSide(source.width, 'fluid.width'), height = gridSide(source.height, 'fluid.height');
   const subpixels = readSubpixels(source.subpixels, 'fluid', width, height, source.effects);
   const symbols = source.symbols ?? {};
   if (!isObject(symbols)) fail('fluid.symbols', 'expected named symbols for obstacles');

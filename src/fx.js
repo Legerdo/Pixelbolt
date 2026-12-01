@@ -1693,7 +1693,10 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
         loopNotes.push(`${path}.layers[${i}]: this ${layer.kind} spans the loop, so ${[...(keys.length ? [`its ${keys.join(' and ')} keys must end where they start`] : []), ...(layer.seams.includes('reveal') ? ['a reveal draws it on again every cycle (leave reveal out)'] : [])].join(', and ')}; otherwise the loop jumps`);
       });
       const list = effect.emitters ?? (layered ? [] : undefined);
-      try { if (!Array.isArray(list) || (!list.length && (!layered || effect.emitters !== undefined)) || list.length > LIMITS.emitters) fail(`${path}.emitters`, `expected 1–${LIMITS.emitters} emitters; leave emitters out for an effect of shape layers only`); }
+      try {
+        if (Array.isArray(list) && list.length > LIMITS.emitters) fail(`${path}.emitters`, `expected 1–${LIMITS.emitters} emitters per effect; split independent groups into named effects, keeping each child with its parent, and draw the animations together`);
+        if (!Array.isArray(list) || (!list.length && (!layered || effect.emitters !== undefined))) fail(`${path}.emitters`, `expected 1–${LIMITS.emitters} emitters; leave emitters out for an effect of shape layers only`);
+      }
       catch (error) { note(error, at => at === `${path}.emitters`); continue effects; }
       const emitters = [];
       list.forEach((emitter, i) => {
