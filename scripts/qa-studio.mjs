@@ -1557,6 +1557,44 @@ try {
     });
   }
 
+  await check('a rejected Open project preserves the editor and a slower earlier file cannot replace a later choice', async () => {
+    const page = await openPage();
+    try {
+      await page.goto(origin + '/'); await ready(page);
+      const { root: { nodeId } } = await page.page('DOM.getDocument');
+      const file = await page.page('DOM.querySelector', { nodeId, selector: '#file' });
+      const folder = path.join(kept, 'open-project-order');
+      await mkdir(folder);
+      const original = await page.evaluate("document.querySelector('#source').value");
+      const open = async (name, edit) => {
+        const filename = path.join(folder, name + '.json');
+        await writeFile(filename, JSON.stringify({ ...JSON.parse(original), name, ...edit }), { flag: 'wx' });
+        await page.page('DOM.setFileInputFiles', { files: [filename], nodeId: file.nodeId });
+      };
+      await open('unusable-size', { width: 0 });
+      await page.until("!document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes('width')", 'the invalid size to be reported');
+      const rejected = await page.evaluate("document.querySelector('#toast').textContent");
+      assert.equal(await page.evaluate("document.querySelector('#source').value"), original);
+      assert.equal(await page.evaluate("document.querySelector('#export').disabled"), false);
+      await page.evaluate(`(() => {
+        const read = File.prototype.text;
+        File.prototype.text = async function() {
+          const text = await read.call(this);
+          if (this.name === 'earlier-file.json') await new Promise(resolve => { window.finishEarlierFile = resolve; });
+          return text;
+        };
+      })()`);
+      await open('earlier-file');
+      await page.until("typeof finishEarlierFile === 'function'", 'the earlier file read to be held');
+      await open('later-file');
+      await page.until("document.querySelector('#project-name').textContent === 'Later file'", 'the later file to open');
+      await page.evaluate("finishEarlierFile(); new Promise(resolve => setTimeout(resolve, 0))");
+      const keptName = await page.evaluate("JSON.parse(document.querySelector('#source').value).name");
+      assert.deepEqual({ keptName, namedFailure: rejected.includes('unusable-size.json'), recovery: /open.*again/i.test(rejected) },
+        { keptName: 'later-file', namedFailure: true, recovery: true });
+    } finally { await page.close(); await studio.page('Page.bringToFront'); }
+  });
+
   console.log('Playground');
   await walkPlayground({ check, openPage, root, app: options.app, origins });
 

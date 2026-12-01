@@ -341,7 +341,8 @@ function offerDraft(next) {
     ? `A draft of ${offer.name}, last edited ${when}, is kept in this browser. Until you choose, new edits are not kept as a draft.`
     : `A draft of ${offer.name} from another tab, last edited ${when}, is kept in this browser.${more ? ` ${more} more from other tabs ${more === 1 ? 'is' : 'are'} offered after it.` : ''}`;
 }
-let activeExample;
+// Startup may show its default while a file is being read. Only a newer user choice supersedes that file.
+let activeExample, openSelection = 0;
 function selectExample(file) {
   activeExample = file;
   document.querySelectorAll('.example').forEach(button => button.classList.toggle('active', button.dataset.file === file));
@@ -352,16 +353,17 @@ function setSource(value, exampleFile) {
   selectExample(exampleFile);
   compile(); playState();
 }
-async function loadExample(example) {
+async function loadExample(example, initial = false) {
   if (!mayReplace()) return;
+  const selection = initial ? openSelection : ++openSelection;
   const version = ++loadVersion, asked = source.value;
   try {
     const response = await fetch(`/examples/${example.file}.json`);
     if (!response.ok) throw new Error(`Could not load example: HTTP ${response.status}`);
     const value = await response.json();
     // The answer above was for the recipe as it was then: what was typed while the example loaded is asked about too.
-    if (version === loadVersion && (source.value === asked || mayReplace())) setSource(value, example.file);
-  } catch (error) { toast(error.message); }
+    if (selection === openSelection && version === loadVersion && (source.value === asked || mayReplace())) setSource(value, example.file);
+  } catch (error) { if (selection === openSelection && version === loadVersion) toast(error.message); }
 }
 function setMode(next) {
   mode = next;
@@ -481,15 +483,21 @@ $('guide-close').addEventListener('click', () => $('guide').close());
 $('open').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', async () => {
   const file = $('file').files[0]; if (!file) return;
+  const selection = ++openSelection;
   try {
     if (file.size > MAX_REQUEST_BYTES) throw new Error(`Choose a project no larger than ${MAX_REQUEST_BYTES / (1024 * 1024)} MiB.`);
-    const value = JSON.parse((await file.text()).replace(/^\uFEFF/, '')); renderProject(compileSource(value).recipe);
+    const text = await file.text();
+    if (selection !== openSelection) return;
+    const value = JSON.parse(text.replace(/^\uFEFF/, '')); renderProject(compileSource(value).recipe);
     if (!mayReplace()) return;
     setSource(value); toast(`Opened ${file.name}`);
-  } catch (error) { toast(error.message); } finally { $('file').value = ''; }
+  } catch (error) {
+    if (selection === openSelection) toast(`Could not open ${file.name}: ${error.message.replace(/\.$/, '')}. Fix the file and open it again.`);
+  } finally { if ($('file').files[0] === file) $('file').value = ''; }
 });
 $('new').addEventListener('click', () => {
   if (!mayReplace()) return;
+  openSelection++;
   setSource({ version: 1, name: 'new-sprite', width: 16, height: 16, palette: { g: '#72b58d' }, frames: [{ name: 'idle', duration: 150, ops: [] }] });
   source.focus();
 });
@@ -545,7 +553,7 @@ $('frames-export').addEventListener('click', async () => {
 });
 $('draft-restore').addEventListener('click', () => {
   if (!mayReplace('Replace your edited recipe with the draft? Save JSON first if you want to keep it.')) return;
-  pendingStack = null; stackTools.reset(); loadVersion++; source.value = offer.text; dirty = true;
+  pendingStack = null; stackTools.reset(); loadVersion++; openSelection++; source.value = offer.text; dirty = true;
   // A closed tab's draft becomes this tab's: it is kept under this tab's id before the closed tab's copy goes.
   if (!ownOffer() && drafts.save(offer.text, offer.name)) drafts.forget(offer.id);
   // Other closed tabs' drafts stay kept and are offered on the next visit.
@@ -608,7 +616,7 @@ async function boot() {
     offerDraft(offers.shift());
   });
   // A sample, a file or a blank canvas chosen while the studio started is what was asked for last, so it stays.
-  await part(async () => { if (loadVersion !== asked) return; if (initial) setSource(initial); else await loadExample(examples[0]); });
+  await part(async () => { if (loadVersion !== asked) return; if (initial) setSource(initial); else await loadExample(examples[0], true); });
   source.readOnly = false; source.removeAttribute('aria-busy'); source.removeAttribute('placeholder');
   if (failure) { $('error').textContent = `The studio did not finish starting (${failure.message}). Reload the page to try again.`; $('error').hidden = false; }
   playState(); requestAnimationFrame(tick);
