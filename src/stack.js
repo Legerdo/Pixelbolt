@@ -288,9 +288,10 @@ function raster(model, view, angle, pose, budget) {
   const layered = model.translucent || model.geometry.facets.length > 0 || model.parts.length > 0;
   const fragments = layered ? stackFragments(width, height, model.alpha) : null;
   const tones = model.tones?.(angle);
-  const rows = [];
+  const rows = [], row = layered ? null : new Uint16Array(width);
   for (let py = 0; py < height; py++) {
-    const row = new Uint16Array(width).fill(46), sy = (py + .5 - anchor[1]) / resolution / squash;
+    if (row) row.fill(46);
+    const sy = (py + .5 - anchor[1]) / resolution / squash;
     for (let px = 0; px < width; px++) {
       const sx = (px + .5 - anchor[0]) / resolution;
       const ox = pivot[0] + .5 + sx * c * n + sy * s * n - top * vx;
@@ -330,7 +331,7 @@ function raster(model, view, angle, pose, budget) {
       }
     }
     if (visits > budget.left) fail('stack.headings', 'stack exceeds 96 million ray steps; use fewer headings or a lower resolution');
-    if (!layered) rows.push(String.fromCharCode(...row));
+    if (row) rows.push(String.fromCharCode.apply(null, row));
   }
   budget.left -= visits;
   if (!layered) return [{op:'grid', rows}];
