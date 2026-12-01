@@ -22,20 +22,22 @@ test('presets/cold allows all budgeted repetitions to finish and reports slow ru
   const preload = path.join(dir, 'observe-spawns.mjs');
   await writeFile(preload, `import cp from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
+const peaks = [80, 140, 90];
+let round = 0;
 cp.spawnSync = (command, args, options) => {
   const value = name => args[args.indexOf(name) + 1];
   const id = value('--child'), root = value('--root');
   if (id === 'baseline') return { status: 0, stdout: JSON.stringify({ id, root, peakRssMB: 1 }) };
   const runs = Number(value('--runs')), warmup = Number(value('--warmup')), ms = Number(process.env.PRESET_BENCH_TEST_MS);
   if (options.timeout <= ms * (runs + warmup)) return { error: new Error('timeout would kill a completed budgeted run') };
-  return { status: 0, stdout: JSON.stringify({ id, root, frames: 61, hash: 'identical-listing', ms: Array(runs).fill(ms), peakRssMB: 1 }) };
+  return { status: 0, stdout: JSON.stringify({ id, root, frames: 61, hash: 'identical-listing', ms: Array(runs).fill(ms), peakRssMB: peaks[round++] }) };
 };
 syncBuiltinESMExports();`);
   // 45 s: CI's runners list at 30 to 40 s, and at fifteen runs after three warm-ups 40 s filled the whole guard (P-196).
   // The case names its own counts; --runs and --warmup on the command line still win.
   for (const [ms, counts, runs, warmup] of [[17000, [], 3, 1], [20000, [], 3, 1], [21000, [], 3, 1], [45000, [], 3, 1], [21000, ['--runs', '2', '--warmup', '0'], 2, 0]]) {
     const reportFile = path.join(dir, `report-${ms}-${runs}.json`);
-    const { stdout } = await promisify(execFile)(process.execPath, ['--import', pathToFileURL(preload).href, bench, '--budgets', '--only', 'presets/cold', ...counts, '--json', reportFile], {
+    const { stdout } = await promisify(execFile)(process.execPath, ['--import', pathToFileURL(preload).href, bench, '--budgets', '--rounds', '3', '--only', 'presets/cold', ...counts, '--json', reportFile], {
       env: { ...process.env, PRESET_BENCH_TEST_MS: String(ms), GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: '' }
     });
     const report = JSON.parse(await readFile(reportFile, 'utf8')), result = report.cases['presets/cold'].B;
@@ -45,6 +47,8 @@ syncBuiltinESMExports();`);
     assert.equal(report.cases['presets/cold'].warmup, warmup);
     assert.equal(result.runsMs[0].length, runs);
     assert.equal(result.medianMs, ms);
+    assert.deepEqual(result.roundPeakRssMB, [80, 140, 90]);
+    assert.equal(result.peakRssMB, 90);
     assert.equal(result.budgetMs, 20000);
     assert.equal(result.withinBudget, ms <= 20000);
     if (ms > 20000) assert.match(stdout, new RegExp(`::warning title=Speed budget of presets/cold::.*\\(median of ${runs} runs\\), over its 20000 ms budget`));

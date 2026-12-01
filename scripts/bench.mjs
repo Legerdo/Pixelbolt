@@ -453,7 +453,9 @@ async function main() {
         const error = list.find(entry => entry.error)?.error;
         if (error) { summary[label] = { error }; failed = true; continue; }
         const medians = list.map(entry => median(entry.ms)), all = list.flatMap(entry => entry.ms), hashes = [...new Set(list.map(entry => entry.hash))];
-        summary[label] = { frames: list[0].frames, medianMs: round(median(medians), 6), minMs: round(Math.min(...medians), 6), maxMs: round(Math.max(...medians), 6), runMinMs: round(Math.min(...all), 6), runMaxMs: round(Math.max(...all), 6), peakRssMB: median(list.map(entry => entry.peakRssMB)), hash: hashes.length === 1 ? hashes[0] : hashes, runsMs: list.map(entry => entry.ms) };
+        // Keep the individual peaks alongside their median so a hard memory ceiling sees every process.
+        const peaks = list.map(entry => entry.peakRssMB);
+        summary[label] = { frames: list[0].frames, medianMs: round(median(medians), 6), minMs: round(Math.min(...medians), 6), maxMs: round(Math.max(...medians), 6), runMinMs: round(Math.min(...all), 6), runMaxMs: round(Math.max(...all), 6), peakRssMB: median(peaks), roundPeakRssMB: peaks, hash: hashes.length === 1 ? hashes[0] : hashes, runsMs: list.map(entry => entry.ms) };
         if (hashes.length > 1) failed = true;
       }
       report.cases[item.id] = summary;

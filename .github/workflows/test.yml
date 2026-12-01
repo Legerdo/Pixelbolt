@@ -5,6 +5,15 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      compare_limits:
+        description: Compare the five published work limits on native runners
+        type: boolean
+        default: false
+      baseline:
+        description: Baseline commit for a work-limit comparison
+        type: string
+        default: c41222eed6b1f984ad80cae2a47311b5d0292be9
   # release.yml runs the whole matrix on the tagged commit and publishes only if every job passes.
   workflow_call:
 
@@ -294,3 +303,44 @@ jobs:
       - run: node scripts/build-mcpb.mjs --check
       - run: node scripts/verify-mcpb.mjs dist/mcpb/pixelbolt.mcpb
       - run: npx --yes @anthropic-ai/mcpb@2.1.2 validate dist/mcpb/manifest.json
+
+  # Each runner alternates the two checkouts and preserves its raw measurements.
+  work_limits:
+    if: github.event_name == 'workflow_dispatch' && inputs.compare_limits
+    name: Work limits / ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 20 }
+          - { os: ubuntu-latest, node: 22 }
+          - { os: ubuntu-latest, node: 24 }
+          - { os: windows-latest, node: 24 }
+          - { os: ubuntu-24.04-arm, node: 24 }
+          - { os: macos-latest, node: 24 }
+          - { os: macos-26-intel, node: 24 }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: baseline
+          ref: ${{ inputs.baseline }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Compare complete outputs and measure time and peak memory
+        working-directory: candidate
+        run: node scripts/bench.mjs --compare ../baseline --only fluid/work-400000000,bodies/work-400000000,powder/work-200000000,fx/work-80000,sequence/bodies-500000000 --json ../limits.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: limits-${{ matrix.os }}-node-${{ matrix.node }}
+          path: limits.json
+          if-no-files-found: error
