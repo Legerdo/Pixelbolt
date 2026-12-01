@@ -85,7 +85,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Preview rejects a file containing `null`, `false`, zero or an empty JSON string before starting Studio. Running preview without a file still opens a blank project.
 - A build that cannot replace an output identifies the affected file and tells how to retry in a writable location.
 - Closing an MCP connection after the last tool result lets the idle worker exit normally.
-- CI checks the error reply and the complete output folder for 194 failure cases across every CLI command and MCP tool.
+- CI checks the error reply and the complete output folder for 196 failure cases across every CLI command and MCP tool.
 - Canvas heading lookups now reject animation names absent from the atlas, including names inherited from JavaScript objects.
 - A short option such as `init -f` now names the supported spelling and gives an explicit path for a filename beginning with a dash.
 - MCP checks every listed boolean option before running the tool and names the option when a client sends text.

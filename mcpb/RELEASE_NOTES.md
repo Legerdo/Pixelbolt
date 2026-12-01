@@ -1,11 +1,11 @@
 # 0.23.0
 
-Build a whole project's art from one manifest, get the skill from the same server that gives the tools, and trust what the docs and the errors say: every documented command and MCP call is now run in CI, a command that fails leaves your files as they were, and a mistyped option is refused instead of ignored.
+Build a whole project's art from one manifest, get the skill from the same server that gives the tools, and trust what the docs and the errors say: the documented commands and MCP calls are now run in CI, a command that fails leaves your files as they were, and an option that was silently ignored is now refused.
 
 - **Project builds:** `pixelbolt build --init` in a folder of recipes and sources writes `pixelbolt.build.json`; choose sheet, bundle, still PNG or GIF outputs in it, and `pixelbolt build` rebuilds only what changed and records the hashes in `pixelbolt.build.lock.json`. `pixelbolt build --check` reports stale or missing outputs in CI and changes nothing. [Build guide](https://github.com/skulitom/Pixelbolt/blob/main/docs/game-integration.md#build-every-asset-from-a-manifest)
 - **The skill over MCP:** `pixelbolt mcp` hands the pixel art skill to clients that support MCP's Skills extension (2026-07-28), so one server gives an agent the tools and the skill. `--no-skill` turns it off; the plugins pass it because they already carry the skill.
 - **Documented calls run as written:** the commands and MCP calls in the README, the guides, the public index, the help topics and the skill are run by a CI check, and what it found is fixed: walkthroughs that opened a file they had not made, examples missing an input or an output folder, and replies described as fuller than they are.
-- **A failed command leaves your files alone:** a failed `patch --force`, a failed forced sequence, scene or sprite bundle, a build that cannot save its lockfile and a failed skill update all restore what was there. Over MCP, a cancelled, timed-out or out-of-space render removes its partial export, and a lost worker no longer takes the server down. CI checks the error reply and the whole output folder for 194 failure cases across every CLI command and MCP tool.
+- **A failed command leaves your files alone:** a failed `patch --force`, a failed forced sequence, scene or sprite bundle, a build that cannot save its lockfile and a failed skill update all restore what was there. Over MCP, a cancelled, timed-out or out-of-space render removes its partial export, and a lost worker no longer takes the server down. CI checks the error reply and the whole output folder for 196 failure cases across every CLI command and MCP tool.
 - **Errors that say what to do:** unknown options, missing values, missing inputs, blocked outputs, malformed edit lists and unknown MCP tools name the thing at fault and the next step. `pixelbolt version` and `pixelbolt --version` print the version.
 - **MCP:** clients on 2025-03-26 can send batches; a malformed `params`, a fractional request id and bad client information at initialization get precise errors; a cold preset listing that reaches the tool deadline returns the whole catalog with what it has measured.
 - **Imports keep more:** importing a Pixelbolt sheet and atlas keeps attachment points, tile properties, collision polygons, directional headings and a pivot outside the frame, and a set of stills stays a set of stills.
@@ -14,8 +14,8 @@ Build a whole project's art from one manifest, get the skill from the same serve
 - **Presets:** searching for `torch` or `campfire` says what the small presets lack and names `wall-torch` and `campfire-stones`.
 
 Changed since 0.22.0, check before upgrading:
-- Every shipped example, golden hash and the figure baseline is byte for byte what 0.22.0 had: nothing drawn has moved. PNG files can differ in size (the Up filter); their decoded pixels do not.
-- Refused now, where 0.22.0 ignored or accepted it: over MCP, text sent for a boolean option, a wrong JSON type anywhere in a tool's options (nested ones and scene and simulation sequences included), `arguments: null` sent explicitly, and `overwrite` on `pixel_render` without `saveAs`; in the CLI, `--force` on `inspect`, `patch`, `presets` and `compile` when they only print, `--list-files` on a single scene image, misspelled options on a scene GIF, an image filename for source JSON on `init` and `presets --out`, and `--help` on an unknown command.
+- Every shipped example, golden hash and the figure baseline is byte for byte what 0.22.0 had, so no recipe, preset or scene draws differently. Exported PNG and APNG files can differ in their bytes and size (the Up filter), so re-exported assets may show as changed in version control; their decoded pixels do not.
+- Refused now, where 0.22.0 ignored or accepted it: over MCP, text sent for a boolean option, a wrong JSON type anywhere in a tool's options (nested ones and scene and simulation sequences included), `arguments: null` sent explicitly, a fractional request id, a `params` that is not an object, invalid client information or capabilities at initialization, and `overwrite` (even `false`) on `pixel_render` without `saveAs`; in the CLI, `--force` on `inspect`, `patch`, `presets` and `compile` when they only print, `--list-files` on a single scene image, misspelled options on a scene GIF, an image filename for source JSON on `init` and `presets --out`, and `--help` on an unknown command.
 - `pixelbolt validate a.json b.json` sends its whole report to stderr when any file fails; 0.22.0 printed it on stdout. The exit status is unchanged.
 - A tile set without named animations no longer gets GIFs when rendered, and trimming one keeps its stills instead of inventing an animation.
 - Autotile schemas require the even tile sizes the compiler always required, and the published schemas refuse reserved device names for output files.
@@ -28,17 +28,15 @@ Known issues:
 - A slice sheet (`compile --slices`) leaves out moving parts, animations, facets and paths, and says so: those play from the baked frames.
 - A stack on a map's grid (`cell`) is baked about 1.4 times wider than its slices stack at run time, so bake what stands on a map and stack what turns freely.
 - On a canvas, a run-time stack turned between quarter turns has soft outer edges below scale 3. At quarter turns it is the baked frame pixel for pixel.
-- `compile --slices` is refused when the stack's baked frames would not fit a recipe, though the slices would: give the source a lower `resolution` or one heading for that compile.
 - A stack's sockets do not carry one another, a part cannot be hidden for a frame, and facets and paths take no shade from `ramps`. Studio plays parts and animations but does not edit them.
 - An iso tilemap with `heights`, or one sorted among the placements, reaches Tiled as tile objects, not a tile layer. The isometric Godot TileSet has plain tiles and no terrains, and `scene.tscn` draws the scene from baked planes, not a `TileMapLayer`.
 - A scene placement that moves is placed by pixels, not by cell.
 - A forced re-export that drops the normal pass leaves `<name>.canvas.tres`, `<name>.normal.png` and `<name>.normal_y_up.png` in the folder: a TileSet or SpriteFrames saved in Godot may still use them, so delete them by hand if nothing does.
 - In Godot's `scene.tscn`, a placement that moves, follows `sequence` cues or changes anchor between frames is drawn as it is at the scene's start; the export warns and names it.
 - Pose, bodies, crystal, normals and falling-sand sources keep 256 pixels a side, and fluid and wave sources 128.
-- Where an effect is too long for its frame total, following the reply's "own frames" route can end in a second refusal about an emitter's `start`, and its "once the loop has N frames" route in a particle limit.
+- Where an effect is too long for its frame total, following the reply's "once the loop has N frames" route can end in a particle limit.
 - Light on a screen-sized effect is slow to compile: 640 × 360 over 256 frames takes about half a minute.
-- Hand-drawn recipes have no `shine`, and a fluid one-shot that is cut off is not warned about. The one-shot warning does not see a particle still drawn over a sprite the effect draws.
-- In a shell, `pixelbolt help <schema part>` prints indented JSON, so a part that is under 12 KB over MCP can pass that there (`help terrain` is 19 KB).
+- Hand-drawn recipes have no `shine`, and a fluid one-shot that is cut off is not warned about.
 - A one-row sheet wider than 16,384 pixels (`--columns` with 1024-wide frames) can't be imported again.
 - The particle examples in `effects.fx.json` (sparks, dust, leaves, shards) still end with a few pixels on screen.
 - Scenes with `breaks`, liquids with bodies stacked in them, the plasma presets' arcs and every falling-sand scene play out differently from 0.16.0: review before re-rendering a piece published from 0.16.0 or earlier.
