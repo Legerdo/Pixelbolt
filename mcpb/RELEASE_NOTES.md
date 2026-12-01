@@ -1,30 +1,28 @@
-# 0.22.0
+# 0.23.0
 
-Text in Cyrillic, Japanese kana, Korean Hangul and common CJK ideographs; scenes made straight from source files, with normal passes derived in place and dithered light; and two more four-direction characters, shown together in a lit camp scene.
+Build a whole project's art from one manifest, get the skill from the same server that gives the tools, and trust what the docs and the errors say: every documented command and MCP call is now run in CI, a command that fails leaves your files as they were, and a mistyped option is refused instead of ignored.
 
-- **Text in more scripts:** `text` draws Cyrillic (Russian and Ukrainian), Hiragana and Katakana with voiced and small forms, all 11,172 modern Hangul syllables and 165 ideographs of game menus, and common full-width punctuation (、。「」！？). Hangul and ideographs are drawn in a 9×9 cell, so every syllable is a picture of its own. Latin text lays out as before, and a character the font lacks is still an error that names it.
-- **Two more four-direction characters:** the `four-way-mage` (with `cast-down`) and `four-way-ranger` (with `aim-right` and `aim-left`) presets walk in four directions, as `four-way-knight` does. Start from `pixelbolt presets four-way-mage --out mage.poses.json`.
-- **A lit camp scene:** `examples/camp-clearing.scene.json` puts the three characters, a meadow clearing and the campfire fluid under flickering firelight, every asset a source file named as it is.
-- **Scenes from sources:** a scene asset may be a poses, autotile, fx, fluid, wave, crystal, powder or bodies source, as a file, inline or a source revision; `pixel_scene`, `scene` and `gif <scene>` compile it first.
-- **Normal passes in place:** a scene asset's `normal` takes a `pixelforge-normals` source and, without `recipe`, derives it from the asset's own drawing. A normals source's `recipe` may be a source file (`pixel_compile`, `pixel_render` with `normal`), and `detail: {"amount", "ignore"}` keeps outlines and eyes flush on the rounded surface.
-- **Dithered scene light:** `lighting.dither` and `lighting.pattern` feather the bands of scene light into each other with no new colours; the pattern holds still under a camera pan.
-- **Colour counts for GIFs:** `pixel_scene` replies with `colors`, and a scene GIF refused for passing 256 colours in a frame says how many come from the drawing, from the lighting and from translucent placements, and what to change.
-- **Repeating fluid emitters:** an emitter's `repeat` fires its burst or window every `repeat` frames.
-- **Several files in one validate:** `pixelbolt validate a.json b.json …` replies with an entry for each file and exits 1 when any fails.
-- **Fixes:** `gif -` takes a scene on stdin; `gif` on a source file and `inspect --reference` with one no longer stop with `project.format: unknown field`; a liquid with `heat` and a `strand` layer, a thin polygon body with `subpixels` and a one-cell-wide iso stack with `cell` compile; a before and after image of two large frames fits one PNG; `frames` that merges past 60 seconds holds the frame at 60,000 ms with a warning.
-- **MCP fixes:** wrong `data`, `path` and `beside` arguments, and a source revision where a recipe revision belongs, get errors that name the argument; `pixel_inspect` with `beside` previews the comparison in MCP Apps; revisions save where the output folder cannot make hard links.
+- **Project builds:** `pixelbolt build --init` in a folder of recipes and sources writes `pixelbolt.build.json`; choose sheet, bundle, still PNG or GIF outputs in it, and `pixelbolt build` rebuilds only what changed and records the hashes in `pixelbolt.build.lock.json`. `pixelbolt build --check` reports stale or missing outputs in CI and changes nothing. [Build guide](https://github.com/skulitom/Pixelbolt/blob/main/docs/game-integration.md#build-every-asset-from-a-manifest)
+- **The skill over MCP:** `pixelbolt mcp` hands the pixel art skill to clients that support MCP's Skills extension (2026-07-28), so one server gives an agent the tools and the skill. `--no-skill` turns it off; the plugins pass it because they already carry the skill.
+- **Documented calls run as written:** the commands and MCP calls in the README, the guides, the public index, the help topics and the skill are run by a CI check, and what it found is fixed: walkthroughs that opened a file they had not made, examples missing an input or an output folder, and replies described as fuller than they are.
+- **A failed command leaves your files alone:** a failed `patch --force`, a failed forced sequence, scene or sprite bundle, a build that cannot save its lockfile and a failed skill update all restore what was there. Over MCP, a cancelled, timed-out or out-of-space render removes its partial export, and a lost worker no longer takes the server down. CI checks the error reply and the whole output folder for 194 failure cases across every CLI command and MCP tool.
+- **Errors that say what to do:** unknown options, missing values, missing inputs, blocked outputs, malformed edit lists and unknown MCP tools name the thing at fault and the next step. `pixelbolt version` and `pixelbolt --version` print the version.
+- **MCP:** clients on 2025-03-26 can send batches; a malformed `params`, a fractional request id and bad client information at initialization get precise errors; a cold preset listing that reaches the tool deadline returns the whole catalog with what it has measured.
+- **Imports keep more:** importing a Pixelbolt sheet and atlas keeps attachment points, tile properties, collision polygons, directional headings and a pivot outside the frame, and a set of stills stays a set of stills.
+- **Speed and size:** frames and scenes that start from a background colour fill about nine times faster, and a 1080p sequence of a small sprite on a background takes about a third of the time. PNGs and APNG frames with runs of identical rows can use PNG's Up filter. The pixels are the same.
+- **Studio:** it opens the recipe and restores a draft before loading thumbnails, stops playback for a recipe of stills, keeps the last usable project or preset when a load fails, and shows its commands as you type them in the portable folder.
+- **Presets:** searching for `torch` or `campfire` says what the small presets lack and names `wall-torch` and `campfire-stones`.
 
-Changed since 0.21.0, check before upgrading:
-- The 122 presets shipped in 0.21.0 compile to the same recipes and draw the same pixels. A scene without `lighting.dither` and a normals source with a number for `detail` draw as before.
-- Refused now, where 0.21.0 ignored the extra option: `pixel_compile` with `slices` and `draftViews` or `sequence`, or with `metadata` and `sequence`; `compile --animation` or `--slices` with `--draft-views` or `--expand`; `inspect --motion` with `--every`.
-- `pixel_inspect`'s `beside` takes 1 to 8 revision ids; an empty list or more than 8 was taken by 0.21.0 and is refused now.
-- Under the server root, a referenced palette, scene asset, normal pass or normals recipe larger than 16,777,216 bytes is refused; 0.21.0 read it. The CLI still reads one of any size.
-- A stack whose animations make frame names that differ only in case (`Walk` and `walk`) is refused; 0.21.0 compiled it.
-- `--offset` with an empty item (`4,`) is refused; 0.21.0 read it as `4,0`.
-- `frames` (`compile --frames`) that merges frames past 60,000 ms now gives a recipe with that frame held at 60,000 ms and a warning, so the animation is shorter than its source; 0.21.0 refused it.
-- `pixel_inspect` with `beside`, in a client that shows MCP Apps, previews the stacked comparison instead of playing the first recipe.
-- Pose-sheet and draft-view labels and motion-strip keys draw Cyrillic, kana, Hangul and the listed ideographs where they drew `?`.
-- For code that imports the font: `FONT_CHARACTERS` lists 629 characters (191 in 0.21.0) and leaves out the Hangul syllables, which are built on demand; ask `hasGlyph(character)` instead.
+Changed since 0.22.0, check before upgrading:
+- Every shipped example, golden hash and the figure baseline is byte for byte what 0.22.0 had: nothing drawn has moved. PNG files can differ in size (the Up filter); their decoded pixels do not.
+- Refused now, where 0.22.0 ignored or accepted it: over MCP, text sent for a boolean option, a wrong JSON type anywhere in a tool's options (nested ones and scene and simulation sequences included), `arguments: null` sent explicitly, and `overwrite` on `pixel_render` without `saveAs`; in the CLI, `--force` on `inspect`, `patch`, `presets` and `compile` when they only print, `--list-files` on a single scene image, misspelled options on a scene GIF, an image filename for source JSON on `init` and `presets --out`, and `--help` on an unknown command.
+- `pixelbolt validate a.json b.json` sends its whole report to stderr when any file fails; 0.22.0 printed it on stdout. The exit status is unchanged.
+- A tile set without named animations no longer gets GIFs when rendered, and trimming one keeps its stills instead of inventing an animation.
+- Autotile schemas require the even tile sizes the compiler always required, and the published schemas refuse reserved device names for output files.
+- `pixel_render` with `listFiles: true` also lists optional GIFs, numbered sequence frames and the sequence metadata.
+- The MCP server declares `resources` to every 2026-07-28 client, as the Skills extension requires; 2025 clients see no change.
+- On a filesystem without hard links, a revision is published by renaming a directory. 0.23.0 reads both layouts; after a downgrade, an older version cannot read a revision stored only in the new one.
+- `preview` refuses a file that holds `null`, `false`, zero or an empty string; without a file it still opens a blank project.
 
 Known issues:
 - A slice sheet (`compile --slices`) leaves out moving parts, animations, facets and paths, and says so: those play from the baked frames.
