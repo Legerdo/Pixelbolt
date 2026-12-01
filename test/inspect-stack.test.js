@@ -34,6 +34,24 @@ test('P-167: inspect lays frames over one another in one cell, bottom first, as 
   }
 });
 
+test('stack inspection reads pixels only for the selected cells and still validates the omitted names', () => {
+  const project = renderProject(recipe), stack = [['body', 'plate'], ['body', 'glow'], ['body']];
+  const frame = project.frames[2], pixels = frame.data;
+  let reads = 0;
+  Object.defineProperty(frame, 'data', { get() { reads++; return pixels; } });
+  for (const under of [undefined, { width: 1, height: 1, data: Uint8Array.of(0, 100, 0, 255) }]) {
+    const view = inspectProject(project, { stack, maxCells: 1, scale: 1, region: { x: 2, y: 1, w: 2, h: 2 }, under });
+    assert.deepEqual(view.cells.map(cell => cell.frame), ['body+plate']);
+    assert.deepEqual(view.sampling.positions, [0]);
+    assert.equal(reads, 0, 'the omitted glow frame was never read');
+  }
+  assert.throws(() => inspectProject(project, { stack: [stack[0], ['absent']], maxCells: 1 }),
+    error => error.path === 'inspect.stack[1][0]');
+  const diagnostic = inspectProject(project, { stack, maxCells: 1, diagnostics: true });
+  assert.ok(diagnostic.diagnostics);
+  assert.ok(reads > 0, 'whole-project diagnostics include omitted groups');
+});
+
 test('P-167: inspect lays every cell over a picture from elsewhere, repeated: a sprite on its ground', () => {
   const project = renderProject(recipe);
   // A ground two pixels square: green, with one grey pixel.

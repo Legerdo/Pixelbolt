@@ -538,6 +538,39 @@ function laidOver(bottom, top, origins, topMask) {
   }
   return out;
 }
+// Selection and sheet fitting use names and durations. Composite the pictures they chose only after that work.
+// Whole-project diagnostics and the grid's shared colour legend also need the frames omitted from the sheet.
+function compositeSelection(frames, indices, stacks, under, width, height, diagnostics) {
+  if (!indices.length) return;
+  const keyOf = i => stacks ? frames[i].name : i;
+  const required = new Set(indices.filter(i => under || stacks?.[i].length > 1).map(keyOf));
+  if (required.size * width * height > PNG_PIXELS) {
+    const next = diagnostics ? 'split the stack into smaller sets for diagnostics' : 'request fewer stack groups or use a smaller source canvas';
+    fail('inspect.stack', `these composites need ${grouped(required.size * width * height)} pixels, above ${grouped(PNG_PIXELS)}; ${next}`);
+  }
+  let ground;
+  if (under) {
+    ground = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const from = ((y % under.height) * under.width + x % under.width) * 4;
+      ground.set(under.data.subarray(from, from + 4), (y * width + x) * 4);
+    }
+  }
+  const composed = new Map();
+  for (const i of indices) {
+    const key = keyOf(i);
+    if (!composed.has(key)) {
+      const layers = stacks ? stacks[i] : [frames[i]];
+      const origins = diagnostics && new BlendOrigins(width * height, layers[0].blendMask);
+      let data = layers[0].data;
+      for (const layer of layers.slice(1)) data = laidOver(data, layer.data, origins, layer.blendMask);
+      if (ground) data = laidOver(ground, data);
+      composed.set(key, { ...frames[i], data, ...(origins && { blendMask: origins.mask, inherited: layers.flatMap(frameColours) }) });
+    }
+    frames[i] = composed.get(key);
+  }
+}
+
 // `stack` and `under` are for art that is only judged laid over other art. stack: a list of cells, each a list of
 // frame names drawn in order, the first at the bottom (a body, then the plate and the fin a game draws over it): the
 // sheet has one cell a group, named "body+plate+fin", and everything else (region, scale, view, grid) reads those
@@ -551,30 +584,28 @@ export function inspectProject(project, options = {}, { sheets = 1, share, measu
   object(options, 'inspect', ['frames', 'animation', 'region', 'grid', 'scale', 'background', 'view', 'native', 'diagnostics', 'maxCells', 'step', 'offset', 'every', 'guides', 'stack', 'under']);
   // The project as given: stack and under replace `project` with their composites, and a refit starts again from this.
   const source = project, { width, height } = project;
+  let stacks, backdrop;
   if (options.stack !== undefined) {
     if (options.frames !== undefined || options.animation !== undefined) fail('inspect.stack', 'stack names the frames of each cell itself; omit frames and animation');
     if (options.view === 'parts') fail('inspect.view', 'parts colours one frame by its layers; a stack is several frames, so omit view or stack');
     list(options.stack, 'inspect.stack', 256);
     if (!options.stack.length) fail('inspect.stack', 'list at least one cell: [["body", "plate"]]');
-    const stacked = options.stack.map((group, g) => {
+    stacks = options.stack.map((group, g) => {
       const p = `inspect.stack[${g}]`;
       list(group, p, 16);
       if (!group.length) fail(p, 'a cell lists one to sixteen frame names, the bottom one first');
-      const layers = group.map((ref, n) => project.frames.find(f => f.name === ref) ?? fail(`${p}[${n}]`, `unknown frame ${JSON.stringify(ref)}`));
-      const origins = options.diagnostics && new BlendOrigins(width * height, layers[0].blendMask);
-      const data = layers.slice(1).reduce((bottom, frame) => laidOver(bottom, frame.data, origins, frame.blendMask), layers[0].data);
-      return { name: group.join('+'), duration: layers[0].duration, data, ...(origins && { blendMask: origins.mask, inherited: layers.flatMap(frameColours) }) };
+      return group.map((ref, n) => source.frames.find(f => f.name === ref) ?? fail(`${p}[${n}]`, `unknown frame ${JSON.stringify(ref)}`));
     });
-    project = { ...project, frames: stacked, animations: {}, ownerNames: undefined };
+    const metadata = stacks.map(layers => ({ name: layers.map(frame => frame.name).join('+'), duration: layers[0].duration }));
+    project = { ...project, frames: metadata, animations: {}, ownerNames: undefined };
   }
   if (options.under !== undefined) {
     const under = object(options.under, 'inspect.under', ['width', 'height', 'data']), uw = integer(under.width, 'inspect.under.width', 1, 4096), uh = integer(under.height, 'inspect.under.height', 1, 4096);
     if (!(under.data instanceof Uint8ClampedArray || under.data instanceof Uint8Array) || under.data.length !== uw * uh * 4) fail('inspect.under.data', `expected the ${uw}×${uh} picture as RGBA bytes`);
     if (options.grid || options.diagnostics) fail('inspect.under', 'grid and diagnostics read the recipe\'s own pixels; omit under for them');
     if (options.view !== undefined && options.view !== 'color') fail('inspect.under', 'under shows a frame on another picture, in colour; omit view');
-    const ground = new Uint8ClampedArray(width * height * 4);
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) ground.set(under.data.subarray(((y % uh) * uw + x % uw) * 4, ((y % uh) * uw + x % uw) * 4 + 4), (y * width + x) * 4);
-    project = { ...project, frames: project.frames.map(frame => ({ ...frame, data: laidOver(ground, frame.data) })), ownerNames: undefined };
+    backdrop = under;
+    project = { ...project, frames: project.frames.slice(), ownerNames: undefined };
   }
   const { frames } = project;
   if (options.frames !== undefined && options.animation !== undefined) fail('inspect', 'choose frames or animation, not both: frames picks the named frames in the order named, animation one animation\'s frames in play order');
@@ -694,6 +725,12 @@ export function inspectProject(project, options = {}, { sheets = 1, share, measu
   cells = positions.map(i => cells[i]);
   const unique = [...new Set(cells)];
   if (grid && unique.length * region.w * region.h > 16384) fail('inspect.grid', `grids are limited to 16,384 pixels, not ${unique.length} × ${region.w}×${region.h}; select fewer frames or a smaller region`);
+  if (stacks || backdrop) {
+    // A timed view measures the changed pixels between all playback frames, including unsampled ones.
+    const playback = every !== undefined ? project.animations[options.animation].frames : [];
+    const needed = diagnostics || grid ? [...frames.keys()] : measure ? [] : [...new Set([...unique, ...playback])];
+    compositeSelection(frames, needed, stacks, backdrop, width, height, diagnostics);
+  }
   let view;
   if (mode === 'tile') {
     const repeats = new Map(unique.map(i => [i, measure ? null : tileRepeat(frames[i].data, width, height)]));
