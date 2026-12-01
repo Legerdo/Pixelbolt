@@ -305,6 +305,16 @@ test('MCP pixel_render and CLI render carry the check, and a bad expect or anima
   // render writes no GIFs, so gifScale asks nothing of it; blink plays 3 frames once.
   const report = JSON.parse(out.stdout).check;
   assert.deepEqual([report.ok, report.delivered.animations], [true, { blink: { frames: 3, loop: false } }]);
+  const recovery = report.notes?.find(note => note.includes('expect.gifScale'));
+  assert.ok(recovery, 'the check must explain the missing GIF');
+  assert.match(recovery, /no GIF was written/i);
+  const args = /--gif-scale (\d+)/.exec(recovery);
+  assert.ok(args, recovery);
+  const again = cli('--out', path.join(dir, 'with-gifs'), '--expect', '{"frames":3,"loop":false,"gifScale":2}', '--animation', 'blink', '--gif-scale', args[1]);
+  assert.equal(again.status, 0, again.stderr);
+  const measured = JSON.parse(again.stdout).check;
+  assert.equal(measured.ok, true);
+  assert.deepEqual(measured.delivered.gifs, [48, 48]);
   for (const [args, where] of [[['--expect', '{"width":'], 'expect'], [['--animation', 'nope'], 'animation'], [['--expect', '{"bob":4}'], 'expect.bob']]) {
     const bad = cli('--out', path.join(dir, 'bad'), ...args);
     assert.deepEqual([bad.status, JSON.parse(bad.stderr).path], [1, where]);

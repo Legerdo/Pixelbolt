@@ -566,9 +566,9 @@ export function checkDelivery(project, { recipe, gifs, expect, animation, call, 
   const sheetMiss = expect.sheet === undefined ? null : sheetProblem(project, expect, recipe, call, patch);
   if (sheetMiss) problems.push(sheetMiss);
   if (stills && expect.gifScale !== undefined) problems.push({ file: 'gifs/', asked: { gifScale: expect.gifScale }, got: 'stills', fix: stillsHaveNoAnimation('make a GIF of') });
-  else if (gifs !== undefined) {
+  else if (gifs !== undefined || (call === 'cli' && expect.gifScale !== undefined)) {
     // Only the GIFs of the animations being checked.
-    const checked = new Set(names), scoped = gifs.filter(gif => checked.has(gif.animation));
+    const checked = new Set(names), scoped = (gifs ?? []).filter(gif => checked.has(gif.animation));
     // A GIF should be the asked frame size, times gifScale when one was asked for.
     const gifScale = expect.gifScale ?? 1, sized = expect.width !== undefined || expect.height !== undefined || expect.gifScale !== undefined;
     const wantW = (expect.width ?? width * scale) * gifScale, wantH = (expect.height ?? height * scale) * gifScale, k = wholeScale([[wantW, width], [wantH, height]], Infinity);
@@ -577,8 +577,10 @@ export function checkDelivery(project, { recipe, gifs, expect, animation, call, 
     const gifFix = k === null ? 'fix the frame size first (see the problem above), then render the GIFs again'
       : k > 16 ? `a GIF that size needs scale ${k}, above the limit of 16: ask for a smaller gifScale, or lower sheet.scale`
         : gifPixels > GIF_PIXELS ? `the GIFs of every animation at scale ${k} pass the 67,108,864 pixels a render's GIFs hold: ask for a smaller size or gifScale, or shorten the animations`
-          : `render again with "gif": { "scale": ${k} }${k === 1 ? ' or "gif": {}' : ''}`;
-    if (expect.gifScale !== undefined && !scoped.length) problems.push({ file: 'gifs/', asked: { width: wantW, height: wantH }, got: 'no GIF', fix: gifFix });
+          : call === 'cli' ? `render again with --gif-scale ${k}`
+            : `render again with "gif": { "scale": ${k} }${k === 1 ? ' or "gif": {}' : ''}`;
+    if (gifs === undefined) notes.push(`No GIF was written. To measure expect.gifScale, ${gifFix}.`);
+    else if (expect.gifScale !== undefined && !scoped.length) problems.push({ file: 'gifs/', asked: { width: wantW, height: wantH }, got: 'no GIF', fix: gifFix });
     const wrong = sized ? scoped.filter(gif => gif.width !== wantW || gif.height !== wantH) : [];
     // GIFs a whole number of times the asked size were enlarged on purpose, by a scale the call itself gave, most
     // often because the user asked for a larger one to post. That is not a mismatch, so it is a note: it says the size
