@@ -10,6 +10,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Clients that negotiate MCP 2025-03-26 can send batches and receive one array of replies. Notifications and cancelled requests are omitted.
 - The MCP server identifies fractional request IDs and asks for a string or integer.
 - A tool call that explicitly sends `arguments: null` gets an invalid-parameters reply. Omitting optional arguments still uses the defaults.
+- Stopping a tool or losing its worker process leaves the MCP server running. Unexpected exits report their code or signal, and the next call starts a fresh worker.
 - `pixelbolt mcp` hands the pixel art skill to clients that support MCP's Skills extension (2026-07-28), so one server gives an agent the tools and the skill. Claude Code's public beta of MCP skills names it `/pixelbolt:pixelbolt-pixel-art` for a server named `pixelbolt`. The server now declares resources to every 2026-07-28 client, as the extension requires; 2025 clients see no change. `--no-skill` turns it off, and the plugins use that flag because they already carry the skill. Pass it beside a copy installed on its own too: the names differ, so both would be listed.
 
 ### Speed

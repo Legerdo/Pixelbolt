@@ -1,4 +1,5 @@
 import test from 'node:test';
+import childProcess from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
@@ -49,20 +50,53 @@ test('MCP rejects malformed method params at the request boundary, including pin
   assert.deepEqual((await mcp.request('ping').answered).result, {});
 });
 
-test('closing a client after a completed call lets its idle tool worker exit normally', async t => {
-  const dir = await temp(t, 'idle-exit'), mcp = session({ directory: dir });
-  t.after(mcp.end);
-  let watch;
-  const exited = new Promise(resolve => {
-    watch = thread => thread.once('exit', resolve);
-    process.once('worker', watch);
+// Observe the production child, including the order in which it exits and its replacement starts.
+function watchWorkers(t, onStart) {
+  const workers = [], fork = childProcess.fork;
+  t.mock.method(childProcess, 'fork', (...args) => {
+    const child = fork(...args);
+    workers.push(child);
+    onStart?.(child);
+    return child;
   });
-  t.after(() => process.off('worker', watch));
+  return workers;
+}
+
+test('closing a client after a completed call lets its isolated tool worker exit normally', async t => {
+  const workers = watchWorkers(t), mcp = session({ directory: await temp(t, 'idle-exit') });
+  t.after(mcp.end);
   await mcp.init().answered;
-  const reply = await mcp.call('pixel_validate', { project: strip }).answered;
-  assert.equal(info(reply).ok, true);
+  assert.equal(info(await mcp.call('pixel_validate', { project: strip }).answered).ok, true);
+  assert.equal(workers.length, 1, 'a native worker failure must be isolated from the MCP process');
+  assert.notEqual(workers[0].pid, process.pid);
   await mcp.end();
-  assert.equal(await exited, 0, 'a completed call leaves an idle worker able to exit on its own');
+  assert.equal(workers[0].exitCode, 0);
+  assert.equal(workers[0].signalCode, null);
+});
+
+test('losing an active tool process returns a diagnostic and the next call gets a fresh worker', async t => {
+  let interrupt = true;
+  const workers = watchWorkers(t, child => {
+    const send = child.send.bind(child);
+    t.mock.method(child, 'send', (message, ...args) => {
+      if (message.name === 'pixel_validate' && interrupt) {
+        interrupt = false;
+        child.kill();
+        return true;
+      }
+      return send(message, ...args);
+    });
+  });
+  const mcp = session({ directory: await temp(t, 'worker-exit') });
+  t.after(mcp.end);
+  await mcp.init().answered;
+  const ended = await mcp.call('pixel_validate', { project: strip }).answered;
+  assert.equal(ended.result.isError, true);
+  assert.match(info(ended).error, /pixel_validate.*(?:exit code|signal)/i);
+  assert.deepEqual((await mcp.request('ping').answered).result, {});
+  assert.equal(info(await mcp.call('pixel_validate', { project: strip }).answered).ok, true);
+  assert.equal(workers.length, 2);
+  assert.notEqual(workers[0].pid, workers[1].pid);
 });
 
 test('MCP answers ping while a call runs, and stops a cancelled call without answering it', async t => {

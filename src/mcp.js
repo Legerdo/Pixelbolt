@@ -1,6 +1,6 @@
 import { readFile, writeFile, appendFile, mkdir, mkdtemp, lstat, realpath, stat, rename, rm, copyFile, link, constants } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { Worker } from 'node:worker_threads';
+import childProcess from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
 import { PixelError, MAX_REQUEST_BYTES, CANVAS_SIDE, errorReply, isObject, meant, renderProject, inspectProject, briefCells, briefComparison } from './core.js';
@@ -696,53 +696,64 @@ export const TOOL_TIME_LIMIT = 50_000, TOOL_MEMORY_LIMIT = 2048;
 const MAX_WAITING = 256;
 const stopped = (name, why, args, version) => ({ isError: true, content: [textContent({ error: `${name} ${why} and was stopped. ${name === 'pixel_compile' && args?.sequence !== undefined ? `A long match runs on the command line, which has no time limit: ${skillCommand(version)} sequence <source.json> --out <new folder> --fps 30; or use a smaller size or fewer frames.` : 'Make the work smaller (canvas or video size, frames, scale, particles, simulation steps) or split it across calls.'}` })] });
 
-// One worker thread runs the tool calls, one at a time. Stopping a call (past a limit, or cancelled through `signal`)
-// ends its worker, and the next call starts a fresh one, so a stopped call leaves nothing behind but any files it had
-// already written.
+// Keep the protocol in this process and the memory-limited tool thread in a child. Cancelling or
+// losing the child cannot end the protocol. The queue waits for its exit before starting a replacement.
 function createToolHost({ directory, root, version, timeLimit, memoryLimit }) {
   let worker = null;
   const spawn = () => {
-    const thread = new Worker(new URL('./mcp-worker.js', import.meta.url), { workerData: { directory, root, version }, resourceLimits: { maxOldGenerationSizeMb: memoryLimit }, stdout: true });
-    // stdout is the protocol stream, so anything a tool prints goes to stderr instead.
-    thread.stdout.pipe(process.stderr, { end: false });
-    // Errors during a call are answered by run; one between calls only retires the worker.
-    thread.on('error', () => { });
-    const exited = new Promise(resolve => thread.once('exit', () => {
-      if (worker?.thread === thread) worker = null;
-      resolve();
-    }));
-    // The worker says when its modules are loaded, so the time limit counts a call's own work, not startup. `ready`
-    // resolves with null then, or with the reason the worker could not start.
-    const ready = new Promise(resolve => {
-      thread.once('message', () => resolve(null)).once('error', resolve).once('exit', code => resolve(new Error(`the tool worker exited with code ${code}`)));
+    const child = childProcess.fork(new URL('./mcp-worker.js', import.meta.url), [], {
+      execArgv: [], stdio: ['ignore', 'pipe', 'inherit', 'ipc'], serialization: 'advanced', windowsHide: true
     });
-    return { thread, ready, exited };
+    child.stdout.pipe(process.stderr, { end: false });
+    const exited = new Promise(resolve => child.once('close', (code, signal) => {
+      if (worker?.child === child) worker = null;
+      resolve(signal ? `signal ${signal}` : `exit code ${code}`);
+    }));
+    const ready = new Promise(resolve => {
+      child.once('message', message => resolve(message === 'ready' ? null : new Error(message.error?.message ?? 'The tool worker could not start.')));
+      child.once('error', resolve);
+      exited.then(why => resolve(new Error(`The tool worker ended during startup (${why}).`)));
+      child.send({ directory, root, version, memoryLimit }, error => { if (error) resolve(error); });
+    });
+    return { child, ready, exited };
   };
   async function run(name, args, signal, ui = false) {
-    const current = worker ??= spawn(), { thread } = current, failure = await current.ready;
-    if (failure) { if (worker === current) worker = null; return { isError: true, content: [textContent({ error: failure.message })] }; }
+    const current = worker ??= spawn(), { child } = current;
+    const failure = await current.ready;
+    if (failure) {
+      child.kill(); await current.exited;
+      return { isError: true, content: [textContent({ error: failure.message })] };
+    }
     const cancelled = { isError: true, content: [textContent({ error: `${name} was cancelled` })] };
-    // Cancelled while the worker started: it never saw the call, so it stays for the next one.
     if (signal?.aborted) return cancelled;
     return new Promise(resolve => {
-      let timer;
-      const finish = value => { clearTimeout(timer); signal?.removeEventListener('abort', cancel); thread.off('message', finish).off('error', failed).off('exit', ended); resolve(value); };
-      const stop = value => { if (worker === current) worker = null; thread.terminate(); finish(value); };
-      const failed = error => stop(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? stopped(name, `ran out of memory (${memoryLimit} MB)`, args, version) : { isError: true, content: [textContent({ error: error.message })] });
-      const ended = () => stop(stopped(name, 'ended unexpectedly', args, version));
-      const cancel = () => stop(cancelled);
-      timer = setTimeout(() => stop(stopped(name, `took longer than ${timeLimit / 1000} s`, args, version)), timeLimit);
-      thread.on('message', finish).on('error', failed).on('exit', ended);
+      let finished = false;
+      const finish = (value, retire = false) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer); signal?.removeEventListener('abort', cancel);
+        child.off('message', message).off('error', failed).off('close', ended);
+        if (retire) {
+          child.kill('SIGKILL');
+          current.exited.then(() => resolve(value));
+        } else resolve(value);
+      };
+      const failed = error => finish(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? stopped(name, `ran out of memory (${memoryLimit} MB)`, args, version) :
+        { isError: true, content: [textContent({ error: `${name}: ${error.message}. Retry the call in a fresh worker.` })] }, true);
+      const ended = (code, signal) => finish(stopped(name, `ended unexpectedly (${signal ? 'signal ' + signal : 'exit code ' + code})`, args, version));
+      const message = reply => reply.error ? failed(reply.error) : finish(reply.result);
+      const cancel = () => finish(cancelled, true);
+      const timer = setTimeout(() => finish(stopped(name, `took longer than ${timeLimit / 1000} s`, args, version), true), timeLimit);
+      child.on('message', message).on('error', failed).on('close', ended);
       signal?.addEventListener('abort', cancel, { once: true });
-      // A value the worker can't be sent is this call's error; the worker never saw it and keeps serving.
-      try { thread.postMessage({ name, args, ...(ui && { ui }) }); } catch (cause) { finish({ isError: true, content: [textContent({ error: `${name} could not be started: ${cause.message}` })] }); }
+      try { child.send({ name, args, ...(ui && { ui }) }, error => { if (error) failed(error); }); }
+      catch (cause) { failed(cause); }
     });
   }
   async function close() {
-    // startMCP has drained its queue. This thread has no active call to interrupt.
     const idle = worker;
     if (!idle) return;
-    idle.thread.postMessage('close');
+    if (idle.child.connected) idle.child.send('close', error => { if (error) idle.child.kill(); });
     await idle.exited;
   }
   return { run, close };
