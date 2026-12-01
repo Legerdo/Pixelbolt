@@ -1367,6 +1367,18 @@ export function frameParts(frames, area) {
   return parts;
 }
 
+// The earliest an effect can end while all authored emitter and layer windows still fit.
+function framesForWindows(effect) {
+  let frames = 1;
+  const include = (start, end) => {
+    if (Number.isInteger(start)) frames = Math.max(frames, start + 1);
+    if (Number.isInteger(end)) frames = Math.max(frames, end);
+  };
+  if (Array.isArray(effect?.emitters)) for (const emitter of effect.emitters) include(emitter?.start, emitter?.end);
+  if (Array.isArray(effect?.layers)) for (const layer of effect.layers) if (Array.isArray(layer?.frames)) include(layer.frames[0], layer.frames[1]);
+  return frames;
+}
+
 // Whether `source` compiles with its effects' frames changed (`change`: [name, frames, new frames]) and `options`
 // (compile --frames, the animations kept), thinning nothing unevenly: true or false, each the answer of one whole
 // compile, or 'field' when the change leaves a field out of range that is read here, before anything is compiled (an
@@ -1375,13 +1387,10 @@ export function frameParts(frames, area) {
 // refusal, and one of evenFrames' trials. A confirmation of a route a refusal names.
 function trialCompile(source, change, options) {
   const effects = { ...source.effects };
-  // A window written [first, end) that `to` frames leave out of range.
-  const past = (to, first, end) => (Number.isInteger(first) && first >= to) || (Number.isInteger(end) && end > to);
   for (const [name, , to] of change) {
     const effect = effects[name];
     if (!isObject(effect)) return false;
-    if (Array.isArray(effect.emitters) && effect.emitters.some(e => isObject(e) && past(to, e.start, e.end))) return 'field';
-    if (Array.isArray(effect.layers) && effect.layers.some(l => isObject(l) && Array.isArray(l.frames) && past(to, l.frames[0], l.frames[1]))) return 'field';
+    if (to < framesForWindows(effect)) return 'field';
     effects[name] = { ...effect, frames: to, ...(Array.isArray(effect.duration) && { duration: Array.from({ length: to }, (_, i) => effect.duration[i % effect.duration.length]) }) };
   }
   try { return !(compileEffects({ ...source, effects }, { ...options, trial: true }).warnings ?? []).some(warning => warning.includes(' unevenly')); }
@@ -1552,23 +1561,18 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
         // This one's own frames are named, so it is no loop to change there: a loop's are a multiple of the frames kept.
         let own = Math.max(0, Math.floor((256 - sum(others)) / mine));
         const after = [...others, [own, mine, false, base, false]];
-        if (!own) {
-          // The others alone leave this one no room, so they are named, and every effect is shortened together, each in
+        const then = own && (keep || frameTotalProblem(sum(after, keep), width, height)) ? most(after, keep) : null;
+        if (then && effect.loop === true && own > then.n) own -= own % then.n;
+        if (own < framesForWindows(effect)) {
+          // The other effects leave too few frames for this one's timing. Shorten the effects together, each in
           // proportion, but never below one frame past its latest emitter's start (or to before its end), which would
           // leave that field out of range; then the frames kept: keep, each loop a multiple of it so it thins evenly,
           // or, where the pixels need fewer, the count evenFrames names (never a 1- to 3-frame thinning of a long
           // loop). The route is named only once the source compiles at those counts (trialCompile): what the effects
           // simulate and keep alive at them is not known from their frames alone. Otherwise the reply names the
           // effects, their frames and how many must go.
-          const least = (name, n) => {
-            let m = 1;
-            for (const e of Array.isArray(source.effects[name]?.emitters) ? source.effects[name].emitters : []) if (isObject(e)) {
-              if (Number.isInteger(e.start)) m = Math.max(m, e.start + 1);
-              if (Number.isInteger(e.end)) m = Math.max(m, e.end);
-            }
-            return Math.min(n, m);
-          };
-          const at = ratio => all.map(([n, ...rest]) => [Math.max(least(rest[2], n), Math.floor(n * ratio)), ...rest]);
+          const minimum = new Map(all.map(([n, , , name]) => [name, Math.min(n, framesForWindows(source.effects[name]))]));
+          const at = ratio => all.map(([n, ...rest]) => [Math.max(minimum.get(rest[2]), Math.floor(n * ratio)), ...rest]);
           let low = 0, high = 256 / made;
           if (sum(at(high)) <= 256) low = high;
           else for (let step = 0; step < 40; step++) { const mid = (low + high) / 2; if (sum(at(mid)) <= 256) low = mid; else high = mid; }
@@ -1583,16 +1587,16 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
             t = then?.n ?? 0;
             fitted = then ? changed(scaled, then.change) : null;
           }
-          if (fitted && t) fitted = fitted.map(entry => { const need = least(entry[3], source.effects[entry[3]].frames); return entry[4] && entry[0] < need ? [t * Math.ceil(need / t), ...entry.slice(1)] : entry; });
+          if (fitted && t) fitted = fitted.map(entry => { const need = minimum.get(entry[3]); return entry[4] && entry[0] < need ? [t * Math.ceil(need / t), ...entry.slice(1)] : entry; });
           const counts = fitted ? [...new Map(fitted.map(([n, , , name]) => [name, n]))] : [];
           const holds = fitted && !trial && sum(fitted) <= 256 && trialCompile(source, counts.map(([name, n]) => [name, source.effects[name].frames, n]), { frames: t || undefined, animation, animationPath }) === true;
           const named = list => [...new Map(list.map(([n, , , name]) => [name, n]))].map(([name, n]) => { const k = list.filter(entry => entry[3] === name).reduce((total, [, times]) => total + times, 0); return `${name} ${n}${k > 1 ? ` × ${k}` : ''}`; });
           const route = holds ? `: ${and(counts.map(([name, n]) => `${name} ${n}`))} of their own frames fit together${t ? `; then ${countText({ n: t, change: [] }, single, true, 'fits')}` : ''}` : '';
-          fail('fx.effects', `the effects make ${made} frames${aside}; a recipe holds at most 256, so ${made - 256} must go, and the others alone make ${sum(others)} (${named(others).join(', ')}), leaving ${base} none${route}`);
+          const space = others.length ? `, and the others alone make ${sum(others)} (${named(others).join(', ')}), leaving ${base} ` : `, leaving ${base} `;
+          const left = own ? `${own} of its own frames, too few for its timing` : 'none';
+          fail('fx.effects', `the effects make ${made} frames${aside}; a recipe holds at most 256, so ${made - 256} must go${space}${left}${route || (own ? '; shorten the other effects or adjust the timing' : '')}`);
         }
         // With frames given, the count kept is at most that, and divides the loops it thins as any count named does.
-        const then = keep || frameTotalProblem(sum(after, keep), width, height) ? most(after, keep) : null;
-        if (then && effect.loop === true && own > then.n) own -= own % then.n;
         fail('fx.effects', `the effects make ${made} frames${aside}; a recipe holds at most 256${ownRoom(256, sum(others), true, own)}${then ? `; then ${countText(then, single, thins(after, then), 'fits')}` : ''}`);
       }
       const fit = most(all), route = !fit ? '' : keep ? `; ${countText(fit, single, thins(all, fit), 'kept')}` : `; or ${countText(fit, single, thins(all, fit), 'compile')}`;

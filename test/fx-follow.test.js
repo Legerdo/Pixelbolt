@@ -20,7 +20,7 @@ const apply = (error, source, options) => {
   if ((x = message.match(/giv(?:e|ing) (the loop|[\w-]+'s loop) (\d+) frames/))) { frames(x[1] === 'the loop' ? only[0] : x[1].slice(0, -"'s loop".length), x[2]); done = true; }
   if ((x = message.match(/once the loop has (\d+) frames/))) { frames(only[0], x[1]); done = true; }
   if ((x = message.match(/once ((?:[\w-]+'s (?:loop has )?\d+(?: frames)?(?:, | and )?)+)/))) for (const [, name, n] of x[1].matchAll(/([\w-]+)'s (?:loop has )?(\d+)/g)) { frames(name, n); done = true; }
-  if ((x = message.match(/none: (.*) of their own frames fit together/))) for (const [, name, n] of x[1].matchAll(/([\w-]+) (\d+)/g)) { frames(name, n); done = true; }
+  if ((x = message.match(/(?:none|timing): (.*) of their own frames fit together/))) for (const [, name, n] of x[1].matchAll(/([\w-]+) (\d+)/g)) { frames(name, n); done = true; }
   if ((x = message.match(/, or ([\w-]+)'s frames(?:: (\d+) fit| \((\d+) fit\))/))) { frames(x[1], x[2] ?? x[3]); done = true; }
   else if ((x = message.match(/the effect's frames(?:: (\d+) fit| \((\d+) fit\))/))) { frames(at, x[1] ?? x[2]); done = true; }
   if ((x = message.match(/([\w-]+): (\d+) of its own frames fit/))) { frames(x[1], x[2]); done = true; }
@@ -128,6 +128,24 @@ test('where no good count divides a loop, the loop\'s own frames are named with 
   assert.match(operations.reply, /, so frames (\d+) fits \(pixelbolt compile --frames \1\) once the loop has (\d+) frames: it keeps that many/);
   assert.ok(operations.options.frames > 3 && operations.source.effects.rain.frames % operations.options.frames === 0, operations.reply);
   even(operations.compiled);
+});
+
+test('own-frame and loop repairs preserve an emitter or shape scheduled near the end', () => {
+  const dots = frames => ({ frames, duration: 60, residue: true, emitters: [{ at: [4, 4], burst: 1, life: [2, 2], shapes: ['drop'] }] });
+  const small = fx({ first: dots(220), late: dots(60) }, 8, 8);
+  small.effects.late.emitters[0].start = 50;
+  const emitter = follow(small);
+  assert.ok(emitter.source.effects.late.frames > 50);
+  assert.ok(emitter.frames <= 256);
+  const last = small.effects.late;
+  delete last.emitters[0].start;
+  delete last.residue;
+  last.loop = true;
+  last.looks = { hot: { colors: ['d'], thresholds: [0.2] } };
+  last.layers = [{ kind: 'stream', look: 'hot', frames: [49, 54], at: [2, 4], through: [[6, 4]], width: 2 }];
+  const shape = follow(small, { frames: 6 });
+  assert.ok(shape.source.effects.late.frames >= 54);
+  even(shape.compiled);
 });
 
 test('when the other effects alone pass 256 frames, the reply names them, how many must go and what fits together', () => {
