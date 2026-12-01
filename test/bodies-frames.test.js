@@ -29,6 +29,20 @@ test('a match sampled below its frame rate shows the frames its recipe draws', a
   assert.deepEqual(pngs(createBodiesSequence(source, { fps: 10 }).files), pngs(createSequence(renderProject(compileBodies(source).recipe), { fps: 10 }).files));
 });
 
+test('the guide counts body hits in a frame as the sequence figures do', async () => {
+  const guide = await readFile(path.join(root, 'docs/art-workflow.md'), 'utf8');
+  assert.match(guide, /One ball hitting two walls at a corner adds one\. Two balls landing in the same frame add two\./);
+  for (const starts of [[26], [8, 24]]) {
+    const bodies = starts.map(x => ({ shape: 'circle', radius: 2, at: [x, 26], velocity: [starts.length === 1 ? 2 : 0, 2], fill: 'k' }));
+    const source = { format: 'pixelforge-bodies', version: 1, name: 'landings', width: 32, height: 32, palette: { k: '#123456' },
+      effects: { drop: { frames: 7, gravity: [0, 0], walls: ['bottom', 'right'], bodies } } };
+    const match = bodiesFrames(source);
+    const counts = Array.from({ length: match.frames }, (_, frame) => { match.image(frame); return match.figures().hits; });
+    assert.deepEqual(counts, [0, 0, 0, ...Array(4).fill(starts.length)]);
+    assert.equal(compileBodies(source).metadata.effects.drop.hits, starts.length);
+  }
+});
+
 test('a match with a 60-character effect name draws past frame 999', () => {
   // Each shown frame was rendered as a one-frame recipe named after the effect and the frame number, over the
   // renderer's 64 characters from frame 1000 of a 60-character name.
