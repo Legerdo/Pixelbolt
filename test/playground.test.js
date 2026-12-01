@@ -402,6 +402,25 @@ test('a playground PNG leaves out a recipe too large to open in Pillow, and says
   assert.equal(decodePNG(result.files[0].data).width, 2);
   assert.deepEqual(result.warnings, ['This PNG does not carry its recipe: at over 1,048,576 bytes, a PNG with it would not open in Pillow. Download the recipe to keep it.']);
 });
+test('playground downloads keep distinct names and explain GIF transparency with an available format', async () => {
+  const frames = ['tiny-0', 'one', 'tiny-one'].map(name => ({ ...tiny.frames[0], name }));
+  const source = { ...tiny, frames, animations: { tiny: { frames: ['tiny-0'] }, walk: { frames: ['one'] } } };
+  const request = { type: 'export', text: JSON.stringify(source), version: pin, override: engineURL.href, scale: 1 };
+  const gif = await handleRequest({ ...request, export: 'gif', animation: 'tiny' });
+  assert.match(gif.warnings.join(' '), /1 partly transparent pixel/);
+  assert.doesNotMatch(gif.warnings.join(' '), /pass a background/i);
+  assert.match(gif.warnings.join(' '), /Frame PNG/);
+  assert.equal(gif.files[0].name, 'tiny.gif');
+  assert.equal((await handleRequest({ ...request, export: 'gif', animation: 'walk' })).files[0].name, 'tiny-walk.gif');
+  const names = [];
+  for (let frame = 0; frame < frames.length; frame++) {
+    const result = await handleRequest({ ...request, export: 'frame', frame });
+    names.push(result.files[0].name);
+    assert.deepEqual((await readEmbeddedRecipe(result.files[0].data)).recipe, source);
+  }
+  assert.deepEqual(names, ['tiny-0.png', 'tiny-one.png', 'tiny-tiny-one.png']);
+});
+
 test('scene exports carry their source but atlas metadata is unavailable', async () => {
   const source = { format: 'pixelforge-scene', version: 1, name: 'scene', width: 2, height: 1, duration: 100, assets: { sprite: tiny }, instances: [{ asset: 'sprite', at: [0, 0] }] };
   const request = { type: 'export', version: pin, override: engineURL.href, text: JSON.stringify(source), scale: 1, frame: 0, animation: 'scene' };
