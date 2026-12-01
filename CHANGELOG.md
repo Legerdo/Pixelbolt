@@ -9,7 +9,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - PNG import builds editable rows directly from RGBA bytes. Large stills use less time and memory to recover their palette and hidden colours.
 - Crystal growth compiles palette rows directly from their pixel codes and shares empty rows across frames.
 - CLI help and ordinary recipe validation start without loading the source compilers or reading the preset cache fingerprint.
-- Rigid-body contacts project velocities directly onto each contact axis. Dense piles and matches spend less time resolving impulses.
+- Rigid-body contacts project velocities directly onto each contact axis. Dense piles and matches visit nearby bodies in index order without sorting the candidate list for each body.
 - The benchmark now measures every compiler, editing and export operations, cold CLI and MCP calls, and the five original work limits. Comparisons check complete results and report peak memory alongside time.
 
 ### Playground fixes

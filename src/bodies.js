@@ -932,8 +932,7 @@ export function createBodyWorld(effect, context) {
   // (Swept along x alone, every ball in a pile was tried against every ball in its columns, and sorting those pairs
   // took as long again: two thirds of a frame at 800 balls.)
   const speed = b => b.fixed ? Math.sqrt(b.vx * b.vx + b.vy * b.vy) + Math.abs(b.w) * b.extent : b.asleep ? 0 : Math.sqrt(b.vx * b.vx + b.vy * b.vy) + Math.abs(b.w) * b.extent;
-  let seen = new Int32Array(0), cellStart = new Int32Array(0), cellItems = new Int32Array(0);
-  const near = [];
+  let nearby = new Uint32Array(0), cellStart = new Int32Array(0), cellItems = new Int32Array(0);
   // A pair's contacts, a before b in index order: an awake body meets anything; a moving fixed body meets sleeping ones,
   // to wake them; two fixed bodies never meet.
   const pairWith = (a, b, speeds, contacts) => {
@@ -974,20 +973,32 @@ export function createBodyWorld(effect, context) {
       if (cellItems.length < total) cellItems = new Int32Array(total);
       const fill = cellStart.slice(0, columns * rows);
       for (const b of bodies) if (!b.gone) for (let j = row(b.box[1]); j <= row(b.box[3]); j++) for (let i = column(b.box[0]); i <= column(b.box[2]); i++) cellItems[fill[j * columns + i]++] = b.index;
-      if (seen.length < count) seen = new Int32Array(count);
-      seen.fill(-1, 0, count);
+      // Merge overlapping bins into a set of body indices. Reading its words and each
+      // word's low bits first visits the same ascending pairs as sorting the candidate list.
+      const words = Math.ceil(count / 32);
+      if (nearby.length < words) nearby = new Uint32Array(words);
       for (const a of bodies) {
         if (a.gone) continue;
-        near.length = 0;
-        for (let j = row(a.box[1] - reach); j <= row(a.box[3] + reach); j++) for (let i = column(a.box[0] - reach); i <= column(a.box[2] + reach); i++) {
+        let first = words, last = -1;
+        const left = column(a.box[0] - reach), right = column(a.box[2] + reach);
+        const top = row(a.box[1] - reach), bottom = row(a.box[3] + reach);
+        for (let j = top; j <= bottom; j++) for (let i = left; i <= right; i++) {
           for (let k = cellStart[j * columns + i], end = cellStart[j * columns + i + 1]; k < end; k++) {
             const other = cellItems[k];
-            if (other <= a.index || seen[other] === a.index) continue;
-            seen[other] = a.index; near.push(other);
+            if (other <= a.index) continue;
+            const word = other >>> 5;
+            nearby[word] |= 1 << (other & 31);
+            if (word < first) first = word;
+            if (word > last) last = word;
           }
         }
-        near.sort((p, q) => p - q);
-        for (const index of near) pairWith(a, bodies[index], speeds, contacts);
+        for (let word = first; word <= last; word++) {
+          for (let bits = nearby[word]; bits; bits &= bits - 1) {
+            const index = word * 32 + 31 - Math.clz32(bits & -bits);
+            pairWith(a, bodies[index], speeds, contacts);
+          }
+          nearby[word] = 0;
+        }
       }
     }
     for (const a of bodies) {
