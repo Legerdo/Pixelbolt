@@ -259,7 +259,7 @@ function common(options, allowed) {
 // One animation of a rendered project as a sequence: { info, files }, where files maps names to bytes.
 export function createSequence(project, options = {}) {
   const rate = common(options, KEYS), names = Object.keys(project.animations), animation = options.animation ?? names[0];
-  if (project.stills) fail('sequence', stillsHaveNoAnimation('make video frames of'));
+  if (project.stills || project.stillTiles) fail('sequence', stillsHaveNoAnimation('make video frames of', project.stillTiles));
   if (!Object.hasOwn(project.animations, animation)) fail('sequence.animation', `no animation named "${animation}"; choose one of: ${names.join(', ')}`);
   const sequence = project.animations[animation], frames = sequence.frames.map(index => project.frames[index]);
   const plan = planSequence(frames.map(frame => frame.duration), { fps: rate, loop: sequence.loop, loops: options.loops ?? 1, seconds: options.seconds, step: options.step ?? 1 });

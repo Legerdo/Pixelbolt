@@ -503,6 +503,10 @@ test('pixel_render saveAs writes an autotile set\'s Godot TileSet naming its she
   await writeFile(path.join(project, 'game', 'tiles', 'frames.tileset.tres'), '[gd_resource type="SpriteFrames" format=3]\n');
   ({ isError, info } = await mcp.render({ project: recipe, overwrite: true, saveAs: { sheet: 'game/tiles/turf.png', tileset: 'game/tiles/frames.tileset.tres' } }));
   assert.equal(isError, true); assert.match(info.error, /frames\.tileset\.tres is not a Godot TileSet resource, so overwrite won't replace it/);
+  ({ isError, info } = await mcp.render({ project: recipe, gif: {}, saveAs: { gif: 'game/tiles/unused.gif' } }));
+  assert.deepEqual([isError, info.path], [true, 'saveAs.gif']);
+  assert.match(info.error, /no named animation to save as a GIF.*list the frames to play/);
+  await assert.rejects(readFile(path.join(project, 'game', 'tiles', 'unused.gif')), { code: 'ENOENT' });
   // A tile set with no animations of its own has no SpriteFrames to save; one with animations has one, which can't
   // replace a TileSet.
   ({ isError, info } = await mcp.render({ project: recipe, saveAs: { godot: 'game/tiles/turf.tres' } }));

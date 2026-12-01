@@ -11,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { renderProject, inspectProject, analyzeProject, briefDiagnostics, compareProjects, briefComparison, buildAtlas, exportAtlas, PixelError } from '../src/core.js';
 import { patchRecipe } from '../src/patch.js';
 import { checkDelivery } from '../src/check.js';
-import { frameGrid } from '../src/sequence.js';
+import { frameGrid, createSequence } from '../src/sequence.js';
+import { animationGIF } from '../src/gif.js';
+import { renderAction } from '../src/actions.js';
 import { createBundle } from '../src/export.js';
 import { inspectMotion } from '../src/motion.js';
 import { compilePoses, compileAutotile } from '../src/authoring.js';
@@ -138,6 +140,31 @@ test('a pose source with "animations": {} compiles to a stills recipe, and valid
 const tiles = { version: 1, name: 'floor', width: 2, height: 2, palette: { a: '#336633', b: '#663333' }, sheet: { padding: 0 },
   frames: [{ name: 'grass', tile: { weight: 1 }, ops: [{ op: 'rect', x: 0, y: 0, w: 2, h: 2, color: 'a' }] }, { name: 'dirt', tile: { weight: 2 }, ops: [{ op: 'rect', x: 0, y: 0, w: 2, h: 2, color: 'b' }] }] };
 const meadow = compileAutotile(JSON.parse(await readFile(path.join(root, 'examples', 'meadow.autotile.json'), 'utf8'))).recipe;
+test('GIF and sequence exports play only named animations on a tile set', async t => {
+  const dir = await temp(t), file = path.join(dir, 'floor.json');
+  await writeFile(file, JSON.stringify(tiles));
+  for (const recipe of [tiles, meadow, { ...tiles, sheet: { trim: true } }]) {
+    const project = renderProject(recipe), reply = await renderAction(recipe, { gif: {}, expect: { gifScale: 1 } });
+    assert.deepEqual(reply.gifs.map(g => g.animation), [], 'the inspection flipbook is not a GIF');
+    assert.match(reply.bundle.project.warnings.join('\n'), /no named animation|names no animations/);
+    assert.equal(reply.check.ok, false);
+    assert.match(reply.check.problems.find(p => p.file === 'gifs/').fix, /list the frames to play/);
+    assert.throws(() => animationGIF(project), /tiles.*list the frames to play/);
+    assert.throws(() => createSequence(project, { fps: 10 }), /tiles.*list the frames to play/);
+    await assert.rejects(renderAction(recipe, { animation: 'default' }), /tiles.*list the frames to play/);
+  }
+  for (const args of [['gif', file, '--out', path.join(dir, 'tiles.gif')], ['sequence', file, '--fps', '10', '--out', path.join(dir, 'sequence')]]) {
+    const child = cli(...args);
+    assert.equal(child.status, 1, child.stdout);
+    assert.match(child.stderr, /tiles.*list the frames to play/);
+  }
+  const animated = { ...tiles, animations: { water: { frames: tiles.frames.map(f => f.name) } } };
+  assert.deepEqual((await renderAction(animated, { gif: {} })).gifs.map(g => g.animation), ['water']);
+  assert.equal(createSequence(renderProject(animated), { fps: 10 }).info.animation, 'water');
+  const ordinary = { ...tiles, frames: tiles.frames.map(({ tile, ...frame }) => frame) };
+  assert.equal(animationGIF(renderProject(ordinary)).animation, 'default');
+});
+
 test('an autotile set with "animations": {} delivers tiles, and the README of a tile set says opaque or transparent as its sheet is', async () => {
   for (const recipe of [meadow, { ...meadow, animations: {} }]) {
     const delivered = checkDelivery(renderProject(recipe), { recipe }).delivered;

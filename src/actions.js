@@ -161,7 +161,7 @@ export async function renderAction(sourceRecipe, { scale, columns, normal: norma
     : sourceRecipe;
   const normal = normalDocument === undefined ? undefined : normalDocument?.format === 'pixelforge-normals' ? COMPILERS['pixelforge-normals'](normalDocument).recipe : normalDocument;
   const bundle = await createBundle(recipe, { normal }).catch(error => { throw columns === undefined ? error : columnsOfCall(error, optionName(call, 'columns')); });
-  if (checkStillsAnimation && animation !== undefined && bundle.project.stills) throw new PixelError('animation', stillsHaveNoAnimation('choose'));
+  if (checkStillsAnimation && animation !== undefined && bundle.still) throw new PixelError('animation', stillsHaveNoAnimation('choose', bundle.project.stillTiles));
   const view = previewView ? inspectProject(bundle.project, { ...(animation !== undefined && { animation }), maxCells: 256 }) : null;
   if (columns !== undefined && columns > bundle.project.frames.length) {
     const count = bundle.project.frames.length;
@@ -171,8 +171,8 @@ export async function renderAction(sourceRecipe, { scale, columns, normal: norma
   }
   const wantsGif = gif !== undefined;
   if (wantsGif && (gif === null || typeof gif !== 'object' || Array.isArray(gif))) throw new PixelError('gif', 'expected an object such as {} or { "scale": 8 }');
-  if (wantsGif && bundle.project.stills) bundle.project.warnings.push(STILLS_GIF_NOTE);
-  if (wantsGif && !bundle.project.stills) {
+  if (wantsGif && bundle.still) bundle.project.warnings.push(bundle.project.stillTiles ? 'gif: none written; ' + stillsHaveNoAnimation('make a GIF of', true) : STILLS_GIF_NOTE);
+  if (wantsGif && !bundle.still) {
     const at = gif.scale ?? 1, played = Object.values(bundle.project.animations).reduce((sum, item) => sum + item.frames.length, 0) * bundle.project.width * bundle.project.height;
     if (Number.isInteger(at) && at >= 1 && at <= 16 && played * at * at > RENDER_GIF_PIXELS) {
       const fits = largestScale(played, RENDER_GIF_PIXELS, at);
@@ -181,9 +181,9 @@ export async function renderAction(sourceRecipe, { scale, columns, normal: norma
       throw new PixelError(pathKey, `the GIFs of every animation at scale ${at} pass the 67,108,864 pixels one render's GIFs hold; ${hint}`);
     }
   }
-  const gifs = wantsGif && !bundle.project.stills ? Object.keys(bundle.project.animations).map(name => animationGIF(bundle.project, name, gif)) : [];
+  const gifs = wantsGif && !bundle.still ? Object.keys(bundle.project.animations).map(name => animationGIF(bundle.project, name, gif)) : [];
   const gifNotes = gifs.flatMap(item => item.notes.map(text => `${item.animation}: ${text}`)).slice(0, 16);
-  const check = checkDelivery(bundle.project, { recipe, gifs: (call === 'mcp' || wantsGif) && !bundle.project.stills ? gifs : undefined, expect, animation, call, scale, recipeScale,
+  const check = checkDelivery(bundle.project, { recipe, gifs: (call === 'mcp' || wantsGif) && !bundle.still ? gifs : undefined, expect, animation, call, scale, recipeScale,
     getRevision: () => revisionIdFromText(JSON.stringify(recipe)) });
   return { recipe, bundle, view, gifs, gifNotes, check };
 }

@@ -473,9 +473,9 @@ export function checkDelivery(project, { recipe, gifs, expect, animation, call, 
   // A still tile set (core's stillTileSet: a tile set whose recipe names no animations) and stills play nothing, by
   // the rule the export writes them with (core's exportsStill): no animated PNGs, so no loop or motion to check.
   const tileSet = Array.isArray(recipe?.frames) && stillTileSet(recipe, project), still = stills || tileSet;
-  const noAnimation = what => (stills ? stillsHaveNoAnimation(what) : `the frames are tiles (a tile set whose recipe names no animations), so there is no animation to ${what}: list the frames to play under "animations", such as { "loop": { "frames": ["a", "b"] } }`);
+  const noAnimation = what => stillsHaveNoAnimation(what, !stills && tileSet);
   // Stills keep their flipbook for viewing, but it is no animation to check.
-  if (animation !== undefined && stills) throw new PixelError('animation', stillsHaveNoAnimation('choose'));
+  if (animation !== undefined && still) throw new PixelError('animation', noAnimation('choose'));
   if (animation !== undefined && !Object.hasOwn(animations, animation)) throw new PixelError('animation', `no animation named "${animation}"; choose one of: ${Object.keys(animations).join(', ')}`);
   const names = animation === undefined ? Object.keys(animations) : [animation];
   const frames = animation === undefined ? project.frames : [...new Set(animations[animation].frames)].sort((a, b) => a - b).map(index => project.frames[index]);
@@ -570,7 +570,7 @@ export function checkDelivery(project, { recipe, gifs, expect, animation, call, 
   }
   const sheetMiss = expect.sheet === undefined ? null : sheetProblem(project, expect, recipe, call, patch);
   if (sheetMiss) problems.push(sheetMiss);
-  if (stills && expect.gifScale !== undefined) problems.push({ file: 'gifs/', asked: { gifScale: expect.gifScale }, got: 'stills', fix: stillsHaveNoAnimation('make a GIF of') });
+  if (still && expect.gifScale !== undefined) problems.push({ file: 'gifs/', asked: { gifScale: expect.gifScale }, got: stills ? 'stills' : 'tiles', fix: noAnimation('make a GIF of') });
   else if (gifs !== undefined || (call === 'cli' && expect.gifScale !== undefined)) {
     // Only the GIFs of the animations being checked.
     const checked = new Set(names), scoped = (gifs ?? []).filter(gif => checked.has(gif.animation));

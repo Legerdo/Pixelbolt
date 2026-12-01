@@ -1214,6 +1214,7 @@ export function renderProject(spec, options = {}) {
     name: projectName, width, height, frames, animations, palette, ramps,
     ...(headings && { headings }),
     ...(isStills(spec) && { stills: true }),
+    ...(spec.animations === undefined && stillTileSet(spec, { name: projectName, frames }) && { stillTiles: true }),
     ...(options.stats && { work: { pixels: work, layerPixels, operations: operationCount } }),
     ...(ownerNames && { ownerNames }),
     sheet,
@@ -1334,7 +1335,11 @@ export function describeStampRecipe(spec) {
 export const isStills = spec => isObject(spec?.animations) && !Object.keys(spec.animations).length;
 export const namesAnimations = spec => isObject(spec?.animations) && Object.keys(spec.animations).length > 0;
 // What a GIF, video frames or a check say of stills: there is no animation to play, and how to make one.
-export const stillsHaveNoAnimation = what => `the frames are stills ("animations": {} in the recipe), so there is no animation to ${what}: list the frames to play under "animations", such as { "loop": { "frames": ["a", "b"] } }, or remove the field to play every frame in order`;
+export const stillsHaveNoAnimation = (what, tiles = false) => {
+  const kind = tiles ? 'tiles (a tile set whose recipe names no animations)' : 'stills ("animations": {} in the recipe)';
+  const hint = 'list the frames to play under "animations", such as { "loop": { "frames": ["a", "b"] } }';
+  return `the frames are ${kind}, so there is no animation to ${what}: ${hint}${tiles ? '' : ', or remove the field to play every frame in order'}`;
+};
 // The implicit flipbook of the tiles in a terrain set has no playback. Trimming removes the grid needed to export
 // a Godot or Tiled resource, but the tiles are still individual frames unless the recipe names an animation.
 export function stillTileSet(spec, project) {
