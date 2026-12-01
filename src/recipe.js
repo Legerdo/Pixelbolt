@@ -56,6 +56,12 @@ function unknownName(kind, key, names, aliases = FIELD_ALIASES) {
   const listed = kind === 'operation' ? 'operations' : 'fields here';
   return `unknown ${kind}${kind === 'operation' ? ` ${JSON.stringify(key)}` : ''}${guess ? `; did you mean "${guess}"?${kind === 'operation' && own(OP_FIELDS, guess) ? ` It takes ${OP_FIELDS[guess]}.` : ''}` : ''}${names.length <= 24 ? (guess ? ` ${listed[0].toUpperCase()}${listed.slice(1)}` : `; ${listed}`) + `: ${names.join(', ')}` : ''}`;
 }
+// Source readers keep the format error at the document and identify an unsupported version at its field.
+export function sourceVersion(value, type) {
+  const format = 'pixelforge-' + type;
+  if (value?.format !== format) fail(type, `expected version-1 ${format}`);
+  if (value.version !== 1) fail(type + '.version', `expected version-1 ${format}; set version to 1`);
+}
 export function object(value, path, keys) {
   if (!isObject(value)) fail(path, 'expected an object');
   for (const key of Object.keys(value)) if (value[key] === null) fail(`${path}.${key}`, 'null is not supported; omit optional fields to use defaults');

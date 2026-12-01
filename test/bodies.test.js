@@ -32,7 +32,7 @@ const refused = (source, where, pattern) => assert.throws(() => compileBodies(so
 const apexes = path => { const out = []; for (let i = 1; i + 1 < path.length; i++) if (path[i][1] < path[i - 1][1] && path[i][1] <= path[i + 1][1]) out.push(path[i][1]); return out; };
 
 test('bodies sources are read strictly, with paths and the fix in each message', () => {
-  refused({ format: 'pixelforge-bodies', version: 2 }, 'bodies', /version-1/);
+  refused({ format: 'pixelforge-bodies', version: 2 }, 'bodies.version', /version-1/);
   refused(scene({ bodies: [{ shape: 'star', at: [8, 8], fill: 'k' }] }), 'bodies.effects.e.bodies[0].shape', /circle, box, polygon, hoop/);
   refused(scene({ bodies: [{ shape: 'hoop', radius: 8, at: [8, 8], fill: 'k' }] }), 'bodies.effects.e.bodies[0].fixed', /container/);
   refused(scene({ bodies: [{ shape: 'box', size: [4, 4], at: [8, 8], fixed: true, density: 2, fill: 'k' }] }), 'bodies.effects.e.bodies[0].density', /moves freely/);

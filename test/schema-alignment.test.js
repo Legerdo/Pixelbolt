@@ -84,6 +84,18 @@ test('the autotile schema and compiler require even tile sizes', async () => {
   }
 });
 
+test('source compilers report an unsupported version at its field', () => {
+  const formats = { poses: compilePoses, autotile: compileAutotile, normals: compileNormals,
+    fx: compileEffects, fluid: compileFluid, wave: compileWaves, crystal: compileCrystals,
+    bodies: compileBodies, powder: compilePowder, stack: compileStack, scene: prepareScene };
+  for (const [type, compile] of Object.entries(formats)) {
+    const source = { format: 'pixelforge-' + type, version: 2 };
+    assert.throws(() => compile(source), { path: type + '.version' });
+  }
+  assert.throws(() => compilePoses({ format: 'pixelforge-poses', version: 2, motions: {} }), { path: 'poses.version' });
+  assert.throws(() => compilePoses({ format: 'different', version: 1 }), { path: 'poses' });
+});
+
 test('committed *.schema.json files match scripts/generate-schema.js byte for byte', async () => {
   for (const [file, value] of SCHEMAS) {
     const onDisk = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');

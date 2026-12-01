@@ -2,7 +2,7 @@
 // No I/O and no dependencies. Re-exports the public surface of src/recipe.js and src/inspect.js so every
 // caller keeps one entry point while validation/rendering and inspection/comparison live in separate modules.
 export {
-  PixelError, MAX_REQUEST_BYTES, fail, joinErrors, errorReply, isObject, meant, portableName,
+  PixelError, MAX_REQUEST_BYTES, fail, joinErrors, errorReply, isObject, meant, portableName, sourceVersion,
   layerOffset, paletteOverride, parseColor, rampShifter, fillColor, blend, sameWidth, readRows,
   CANVAS_SIDE, FRAME_PIXELS, STILL_SIDE, FRAME_AREA, POSE_SIDE,
   frameFits, FRAME_LIMIT, frameAreaProblem, frameTotalProblem, sheetColumns, largestScale,

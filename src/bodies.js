@@ -14,7 +14,7 @@
 // Same units as pixelforge-fluid (docs/physics-model.md, section 2): pixels, frames, pixels per frame and per frame².
 // Browser-compatible and deterministic: only + − × ÷ and sqrt, craft.js's polynomial trigonometry, fixed substeps
 // and iteration counts, and bodies, contacts and pixels visited in a fixed order.
-import { renderProject, parseColor, blend, fail, isObject, sameWidth, STILL_SIDE } from './core.js';
+import { renderProject, parseColor, blend, fail, isObject, sameWidth, STILL_SIDE, sourceVersion } from './core.js';
 import { fields, number, integer, boolean, pair } from './authoring.js';
 import { sinDeg, cosDeg, traceLine, turnRows, rollRows, random } from './craft.js';
 import { atan2Deg } from './shapes.js';
@@ -2222,7 +2222,7 @@ export const startCells = b => { const placed = { ...b, c: cosDeg(b.angle), s: s
 // and checked; an effect may run `frames` long.
 function readSource(source, frames) {
   fields(source, ['format', 'version', 'name', 'width', 'height', 'subpixels', 'palette', 'symbols', 'anchor', 'sheet', 'effects'], 'bodies');
-  if (source.format !== 'pixelforge-bodies' || source.version !== 1) fail('bodies', 'expected version-1 pixelforge-bodies');
+  sourceVersion(source, 'bodies');
   const palette = source.palette ?? {};
   if (!isObject(palette)) fail('bodies.palette', 'expected a palette object');
   const width = integer(source.width, 'bodies.width', 4, BODIES_SIDE), height = integer(source.height, 'bodies.height', 4, BODIES_SIDE);

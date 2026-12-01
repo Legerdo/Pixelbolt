@@ -1,5 +1,5 @@
 // Motion templates lower to editable poses. Kept separate from rasterization and file I/O.
-import { PixelError, fail, paletteOverride } from './core.js';
+import { PixelError, fail, paletteOverride, sourceVersion } from './core.js';
 import { sinDeg, cosDeg, rasterizeMass } from './craft.js';
 
 const id = (value, path) => { if (typeof value !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(value)) fail(path, 'expected a name of at most 64 characters'); return value; };
@@ -162,7 +162,7 @@ function expandWalkCycles(source) {
 // compileRest and probeJoints are supplied by authoring.js so this module has no circular compiler import. probeJoints
 // resolves one pose's joints without assembling or validating a recipe.
 export function expandMotions(input, compileRest, probeJoints) {
-  if (!input || input.format !== 'pixelforge-poses' || input.version !== 1) fail('poses', 'expected version-1 pixelforge-poses');
+  sourceVersion(input, 'poses');
   const source = structuredClone(input);
   if (source.walkCycles !== undefined) expandWalkCycles(source);
   if (source.motions === undefined) return source;

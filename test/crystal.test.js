@@ -31,7 +31,7 @@ const drawn = rows => { const set = new Set(); rows.forEach((row, y) => [...row]
 
 test('crystal sources are read strictly, with paths and the fix in each message', () => {
   const prism = { habit: 'prism', at: [24, 36], length: 20, width: 6 };
-  refused({ ...source([prism]), version: 2 }, 'crystal', /version-1/);
+  refused({ ...source([prism]), version: 2 }, 'crystal.version', /version-1/);
   refused(source([{ ...prism, habit: 'needle' }]), 'crystal.effects.e.crystals[0].habit', /prism, cube, octahedron, snowflake/);
   refused(source([{ ...prism, size: 4 }]), 'crystal.effects.e.crystals[0].size', /unknown/);
   refused(source([{ habit: 'snowflake', at: [24, 20], radius: 10, angle: 30 }]), 'crystal.effects.e.crystals[0].angle', /snowflake lies flat/);

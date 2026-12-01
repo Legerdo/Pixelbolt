@@ -16,7 +16,7 @@
 // names the loop frames that let it (evenFrames), and loop frames and counts past 256 frames are confirmed by
 // compiling them (trialCompile), ROUTE_TRIALS times at most.
 // Browser-compatible and deterministic: seeded hashing and polynomial trigonometry, no Math.random.
-import { PixelError, parseColor, renderProject, CANVAS_SIDE, FRAME_AREA, frameFits, frameAreaProblem, frameTotalProblem, joinErrors, fail, isObject, sameWidth } from './core.js';
+import { PixelError, parseColor, renderProject, CANVAS_SIDE, FRAME_AREA, frameFits, frameAreaProblem, frameTotalProblem, joinErrors, fail, isObject, sameWidth, sourceVersion } from './core.js';
 import { fields, point, compilePoses, number, integer, range, pair, pick, pickWhole } from './authoring.js';
 import { patternProblem, ditherThreshold, traceLine, random, hash, sinDeg, cosDeg, ease, EASINGS, rotateRows } from './craft.js';
 import { LAYER_DEPTHS, readShapes, renderShapes, holdBands, settleHolds, tween, sample, sequenceFrame, atan2Deg, pathWalker, paletteKey } from './shapes.js';
@@ -1399,7 +1399,7 @@ function trialCompile(source, change, options) {
 export function compileEffects(source, { stats = false, frames: keep, animation, animationPath = 'animation', trial = false } = {}) {
   if (!Number.isInteger(keep) || keep < 1 || keep > 256) keep = undefined;
   fields(source, ['format', 'version', 'name', 'width', 'height', 'palette', 'symbols', 'anchor', 'effects', 'sheet'], 'fx');
-  if (source.format !== 'pixelforge-fx' || source.version !== 1) fail('fx', 'expected version-1 pixelforge-fx');
+  sourceVersion(source, 'fx');
   if (source.palette !== undefined && !isObject(source.palette)) fail('fx.palette', 'expected a palette object');
   // Symbols taken from a recipe's frame add the colours they use, so the palette and symbols are the effect's own copies.
   const palette = { ...source.palette };

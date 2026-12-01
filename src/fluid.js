@@ -5,7 +5,7 @@
 // (water, splashes, drips, potions) use FLIP/APIC particles with cohesion, adhesion, implicit viscosity, yield stress,
 // granular friction, air pockets, phase changes and rigid-body coupling. Browser-compatible and deterministic.
 // createLiveFluid runs the same simulation a frame at a time for interactive pages, with pushes, puffs and boosts.
-import { renderProject, parseColor, fail, isObject, sameWidth } from './core.js';
+import { renderProject, parseColor, fail, isObject, sameWidth, sourceVersion } from './core.js';
 import { fields, number, integer } from './authoring.js';
 import { random } from './craft.js';
 import { atan2Deg } from './shapes.js';
@@ -561,7 +561,7 @@ function simulate(effect, context) {
 // every frame of every effect before simulating it, while a live runner steps one frame at a time and bounds its warm-up.
 function buildRecipe(source, each) {
   fields(source, ['format', 'version', 'name', 'width', 'height', 'subpixels', 'palette', 'symbols', 'anchor', 'effects', 'sheet'], 'fluid');
-  if (source.format !== 'pixelforge-fluid' || source.version !== 1) fail('fluid', 'expected version-1 pixelforge-fluid');
+  sourceVersion(source, 'fluid');
   const palette = source.palette ?? {};
   if (!isObject(palette)) fail('fluid.palette', 'expected a palette object');
   const width = integer(source.width, 'fluid.width', 4, 128), height = integer(source.height, 'fluid.height', 4, 128);

@@ -9,7 +9,7 @@
 // into the part's space and walked there, and the height of a hit is its depth, so parts, the stack and facets cover
 // one another pixel by pixel. An animation keys sockets and poses by frame and is baked for every heading it is given:
 // its frames follow the headings', which keep their indices, so a stack without animations compiles as it always has.
-import { fail, frameFits, frameTotalProblem, isObject, pictureSheet, parseColor, portableName, readRows, renderProject, FRAME_AREA } from './core.js';
+import { fail, frameFits, frameTotalProblem, isObject, pictureSheet, parseColor, portableName, readRows, renderProject, FRAME_AREA, sourceVersion } from './core.js';
 import { boolean, fields, integer, number, point } from './authoring.js';
 import { cosDeg, sinDeg } from './craft.js';
 import { stackGeometry, triple, placed, spun, socketKeys, projectPoint, projectFacets, groundAxes, socketPose, includeRotationBounds, stackFragments, drawFacets } from './stack-facets.js';
@@ -126,7 +126,7 @@ function readTones(source, alpha) {
 
 function readModel(source) {
   fields(source, sourceFields, 'stack');
-  if (source.format !== 'pixelforge-stack' || source.version !== 1) fail('stack', 'expected version-1 pixelforge-stack');
+  sourceVersion(source, 'stack');
   if (!isObject(source.palette)) fail('stack.palette', 'expected a palette of colours');
   // Reuse the recipe's portable-name and palette limits before allocating the volume.
   renderProject({ version: 1, name: source.name, width: 1, height: 1, palette: source.palette, frames: [{ name: 'check' }] });
