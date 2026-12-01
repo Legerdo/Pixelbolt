@@ -51,6 +51,22 @@ test('an explicit null tool argument object is refused, but optional arguments c
   assert.deepEqual(replies.find(reply => reply.id === 3).result, omitted.result);
 });
 
+test('declared initialize fields are checked before settling a session, with a valid retry', async t => {
+  const fields = [[{ capabilities: [] }, 'capabilities'], [{ capabilities: false }, 'capabilities'],
+    [{ clientInfo: null }, 'clientInfo'], [{ clientInfo: { version: '1' } }, 'clientInfo.name'],
+    [{ clientInfo: { name: 'client', version: 1 } }, 'clientInfo.version']];
+  const requests = fields.map(([extra], id) => rpc(id, 'initialize', { protocolVersion: '2025-03-26', ...extra }));
+  const replies = await transcript(t, [...requests, rpc('gate', 'tools/list'), init('2025-06-18'), rpc('ready', 'tools/list')]);
+  for (const [id, [, field]] of fields.entries()) {
+    const reply = replies.find(reply => reply.id === id);
+    assert.equal(reply.error?.code, -32602, field);
+    assert.ok(reply.error.message.includes(field), reply.error.message);
+  }
+  assert.equal(replies.find(reply => reply.id === 'gate').error.code, -32000);
+  assert.equal(replies.find(reply => reply.id === 'init').result.protocolVersion, '2025-06-18');
+  assert.ok(replies.find(reply => reply.id === 'ready').result.tools.length);
+});
+
 test('the March 2025 session receives batches, including mixed errors and notifications', async t => {
   const march = init('2025-03-26');
   const requests = [rpc(41, 'ping'), notification('notifications/initialized'), rpc('42', 'ping'),

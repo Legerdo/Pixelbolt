@@ -917,6 +917,13 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
     if (method === 'ping') { result({}); return; }
     if (method === 'initialize') {
       if (!params || typeof params.protocolVersion !== 'string') { error(-32602, 'protocolVersion is required'); return; }
+      if (params.capabilities !== undefined && !isObject(params.capabilities)) { error(-32602, 'initialize capabilities must be an object. Send {} if the client declares none.'); return; }
+      if (params.clientInfo !== undefined) {
+        if (!isObject(params.clientInfo)) { error(-32602, 'initialize clientInfo must be an object with a client name and version.'); return; }
+        for (const key of ['name', 'version']) if (typeof params.clientInfo[key] !== 'string') {
+          error(-32602, `initialize clientInfo.${key} must be a string.`); return;
+        }
+      }
       // The first initialize settles the session. A repeat is answered as the first was, so what the client has been
       // told since (its tool list, whether the viewer is there) still holds.
       if (!initialized) {
