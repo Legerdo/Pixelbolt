@@ -127,6 +127,21 @@ test('the advertised patch examples return a timing report and a visual comparis
   }
 });
 
+test('every advertised schema help path fits in a single section', async () => {
+  const { HELP_TOPICS, isSchema, helpSchema } = await import('../src/help.js');
+  for (const [topic, file] of Object.entries(HELP_TOPICS).filter(([name]) => isSchema(name))) {
+    const schema = await readFile(path.join(root, 'src', file), 'utf8');
+    const paths = [''];
+    for (const name of paths) {
+      const text = helpSchema(topic, schema, name);
+      assert.ok(Buffer.byteLength(text) < 12288, `${topic} ${name} exceeds the section budget`);
+      if (text.startsWith('# ')) {
+        for (const [, key] of text.matchAll(/^- `([^`]+)`/gm)) paths.push(name ? name + '.' + key : key);
+      }
+    }
+  }
+});
+
 test('MCP keeps what an agent reads small: brief tool schemas, a quick start, and the long documents as topics', async t => {
   const dir = await temp(t, 'help'), mcp = session({ directory: dir }); await mcp.init();
   try {
@@ -204,6 +219,33 @@ test('MCP keeps what an agent reads small: brief tool schemas, a quick start, an
     // A source format's outline names the presets written in it: the examples of the format.
     assert.match((await help('wave'))[0], /Shipped sources in this format, to start from \(pixel_help with topic "preset" and name\): interference, portal\./);
     assert.doesNotMatch(outline, /Shipped sources/);
+    // Named parts fit the help budget on both interfaces, including arrays whose items have alternative shapes.
+    for (const [topic, name] of [['autotile', 'terrain'], ['autotile', 'terrain.edges'], ['fluid', 'effects.emitters'], ['crystal', 'effects'], ['powder', 'materials']]) {
+      const part = await section(topic, name);
+      const cli = spawnSync(process.execPath, [path.join(root, 'bin/pixelbolt.js'), 'help', topic, name], { encoding: 'utf8' });
+      assert.equal(cli.status, 0, cli.stderr);
+      for (const text of [cli.stdout, part]) {
+        assert.ok(size(text) < 12288, `${topic} ${name}: ${size(text)} bytes`);
+        assert.deepEqual(JSON.parse(text), JSON.parse(part));
+      }
+    }
+    for (const [topic, name] of [['fx', 'effects.layers'], ['crystal', 'effects.crystals']]) {
+      const group = await section(topic, name);
+      assert.ok(size(group) < 12288, `${topic} ${name}: ${size(group)} bytes`);
+      const schema = JSON.parse(await readFile(path.join(root, topic + '.schema.json')));
+      const alternatives = schema.properties.effects.additionalProperties.properties[name.split('.')[1]].items.oneOf;
+      if (topic === 'crystal') {
+        assert.deepEqual(JSON.parse(group).items.oneOf, alternatives);
+        continue;
+      }
+      const choices = [...group.matchAll(/^- `(\d+)`:/gm)].map(match => match[1]);
+      assert.deepEqual(choices, alternatives.map((_, index) => String(index)));
+      for (const index of choices) {
+        const branch = await section(topic, name + '.' + index);
+        assert.ok(size(branch) < 12288);
+        assert.deepEqual(JSON.parse(branch), alternatives[index]);
+      }
+    }
     // One part: a body's fields as JSON, under 12 KB; a path that is not there names what is.
     const body = JSON.parse(await section('bodies', 'effects.bodies'));
     assert.ok(body.type === 'array' && Object.hasOwn(body.items.properties, 'radius') && size(await section('bodies', 'effects.bodies')) < 12288);

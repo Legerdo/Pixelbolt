@@ -69,6 +69,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Trimming a tile set now preserves its still frames in the atlas and stops the export from inventing an animation. Explicitly named tile animations still export normally.
 - Build initialization now discovers a normal source with an embedded colour recipe and uses its compiled name when choosing separate sheet destinations.
 - Calling an unknown MCP tool now identifies the requested name and suggests a close match or the tool listing.
+- Schema help now keeps individual JSON parts within 12 KB. Large lists of alternative shapes have an outline with a path to each complete shape.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
