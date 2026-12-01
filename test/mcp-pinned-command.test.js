@@ -5,7 +5,7 @@ import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { startMCP } from '../src/mcp.js';
-import { TOPICS } from '../src/help.js';
+import { TOPICS, helpText } from '../src/help.js';
 import { createBodiesSequence } from '../src/index.js';
 
 // What the MCP server tells an agent to run, and which help topics it names (PIXELBOLT-BUGS P-122, P-123). A command
@@ -41,6 +41,12 @@ test('pixel_help\'s description names every topic it serves', async t => {
 });
 
 test('a match too long for one call names the command line it was given, and MCP gives its own version', async t => {
+  const guide = await helpText('workflow', 'Territory matches');
+  const budget = 500_000_000, framesAt = (w, h) => Math.floor(budget / (w * h));
+  assert.match(guide, /500,000,000 pixels of different frames/);
+  assert.ok(guide.includes(`${framesAt(1920, 1080)} different frames at 1080p`));
+  assert.ok(guide.includes(`${framesAt(1280, 720)} at 720p`));
+  assert.match(guide, /4,294,967,296 pixels/);
   const told = command => error => error.path === 'sequence' && error.message.includes(`${command} sequence <source.json> --out <new folder> --fps 30`);
   // Past what one call keeps in memory (about 297 different frames at 4096x4096, where 256 fit), refused before
   // simulating; and past a caller's time budget.
@@ -54,6 +60,7 @@ test('a match too long for one call names the command line it was given, and MCP
   await mcp.init();
   const refused = await mcp.call('pixel_compile', { source: match(120, 33), sequence: { fps: 30, size: '4096x4096' } });
   assert.equal(refused.result.isError, true);
+  assert.ok(refused.info.error.includes(`about ${framesAt(4096, 4096)} at that size`), refused.info.error);
   assert.ok(refused.result.content[0].text.includes(`npx -y pixelbolt@${version} sequence <source.json> --out <new folder> --fps 30 --size 4096x4096`), refused.result.content[0].text);
 });
 
