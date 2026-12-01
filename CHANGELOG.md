@@ -10,6 +10,8 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### MCP
 
+- A cold preset listing that reaches the tool deadline returns the whole catalog with cached measurements and marks the remaining presets as unmeasured.
+
 - An interrupted first revision save removes the empty store directories it created. Existing snapshots and folders are preserved, and the same recipe can be saved again.
 - Cancelling a render while it writes its export removes the partial files before the next call. The same cleanup runs when a tool times out or its process exits unexpectedly.
 - An MCP export that runs out of disk space during writing removes its incomplete folder. Rendering saves the recipe revision after all requested bundle files are on disk.

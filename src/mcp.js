@@ -149,7 +149,7 @@ function exportFolder(directory) {
 // Runs one tool call and returns its MCP result; every failure comes back as an isError result. startMCP runs it in a
 // worker thread (mcp-worker.js), so a call that takes too long or runs out of memory can be stopped without stopping
 // the server. Nothing is kept between calls except the revisions and output folders on disk.
-export function createToolRunner({ directory, root, version, openExport, protectCopies = work => work(() => {}, () => {}) }) {
+export function createToolRunner({ directory, root, version, openExport, onCatalog, protectCopies = work => work(() => {}, () => {}) }) {
   const output = path.resolve(directory), store = createRevisionStore(output);
   function storageFailure(error) {
     if (!error.code) throw error;
@@ -447,8 +447,13 @@ export function createToolRunner({ directory, root, version, openExport, protect
         if (args.full !== undefined && args.topic !== 'presets') throw new PixelError('full', 'full goes with topic "presets" (every preset\'s file and animations)');
         if (args.find !== undefined && (args.topic !== 'presets' || args.full)) throw new PixelError('find', 'find goes with topic "presets", without full (the presets a few words match)');
         if (args.topic === 'presets') {
-          const listing = await listPresets({ cache: path.join(path.resolve(directory), '.presets') });
-          return { content: [textContent(args.find !== undefined ? findListing(listing, args.find) : args.full ? listing : briefListing(listing))] };
+          const reply = listing => {
+            const body = args.find !== undefined ? findListing(listing, args.find) : args.full ? listing : briefListing(listing);
+            if (listing.note && !body.note) body.note = listing.note;
+            return { content: [textContent(body)] };
+          };
+          return reply(await listPresets({ cache: path.join(output, '.presets'),
+            ...(onCatalog && { onCatalog: listing => onCatalog(reply(listing)) }) }));
         }
         if (args.topic === 'preset') {
           const entry = await findPreset(args.name, 'name', true), { source, inlined } = await loadPreset(entry);
@@ -777,7 +782,7 @@ function createToolHost({ directory, root, version, timeLimit, memoryLimit }) {
     if (signal?.aborted) return cancelled;
     return new Promise(resolve => {
       const owned = exportFolder(directory);
-      let finished = false, copying = false, keepExport = false, opening, pendingStop;
+      let finished = false, copying = false, keepExport = false, opening, pendingStop, catalogAtDeadline;
       const finish = async (value, retire = false) => {
         if (finished) return;
         finished = true;
@@ -827,11 +832,12 @@ function createToolHost({ directory, root, version, timeLimit, memoryLimit }) {
           const answer = data => { if (!finished) sendWorker({ exportFolder: data }); };
           opening = owned.open(reply.openExport).then(folder => answer({ folder }),
             cause => answer({ error: { code: cause.code, message: cause.message } }));
-        } else if (reply.error) failed(reply.error);
+        } else if (reply.catalogAtDeadline) catalogAtDeadline = reply.catalogAtDeadline;
+        else if (reply.error) failed(reply.error);
         else finish(reply.result);
       };
       const cancel = () => stop(cancelled);
-      const timer = setTimeout(() => stop(stopped(name, `took longer than ${timeLimit / 1000} s`, args, version)), timeLimit);
+      const timer = setTimeout(() => stop(catalogAtDeadline ?? stopped(name, `took longer than ${timeLimit / 1000} s`, args, version)), timeLimit);
       child.on('message', message).on('error', failed).on('close', ended);
       signal?.addEventListener('abort', cancel, { once: true });
       try { child.send({ name, args, ...(ui && { ui }) }, error => { if (error) failed(error); }); }

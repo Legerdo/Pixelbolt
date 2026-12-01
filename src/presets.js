@@ -309,6 +309,13 @@ async function openCache(directory) {
   return { key, cached, save };
 }
 
+const unmeasuredPreset = entry => ({ name: entry.name, kind: entry.kind, file: `examples/${entry.file}`, unmeasured: true });
+
+function presetListing(presets) {
+  const unmeasured = presets.filter(entry => entry.unmeasured).length;
+  return { guide: PRESET_GUIDE, presets, ...(unmeasured && { note: `${unmeasured} presets were listed without measuring them, to keep this call short; pixel_compile one by name to see it.` }) };
+}
+
 // The whole listing. A preset that fails to compile is listed with its error, so one broken file hides nothing else.
 // Measuring compiles every preset; past `budget` milliseconds (a slow machine, a growing folder) the rest are listed by
 // name, kind and file only, so the call stays well inside the MCP server's time limit. With `cache`, a folder, each
@@ -317,7 +324,7 @@ async function openCache(directory) {
 // `concurrency: 1` uses the original in-thread path. Larger values are capped at eight and leave one available core
 // free (at least one); cached facts and a lone miss never need a pool.
 // `only`, a test of an entry, lists just those presets (a shell's `presets --find` can use cached entries without replacing the full cache).
-export async function listPresets({ budget = 20000, cache, only, concurrency = Math.max(1, Math.min(8, availableParallelism() - 1)) } = {}) {
+export async function listPresets({ budget = 20000, cache, only, onCatalog, concurrency = Math.max(1, Math.min(8, availableParallelism() - 1)) } = {}) {
   if (!Number.isInteger(concurrency) || concurrency < 1) throw new RangeError('concurrency must be a positive integer');
   concurrency = Math.min(concurrency, Math.max(1, Math.min(8, availableParallelism() - 1)));
   const presets = [], store = cache === undefined ? undefined : await openCache(cache).catch(() => undefined), kept = {};
@@ -328,25 +335,26 @@ export async function listPresets({ budget = 20000, cache, only, concurrency = M
   // explicit serial path keeps its original load/measure order. A non-positive budget uses that path too: at zero,
   // its inclusive clock check can admit the first preset before loading it. Pool preparation would lose that turn.
   // Both paths gather facts and save in preset order.
-  const parallel = concurrency > 1 && budget > 0 ? await parallelSummaries(entries, store, start + budget, concurrency) : null;
-  let unmeasured = 0, added = 0;
+  // MCP records the names and cached facts before any compilation, including on a single-core host.
+  const parallel = budget > 0 && (concurrency > 1 || onCatalog) ? await parallelSummaries(entries, store, start + budget, concurrency, onCatalog) : null;
+  let added = 0;
   for (const [index, entry] of entries.entries()) {
     const measuring = Date.now() - start <= budget;
     try {
       const result = parallel ? parallel[index] : await summarize(entry, store, measuring);
       if (result.error !== undefined) { presets.push({ name: entry.name, kind: entry.kind, file: `examples/${entry.file}`, error: result.error }); continue; }
       const { summary, id, facts, fresh } = result;
-      if (!summary) { presets.push({ name: entry.name, kind: entry.kind, file: `examples/${entry.file}`, unmeasured: true }); unmeasured++; continue; }
+      if (!summary) { presets.push(unmeasuredPreset(entry)); continue; }
       presets.push(summary);
       if (store) { kept[id] = facts; if (fresh) added++; }
     } catch (error) {
-      if (!measuring) { presets.push({ name: entry.name, kind: entry.kind, file: `examples/${entry.file}`, unmeasured: true }); unmeasured++; continue; }
+      if (!measuring) { presets.push(unmeasuredPreset(entry)); continue; }
       presets.push({ name: entry.name, kind: entry.kind, file: `examples/${entry.file}`, error: error.message });
     }
   }
   // Only presets in this listing are kept, so the file never grows past the folder.
   if (store && !only && (added || Object.keys(kept).length !== Object.keys(store.cached).length)) await store.save(kept).catch(() => {});
-  return { guide: PRESET_GUIDE, presets, ...(unmeasured && { note: `${unmeasured} presets were listed without measuring them, to keep this call short; pixel_compile one by name to see it.` }) };
+  return presetListing(presets);
 }
 
 // What pixel_help topic presets and `pixelbolt presets` return unless asked for the full listing: one line per preset,
@@ -415,7 +423,7 @@ export function findListing(listing, query, where = 'find', all = listing.preset
   return { guide: FIND_NOTE, presets: Object.fromEntries(found.map(entry => [entry.name, lines[entry.name]])), ...(also && { also: `Kinds of preset those words also name: ${also}.` }), ...(listing.note && { note: listing.note }) };
 }
 
-async function parallelSummaries(entries, store, deadline, concurrency) {
+async function parallelSummaries(entries, store, deadline, concurrency, onCatalog) {
   const results = new Array(entries.length), jobs = [];
   const summary = (entry, facts) => ({ name: entry.name, kind: entry.kind, file: `examples/${entry.file}`, ...facts });
   for (const [index, entry] of entries.entries()) {
@@ -429,6 +437,7 @@ async function parallelSummaries(entries, store, deadline, concurrency) {
       jobs.push({ index, entry, error: error.message });
     }
   }
+  onCatalog?.(presetListing(entries.map((entry, index) => results[index].summary ?? unmeasuredPreset(entry))));
   const measured = await measurePresets(jobs, { concurrency, deadline }, measurePreset);
   for (const [at, result] of measured.entries()) {
     const { index, entry, id } = jobs[at];

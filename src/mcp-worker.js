@@ -43,7 +43,8 @@ if (isMainThread) {
     waitingForFolder = { resolve, reject };
     parentPort.postMessage({ openExport: name });
   });
-  const runTool = createToolRunner({ ...workerData, openExport, protectCopies });
+  const onCatalog = catalogAtDeadline => parentPort.postMessage({ catalogAtDeadline });
+  const runTool = createToolRunner({ ...workerData, openExport, protectCopies, onCatalog });
   parentPort.on('message', async message => {
     if (message === 'stage-copies' || message === 'publish-copies' || message === 'cancel-copies') {
       if (message === 'cancel-copies') cancelledCopies = true;

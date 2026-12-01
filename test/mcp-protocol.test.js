@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { startMCP } from '../src/mcp.js';
+import { presetEntries } from '../src/presets.js';
 
 const temp = async (t, label) => {
   const base = path.resolve(os.tmpdir()), dir = await mkdtemp(path.join(base, `pixelbolt-${label}-`));
@@ -58,6 +59,65 @@ function watchWorkers(t, onStart, preload) {
   });
   return workers;
 }
+
+// Hold the actual pool at its first dispatched measurement. Its catalog is already known, and
+// advancing the supervisor's clock here does not depend on how fast this computer compiles.
+const holdMeasurements = new URL('data:text/javascript,' + encodeURIComponent(`
+  import os from 'node:os';
+  import { syncBuiltinESMExports } from 'node:module';
+  import { isMainThread, parentPort, Worker } from 'node:worker_threads';
+  if (!isMainThread) {
+    os.availableParallelism = () => 3;
+    syncBuiltinESMExports();
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function(message, ...rest) {
+      if (message?.entry) { parentPort.postMessage({ measurementHeld: true }); return; }
+      return post.call(this, message, ...rest);
+    };
+  }
+`));
+
+test('preset discovery returns the catalog when its admitted measurements reach the tool deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let measuring;
+  watchWorkers(t, child => {
+    const emit = child.emit.bind(child);
+    t.mock.method(child, 'emit', (event, ...args) => {
+      if (event === 'message' && args[0]?.measurementHeld) { measuring(); return true; }
+      return emit(event, ...args);
+    });
+  }, holdMeasurements);
+  const mcp = session({ directory: await temp(t, 'catalog-deadline') });
+  t.after(mcp.end);
+  await mcp.init().answered;
+  const names = (await presetEntries()).map(entry => entry.name);
+  for (const options of [{ full: true }, {}, { find: 'iso-cannon' }, { find: 'zzzzzzz' }]) {
+    const held = new Promise(resolve => { measuring = resolve; });
+    const call = mcp.call('pixel_help', { topic: 'presets', ...options });
+    await Promise.race([held, call.answered.then(() => { throw Error('the listing finished before measurement'); })]);
+    t.mock.timers.tick(50_000);
+    const reply = await call.answered;
+    assert.equal(reply.result.isError ?? false, false, JSON.stringify(info(reply)));
+    const listing = info(reply);
+    assert.match(listing.note, /listed without measuring/);
+    if (options.full) {
+      assert.deepEqual(listing.presets.map(entry => entry.name), names);
+      assert.ok(listing.presets.some(entry => entry.name === 'iso-cannon' && entry.unmeasured));
+    } else if (options.find === 'zzzzzzz') {
+      assert.deepEqual(listing.names.split(', '), names);
+    } else {
+      assert.match(listing.presets['iso-cannon'], /not measured/);
+      if (!options.find) assert.deepEqual(Object.keys(listing.presets), names);
+    }
+  }
+  const held = new Promise(resolve => { measuring = resolve; });
+  const cancelled = mcp.call('pixel_help', { topic: 'presets' });
+  await Promise.race([held, cancelled.answered.then(() => { throw Error('the listing finished before cancellation'); })]);
+  mcp.cancel(cancelled.id);
+  const direct = await mcp.call('pixel_help', { topic: 'preset', name: 'iso-cannon' }).answered;
+  assert.equal(info(direct).name, 'iso-cannon');
+  assert.ok(mcp.received.every(reply => reply.id !== cancelled.id));
+});
 
 test('closing a client after a completed call lets its isolated tool worker exit normally', async t => {
   const workers = watchWorkers(t), mcp = session({ directory: await temp(t, 'idle-exit') });

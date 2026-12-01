@@ -85,6 +85,21 @@ test('the CLI reuses measured preset facts in an existing project output directo
   assert.match(JSON.stringify(list('--find', 'coin')), /9876 colours/);
 });
 
+test('the catalog available before compilation contains cached facts and marks every miss', async t => {
+  const { pkg, listPresets } = await small(t), directory = path.join(await temp(t), '.presets');
+  const first = await listPresets({ budget: Infinity, cache: directory, concurrency: 1 });
+  const known = measured(first);
+  assert.ok(known.length > 0);
+  const [extra] = known;
+  await cp(path.join(pkg, extra.file), path.join(pkg, 'examples', 'late-' + path.basename(extra.file)));
+  let catalog;
+  const next = await listPresets({ budget: BUDGET, cache: directory, concurrency: 1, onCatalog: listing => { catalog = listing; } });
+  assert.deepEqual(catalog?.presets.map(entry => entry.name), next.presets.map(entry => entry.name));
+  for (const entry of known) assert.deepEqual(catalog.presets.find(preset => preset.name === entry.name), entry);
+  assert.ok(catalog.presets.some(entry => entry.unmeasured));
+  assert.match(catalog.note, /listed without measuring/);
+});
+
 test('a damaged cache, a malformed entry and presets no longer listed are measured again or dropped', async t => {
   const { listPresets } = await small(t), dir = path.join(await temp(t), '.presets'), first = await listPresets({ budget: BUDGET, cache: dir }), done = measured(first);
   const file = await cacheFile(dir), cached = JSON.parse(await readFile(file, 'utf8'));
