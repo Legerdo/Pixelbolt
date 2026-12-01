@@ -50,6 +50,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The browser architecture check follows Studio’s root-relative imports and literal dynamic imports, and detects bare Node built-ins as well as prefixed ones.
 - Lint now reports Node-only globals in Studio, the playground and the browser runtime, while permitting both environments in browser QA.
 - Godot addon verification resolves temporary projects to their physical paths so relative CLI discovery also works beneath a linked temporary folder.
+- The Linux delivery check installs Tiled’s graphics libraries and starts the pinned reader before generating the example matrix.
 - Unknown CLI options, missing values and extra input arguments now point to the relevant usage. Split paths are shown with a reminder to quote them.
 - Missing CLI inputs now identify the file and working directory and explain how to supply an existing file, including for PNG imports.
 - Malformed JSON in `patch --changes` and `overlay --changes` now identifies the edits file and the format each command accepts.
