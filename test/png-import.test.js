@@ -202,6 +202,25 @@ function sparseSheet() {
   return encodePNG(data, 4, 4); // A 2×2 grid: drawn, empty, drawn, empty.
 }
 
+async function exchangeAtlas(recipe) {
+  const original = await createBundle(recipe);
+  const atlas = JSON.parse(original.files.get(recipe.name + '.atlas.json'));
+  const { recipe: imported } = importPNG(original.files.get(recipe.name + '.png'), { name: recipe.name, atlas });
+  return { atlas, imported, result: (await createBundle(imported)).atlas.metadata };
+}
+
+test('a native still atlas remains still after PNG import and export', async () => {
+  const frames = ['ready', 'done'].map(name => ({ name, duration: 80, ops: [{ op: 'pixel', x: 1, y: 1, color: '#a65' }] }));
+  for (const spec of [{ frames, animations: {} }, { frames: frames.map(f => ({ ...f, tile: { weight: 1 } })) }]) {
+    const { atlas, imported, result } = await exchangeAtlas({ version: 1, name: 'states', width: 3, height: 3, ...spec });
+    assert.deepEqual(imported.animations, {});
+    assert.equal(result.animations, atlas.animations);
+    assert.equal(result.meta.frameTags, atlas.meta.frameTags);
+  }
+  const { bytes, atlas } = atlasPNG(['ready', 'done']);
+  assert.equal(importPNG(bytes, { atlas }).recipe.animations, undefined, 'untagged external sheets keep their default playback');
+});
+
 test('Aseprite array atlases keep 33 ms frames and turn frameTags into animations', () => {
   const { bytes, atlas } = atlasPNG(['x 0', 'x 1']);
   atlas.meta = { frameTags: [{ name: 'torch loop', from: 0, to: 1 }] };

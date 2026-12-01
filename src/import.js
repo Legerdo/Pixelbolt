@@ -179,6 +179,9 @@ function atlasAnimations(atlas, frames, name, renamed) {
   }
   const tags = atlas?.meta?.frameTags, loop = atlas?.meta?.pixelfx?.loop !== false;
   if (tags !== undefined && !Array.isArray(tags)) fail('atlas.meta.frameTags: expected an array of frame tags');
+  // Pixelbolt omits both playback tables only for an export of stills. External untagged atlases
+  // retain their ordinary flipbook; their absent fields make no declaration about playback.
+  if (tags === undefined && atlas?.meta?.app === 'Pixelbolt' && atlas.meta.version === '1') return {};
   if (!tags?.length) return loop ? undefined : { [name]: { frames: frames.map(frame => frame.name), loop: false } };
   tags.forEach((tag, i) => { if (typeof tag?.name !== 'string') fail(`atlas.meta.frameTags[${i}].name: expected the animation's name`); });
   const names = importNames(tags.map(tag => tag.name));
