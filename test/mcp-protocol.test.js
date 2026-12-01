@@ -22,7 +22,8 @@ function session(options) {
   const call = (name, args) => request('tools/call', { name, arguments: args });
   const cancel = requestId => send({ method: 'notifications/cancelled', params: { requestId, reason: 'no longer needed' } });
   const init = () => request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
-  return { received, request, call, cancel, init, end: async () => { input.end(); await running; } };
+  const disconnect = error => { input.destroy(error); return running; };
+  return { received, request, call, cancel, init, disconnect, end: async () => { input.end(); await running; } };
 }
 const strip = { version: 1, name: 'strip', width: 4, height: 2, palette: { k: '#000' }, frames: [{ name: 'a', ops: [{ op: 'pixel', x: 3, y: 1, color: 'k' }] }, { name: 'b', duration: 90 }] };
 const info = reply => JSON.parse(reply.result.content[0].text);
@@ -116,6 +117,25 @@ function holdCall(t) {
   });
   return { started, calls, release() { const pending = deliver; deliver = undefined; pending?.(); } };
 }
+
+test('an input stream error drains the cancelled queue and closes its worker before the server rejects', async t => {
+  const hold = holdCall(t), mcp = session({ directory: await temp(t, 'disconnected') });
+  let child;
+  t.after(async () => {
+    if (child && child.exitCode === null && child.signalCode === null) child.kill();
+    await mcp.end().catch(() => {});
+  });
+  await mcp.init().answered;
+  mcp.call('pixel_validate', { project: strip });
+  child = await hold.started;
+  mcp.request('tools/list');
+  await mcp.request('ping').answered;
+  const lost = new Error('client input disconnected');
+  await assert.rejects(mcp.disconnect(lost), error => error === lost);
+  assert.ok(child.exitCode !== null || child.signalCode !== null, 'the server rejected while its worker was still alive');
+  assert.deepEqual(hold.calls, ['pixel_validate']);
+  assert.equal(mcp.received.length, 2, 'only initialize and ping were answered before the disconnect');
+});
 
 test('only ping and cancellation bypass an outstanding tool request', async t => {
   const hold = holdCall(t), mcp = session({ directory: await temp(t, 'cancel') });

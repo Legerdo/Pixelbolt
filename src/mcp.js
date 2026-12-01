@@ -1032,25 +1032,35 @@ export async function startMCP({ directory = 'output', root = process.cwd(), inp
     dispatch(request, bytes, send);
   }
   const tooLarge = prefix => reply(0, { jsonrpc: '2.0', id: leadingId(prefix), error: { code: -32600, message: `Request exceeds ${MAX_REQUEST_BYTES} bytes. Send a recipe once and reuse its revision id, or split the work.` } });
-  input.setEncoding('utf8');
-  let pending = '', discarding = null;
-  // An oversized line is answered with an error and skipped up to its newline; the server keeps serving.
-  for await (const chunk of input) {
-    pending += chunk;
-    let newline;
-    while ((newline = pending.indexOf('\n')) !== -1) {
-      const line = pending.slice(0, newline).replace(/\r$/, ''), bytes = Buffer.byteLength(line); pending = pending.slice(newline + 1);
-      if (discarding !== null) { tooLarge(discarding); discarding = null; }
-      else if (bytes > MAX_REQUEST_BYTES) tooLarge(line.slice(0, 4096));
-      else if (line.trim()) { const batch = receive(line, bytes); if (batch) await batch; }
-      // Reading pauses while more than one request's worth waits, so a client can't queue without bound. ping and
-      // cancellations sent meanwhile are read once the queue is short again.
-      while (queuedBytes > MAX_REQUEST_BYTES || waiting.length > MAX_WAITING) await waiting[0].done;
+  // A broken transport can interrupt the read loop while a worker is running or the queue is full.
+  // Abort outstanding requests immediately, then wait for their cleanup and close the worker.
+  const disconnected = () => { for (const entry of waiting) entry.controller.abort(); };
+  input.on('error', disconnected);
+  try {
+    input.setEncoding('utf8');
+    let pending = '', discarding = null;
+    // An oversized line is answered with an error and skipped up to its newline; the server keeps serving.
+    for await (const chunk of input) {
+      pending += chunk;
+      let newline;
+      while ((newline = pending.indexOf('\n')) !== -1) {
+        const line = pending.slice(0, newline).replace(/\r$/, ''), bytes = Buffer.byteLength(line); pending = pending.slice(newline + 1);
+        if (discarding !== null) { tooLarge(discarding); discarding = null; }
+        else if (bytes > MAX_REQUEST_BYTES) tooLarge(line.slice(0, 4096));
+        else if (line.trim()) { const batch = receive(line, bytes); if (batch) await batch; }
+        // Reading pauses while more than one request's worth waits, so a client can't queue without bound. ping and
+        // cancellations sent meanwhile are read once the queue is short again.
+        while (queuedBytes > MAX_REQUEST_BYTES || waiting.length > MAX_WAITING) await waiting[0].done;
+      }
+      if (Buffer.byteLength(pending) > MAX_REQUEST_BYTES) { if (discarding === null) discarding = pending.slice(0, 4096); pending = ''; }
     }
-    if (Buffer.byteLength(pending) > MAX_REQUEST_BYTES) { if (discarding === null) discarding = pending.slice(0, 4096); pending = ''; }
+    if (discarding !== null) tooLarge(discarding);
+    else if (pending.trim()) await receive(pending, Buffer.byteLength(pending));
+  } catch (cause) {
+    disconnected();
+    throw cause;
+  } finally {
+    input.off('error', disconnected);
+    try { await last; } finally { await host.close(); }
   }
-  if (discarding !== null) tooLarge(discarding);
-  else if (pending.trim()) await receive(pending, Buffer.byteLength(pending));
-  await last;
-  await host.close();
 }
