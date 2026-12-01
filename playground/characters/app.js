@@ -17,7 +17,7 @@ const ARROWS = { ArrowDown: 'down', ArrowUp: 'up', ArrowRight: 'right', ArrowLef
 
 let state = null, generation = 0, loading = null;
 let playing = !reducedMotion.matches, framePos = 0, lastTick = 0, elapsed = 0;
-let speed = 1, fourWayGrid = false, currentBg = BACKGROUNDS[0].id;
+let speed = 1, fourWayGrid = null, currentBg = BACKGROUNDS[0].id;
 const engines = new Map(), sources = new Map();
 
 const setStatus = message => { $('status').textContent = message; };
@@ -71,7 +71,9 @@ async function sourceFor(base, file) {
 
 function activeAnimation() {
   if (!state) return null;
-  return state.project.animations[state.animation] ?? Object.values(state.project.animations)[0] ?? null;
+  // The counter, manual steps and clock all follow the down-facing clip displayed first in the grid.
+  const name = fourWayGrid ? fourWayGrid[0].animation : state.animation;
+  return state.project.animations[name] ?? Object.values(state.project.animations)[0] ?? null;
 }
 
 function compileCharacter(candidate) {
@@ -88,7 +90,7 @@ function recompile() {
 }
 
 function showCharacter() {
-  if (!state.grouped.availableDirections.length) fourWayGrid = false;
+  if (!state.grouped.availableDirections.length) fourWayGrid = null;
   framePos = 0; elapsed = 0;
   updateCanvasSize();
   renderCurrentFrame();
@@ -117,19 +119,15 @@ function renderCurrentFrame() {
   const { project } = state;
   context.clearRect(0, 0, canvas.width, canvas.height);
   if (fourWayGrid) {
-    const quad = fourWayAnimations(Object.keys(project.animations), state.animation.startsWith('stand') ? 'stand' : 'walk');
-    if (quad) {
-      const positions = [[0, 0], [project.width + 4, 0], [0, project.height + 4], [project.width + 4, project.height + 4]];
-      for (let i = 0; i < 4; i++) {
-        const anim = project.animations[quad[i].animation];
-        const fi = anim.frames[framePos % anim.frames.length];
-        const frame = project.frames[fi];
-        context.putImageData(new ImageData(frame.data, project.width, project.height), positions[i][0], positions[i][1]);
-      }
-      const lead = project.animations[quad[0].animation];
-      $('frame-counter').textContent = `4-Way · ${(framePos % lead.frames.length) + 1} / ${lead.frames.length}`;
-      return;
+    const positions = [[0, 0], [project.width + 4, 0], [0, project.height + 4], [project.width + 4, project.height + 4]];
+    for (const [i, direction] of fourWayGrid.entries()) {
+      const anim = project.animations[direction.animation];
+      const frame = project.frames[anim.frames[framePos % anim.frames.length]];
+      context.putImageData(new ImageData(frame.data, project.width, project.height), positions[i][0], positions[i][1]);
     }
+    const lead = activeAnimation();
+    $('frame-counter').textContent = `4-Way · ${(framePos % lead.frames.length) + 1} / ${lead.frames.length}`;
+    return;
   }
   const anim = activeAnimation();
   if (!anim) return;
@@ -202,7 +200,7 @@ function updateControls() {
     btn.setAttribute('aria-pressed', String(has4Way && !fourWayGrid && state.animation.endsWith(`-${dir}`)));
   }
   $('dir-all').disabled = !has4Way;
-  $('dir-all').setAttribute('aria-pressed', String(has4Way && fourWayGrid));
+  $('dir-all').setAttribute('aria-pressed', String(has4Way && Boolean(fourWayGrid)));
 
   if (ready) {
     const select = $('animation');
@@ -242,7 +240,7 @@ async function loadCharacter(id, { version = CHARACTER_TOY_VERSION, animation = 
     const hasCustom = Object.keys(mergedPalette).some(k => normalizeHex(mergedPalette[k]) !== normalizeHex(baseSource.palette[k]));
     state = compileCharacter({ character, version, engine, baseSource, animation, palette: mergedPalette,
       theme: hasCustom ? '' : character.themes[0].id });
-    fourWayGrid = false;
+    fourWayGrid = null;
     if (initialSpeed && SPEEDS.includes(initialSpeed)) {
       speed = initialSpeed;
       $('speed').value = String(speed);
@@ -293,7 +291,7 @@ function step(delta) {
 
 function selectDirection(dir) {
   if (!state || state.grouped.availableDirections.length < 4) return;
-  fourWayGrid = false;
+  fourWayGrid = null;
   const currentAction = state.animation.startsWith('stand-') ? 'stand' : 'walk';
   state.animation = pickAnimation(Object.keys(state.project.animations), dir, currentAction);
   framePos = 0; elapsed = 0;
@@ -345,7 +343,7 @@ $('step-back').addEventListener('click', () => step(-1));
 $('step-forward').addEventListener('click', () => step(1));
 $('animation').addEventListener('change', event => {
   if (!state) return;
-  fourWayGrid = false;
+  fourWayGrid = null;
   state.animation = event.target.value;
   framePos = 0; elapsed = 0;
   updateCanvasSize();
@@ -359,7 +357,9 @@ for (const dir of ['down', 'up', 'right', 'left']) {
 }
 $('dir-all').addEventListener('click', () => {
   if (!state || state.grouped.availableDirections.length < 4) return;
-  fourWayGrid = !fourWayGrid;
+  fourWayGrid = fourWayGrid ? null : fourWayAnimations(Object.keys(state.project.animations), state.animation.startsWith('stand') ? 'stand' : 'walk');
+  framePos %= activeAnimation().frames.length;
+  elapsed = 0;
   updateCanvasSize();
   renderCurrentFrame();
   updateControls();

@@ -139,5 +139,46 @@ export async function walkPlayground({ check, openPage, root, app, origins }) {
         assert.match((await visible()).cli, /four-way-mage/);
       } finally { await page.close(); }
     });
+    await check('the character turntable steps and plays its displayed walk even when the selected pose has one frame', async () => {
+      const page = await openPage();
+      try {
+        await page.motion('reduce');
+        await page.page('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+          window.requestAnimationFrame = callback => { window.advanceCharacter = callback; return 1; };
+          const fetchFile = window.fetch;
+          window.fetch = async (...args) => {
+            const response = await fetchFile(...args);
+            if (!new URL(args[0], location.href).pathname.endsWith('/four-way-knight.poses.json')) return response;
+            const knight = await response.json(); knight.animations.salute = { frames: ['stand-down'] };
+            return Response.json(knight);
+          };
+        })()` });
+        await page.goto(site.origin + '/playground/characters/?engine=/src/');
+        await page.until("document.body.dataset.state === 'ready'", 'the knight with a separate one-frame pose');
+        await page.evaluate(`(() => { const menu = document.querySelector('#animation'); menu.value = 'salute'; menu.dispatchEvent(new Event('change')); })()`);
+        const counter = () => page.evaluate("document.querySelector('#frame-counter').textContent");
+        assert.equal(await counter(), '1 / 1');
+        await page.click('#dir-all');
+        const count = Number((await counter()).split(' / ')[1]);
+        assert.ok(count > 1);
+        await page.click('#step-back');
+        assert.equal(await counter(), `4-Way · ${count} / ${count}`);
+        await page.click('#step-forward');
+        assert.equal(await counter(), `4-Way · 1 / ${count}`);
+        await page.click('#pause');
+        const observed = await page.evaluate(`(() => {
+          const start = performance.now(), seen = [];
+          for (let i = 0; i <= 5; i++) {
+            window.advanceCharacter(start + 110 * i);
+            seen.push(document.querySelector('#frame-counter').textContent);
+          }
+          return [...new Set(seen)];
+        })()`);
+        assert.ok(observed.length > 1, 'the displayed walk advances while playing');
+        await page.click('#dir-all');
+        assert.equal(await counter(), '1 / 1');
+        assert.equal(await page.evaluate("document.querySelector('#animation').value"), 'salute');
+      } finally { await page.close(); }
+    });
   } finally { site.close(); }
 }
