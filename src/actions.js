@@ -4,6 +4,7 @@
 // and warnings) without touching argv, stdio, revision stores or output paths. `call` ('cli' or 'mcp') shapes option
 // names in error messages and check fixes so both interfaces stay identical in behavior while keeping their own wording.
 import path from 'node:path';
+export { projectSummary, validateAction } from './validate.js';
 import { PixelError, isObject, renderProject, inspectProject, stackViews, paletteUse, compareProjects, briefDiagnostics, briefComparison, stillsHaveNoAnimation, largestScale, columnsOfCall } from './core.js';
 import { patchRecipe } from './patch.js';
 import { applyOverlay } from './overlays.js';
@@ -15,7 +16,7 @@ import { createBundle, describeAnimations } from './export.js';
 import { animationGIF, STILLS_GIF_NOTE } from './gif.js';
 import { readExpect, checkDelivery } from './check.js';
 import { revisionIdFromText } from './revisions.js';
-import { createSequence, createSceneSequence, createBodiesSequence, createPowderSequence, frameGrid } from './sequence.js';
+import { createSequence, createSceneSequence, createBodiesSequence, createPowderSequence } from './sequence.js';
 import { readSize, resizeRecipe, resizeWarning, resizeMargins, keepFrames, keepAnimations } from './resize.js';
 import { tilemapOf } from './autotile.js';
 import { testMapScale } from './terrain.js';
@@ -33,30 +34,8 @@ const FORMAT_LIST = 'pixelforge-poses, pixelforge-autotile, pixelforge-fx, pixel
 const optionName = (call, key) => (call === 'cli' ? `--${key}` : key);
 const refuse = (call, key, message) => { throw call === 'cli' ? new Error(message) : new PixelError(key, message); };
 
-// Shared project summary fields returned by validate, inspect, compile and render.
-export const projectSummary = (project, recipe) => ({
-  name: project.name,
-  width: project.width,
-  height: project.height,
-  frames: project.frames.length,
-  ...describeAnimations(project, recipe),
-  warnings: project.warnings,
-  ...(project.clipping && { clipping: project.clipping }),
-  ...(project.clippingOmitted && { clippingOmitted: project.clippingOmitted })
-});
-
 // What an imported PNG is named when no explicit name is given, if its basename is a valid recipe name.
 export const nameFromFile = file => path.basename(file).replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[^A-Za-z]+/, '').slice(0, 64) || undefined;
-
-// Validates and renders a recipe, optionally checking frame durations against a video frame rate.
-export function validateAction(recipe, { fps } = {}) {
-  const project = renderProject(recipe);
-  return {
-    project,
-    summary: projectSummary(project, recipe),
-    ...(fps !== undefined && { frameGrid: frameGrid(project, fps) })
-  };
-}
 
 // Compiles a source format (or shipped preset) to a recipe, applying optional animation filter, frame thinning,
 // canvas resize and autotile test-map rendering.

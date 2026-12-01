@@ -4,6 +4,12 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ## Unreleased
 
+### Performance
+
+- CLI help and ordinary recipe validation start without loading the source compilers or reading the preset cache fingerprint.
+- Rigid-body contacts project velocities directly onto each contact axis. Dense piles and matches spend less time resolving impulses.
+- The benchmark now measures every compiler, editing and export operations, cold CLI and MCP calls, and the five original work limits. Comparisons check complete results and report peak memory alongside time.
+
 ### Playground fixes
 
 - Returning to the playground resumes an interrupted render or file load. Switching a replay to the pinned engine updates the version in its address.

@@ -1,0 +1,137 @@
+// Benchmark inputs come from the same shipped documents on both sides of a comparison. The three sizes
+// vary each format's native unit. Reference resolution happens outside the timed compiler invocation.
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { resolveReferences } from '../src/resolve.js';
+
+const directory = fileURLToPath(new URL('../examples/', import.meta.url));
+export const example = name => JSON.parse(readFileSync(path.join(directory, name), 'utf8'));
+export const sizes = ['shipped', 'double', 'limit'];
+const frameArea = 4194304;
+
+// Nearest-neighbour at the input boundary keeps palettes and transparent cells in the fixtures.
+function grid(rows, width, height) {
+  const source = rows.map(row => [...row]);
+  return Array.from({ length: height }, (_, y) => {
+    const row = source[Math.floor(y * source.length / height)];
+    return Array.from({ length: width }, (_, x) => row[Math.floor(x * row.length / width)]).join('');
+  });
+}
+
+export function coin(size) {
+  const recipe = example('coin.json');
+  if (size === 'shipped') return recipe;
+  const side = size === 'double' ? recipe.width * 2 : 512;
+  const ratio = side / recipe.width;
+  for (const frame of recipe.frames) for (const op of frame.ops) {
+    for (const key of ['x', 'y', 'x2', 'y2', 'w', 'h']) if (key in op) op[key] = Math.round(op[key] * ratio);
+  }
+  recipe.width = recipe.height = side;
+  return recipe;
+}
+
+// For an animated square, 512² reaches the per-frame pixel limit. Longer clips can encounter the
+// total frame-area cap earlier. The powder compiler also emits grids whose row strings have a limit.
+const sources = [
+  ['fluid', 'campfire.fluid.json', 128],
+  ['bodies', 'bouncing-pixel.bodies.json', 256],
+  ['powder', 'rain-on-fire.powder.json', 256],
+  ['fx', 'coin-sparkle.fx.json', 512],
+  ['stack', 'iso-crate.stack.json', 128],
+  ['poses', 'four-way-knight.poses.json', 256],
+  ['tiles', 'ground.autotile.json', 84],
+  ['normals', 'forest-spirit.normals.json', 256],
+  ['wave', 'interference.wave.json', 128],
+  ['crystal', 'snowflakes.crystal.json', 256]
+];
+
+export async function sourceAt(area, size, { live = false } = {}) {
+  const [, file, maximum] = sources.find(([id]) => id === area);
+  const source = (await resolveReferences(example(file), { baseDir: directory })).document;
+  if (size === 'shipped') return source;
+  if (area === 'tiles') {
+    source.tile = size === 'double' ? source.tile * 2 : maximum;
+    return source;
+  }
+  if (area === 'stack') {
+    const side = size === 'double' ? source.slices[0].length * 2 : maximum;
+    source.slices = source.slices.map(rows => grid(rows, side, side));
+    return source;
+  }
+  const canvas = area === 'normals' ? source.recipe : source;
+  const side = area === 'powder' && live ? 1024 : maximum;
+  canvas.width = size === 'double' ? 2 * canvas.width : side;
+  canvas.height = size === 'double' ? 2 * canvas.height : side;
+  const capacity = Math.floor(frameArea / (canvas.width * canvas.height));
+  if (area === 'bodies') {
+    for (const effect of Object.values(source.effects)) effect.frames = Math.min(effect.frames, capacity);
+  }
+  if (area === 'powder' && !live) {
+    for (const clip of Object.values(source.clips)) clip.frames = Math.min(clip.frames, capacity);
+  }
+  if (area === 'wave') {
+    for (const effect of Object.values(source.effects)) effect.overlay = grid(effect.overlay, canvas.width, canvas.height);
+  }
+  return source;
+}
+
+export function compilerCases() {
+  const cases = sources.flatMap(([area, file]) => sizes.map(size => ({
+    id: area + '/size-' + size, area, size, what: 'compile ' + file + ' (' + size + ')',
+    setup: async load => {
+      const source = await sourceAt(area, size);
+      const { COMPILERS } = await load('src/presets.js');
+      return { source, compile: COMPILERS[source.format] };
+    },
+    run: ({ source, compile }) => {
+      const value = compile(source);
+      return { frames: value.recipe.frames.length, value };
+    }
+  })));
+  // Keep individual profiles for costly shipped jobs hidden by the serial total. This set includes the
+  // contact-heavy broad phase, burning powder, joints and moving voxel parts at every heading.
+  for (const [area, file] of [
+    ['bodies', 'blade-bloom.bodies.json'], ['bodies', 'crate-smash.bodies.json'], ['bodies', 'rope-bridge.bodies.json'],
+    ['powder', 'stilt-hut.powder.json'], ['powder', 'quarry-blast.powder.json'],
+    ['stack', 'copper-rally.stack.json'], ['fx', 'fire-spells.fx.json']
+  ]) cases.push({
+    id: area + '/' + file.split('.')[0], area, size: 'shipped', what: 'compile ' + file,
+    setup: async load => {
+      const source = (await resolveReferences(example(file), { baseDir: directory })).document;
+      return { source, compile: (await load('src/presets.js')).COMPILERS[source.format] };
+    },
+    run: ({ source, compile }) => {
+      const value = compile(source);
+      return { frames: value.recipe.frames.length, value };
+    }
+  });
+  cases.push({
+    id: 'compile/shipped-serial', area: 'serial compile', what: 'compile the entire top-level example source catalog in file order',
+    runs: 1, warmup: 0,
+    setup: async load => {
+      const { COMPILERS } = await load('src/presets.js'), entries = [];
+      for (const file of readdirSync(directory).filter(name => name.endsWith('.json')).sort()) {
+        const raw = example(file), compile = COMPILERS[raw.format];
+        if (!compile) continue;
+        const { document } = await resolveReferences(raw, { baseDir: directory });
+        entries.push({ file, source: document, compile });
+      }
+      const formats = new Set(entries.map(entry => entry.source.format));
+      if (formats.size !== Object.keys(COMPILERS).length) throw new Error('the catalog must exercise every registered compiler');
+      return entries;
+    },
+    // Compile serially and consume one result at a time. Retaining the entire catalog would measure a
+    // different peak RSS from a sequence of independent calls. Observe includes every byte outside timing.
+    run: (entries, observe) => {
+      let frames = 0;
+      for (const { file, compile, source } of entries) {
+        const result = compile(source);
+        frames += result.recipe.frames.length;
+        observe(file, result);
+      }
+      return { frames, value: entries.length };
+    }
+  });
+  return cases;
+}
