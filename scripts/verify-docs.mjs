@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { renderProject } from '../src/core.js';
+import { revisionFile as findRevisionFile } from '../src/revisions.js';
 import { createBundle } from '../src/export.js';
 import { BLOB_MASKS } from '../src/autotile.js';
 import { readEmbeddedRecipe, readShareLink } from '../src/share.js';
@@ -914,6 +915,7 @@ async function copy(from, to) {
 }
 const atFlag = (args, flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
 const jsonFile = async file => JSON.parse(await readFile(file, 'utf8'));
+const exampleRevisionFile = (cwd, id) => findRevisionFile(path.join(cwd, 'exports'), id);
 
 function savedExamples(text) {
   const saved = new Map();
@@ -1122,7 +1124,7 @@ async function runTool(item, cwd, products) {
     const info = JSON.parse(answer);
     assert.equal(info.ok, true);
     assert.match(info.revision, /^[\da-f]{12}$/);
-    const recipe = await jsonFile(path.join(cwd, 'exports', '.revisions', info.revision + '.json'));
+    const recipe = await jsonFile(await exampleRevisionFile(cwd, info.revision));
     assert.ok(recipe.frames.length, 'compiled revision has no frames');
   }
   return answer;
@@ -1464,7 +1466,7 @@ async function runPoseTool(item, cwd, supplied, products) {
       else if (value === '<sourceRevision>' || value === '<revision>') {
         const stored = value === '<sourceRevision>' ? prior : compiled;
         const id = value === '<sourceRevision>' ? stored.sourceRevision : stored.revision;
-        await copy(inside(stored.directory, 'exports/.revisions/' + id + '.json'), inside(cwd, 'exports/.revisions/' + id + '.json'));
+        await copy(await exampleRevisionFile(stored.directory, id), await exampleRevisionFile(cwd, id));
         args[key] = id;
       } else args[key] = value;
     }
@@ -1477,7 +1479,7 @@ async function runPoseTool(item, cwd, supplied, products) {
     assert.match(answer.sourceRevision, /^[0-9a-f]{12}$/);
     const source = await jsonFile(answer.sourceFile);
     assert.equal(source.format, 'pixelforge-poses');
-    assert.deepEqual(source, await jsonFile(inside(cwd, 'exports/.revisions/' + answer.sourceRevision + '.json')));
+    assert.deepEqual(source, await jsonFile(await exampleRevisionFile(cwd, answer.sourceRevision)));
     if (prior) assert.deepEqual([answer.revision, answer.sourceRevision], [prior.revision, prior.sourceRevision]);
     products.set('cutout-import', { ...answer, directory: cwd });
   } else if (args.metadata === true) {
@@ -1568,7 +1570,7 @@ async function runEditExample(item, cwd, products) {
   let args;
   const prior = products.get('edited-revision');
   if (prior) {
-    await copy(prior.file, inside(cwd, 'exports/.revisions/' + prior.id + '.json'));
+    await copy(prior.file, await exampleRevisionFile(cwd, prior.id));
     args = { revision: prior.id };
   } else if (item.paint) {
     const project = { version: 1, name: 'actor', width: 16, height: 16, palette: { k: '#17191d' },
@@ -1582,7 +1584,7 @@ async function runEditExample(item, cwd, products) {
     assert.ok(parts.some(part => part.type === 'image' && decodePNG(Buffer.from(part.data, 'base64')).height > 0));
     if (item.frames) gridText = parts.find(part => part.type === 'text' && part.text.startsWith('Palette-key grids'))?.text;
   } }, cwd));
-  const revisionFile = inside(cwd, 'exports/.revisions/' + info.revision + '.json');
+  const revisionFile = await exampleRevisionFile(cwd, info.revision);
   if (item.paint) {
     const saved = await jsonFile(revisionFile);
     assert.deepEqual(saved.frames[0].pixels, item.paint.value);
@@ -1611,13 +1613,13 @@ async function runCompileExample(item, cwd, supplied, products) {
     if (item.study === 'source') args.source = await jsonFile(inside(supplied, 'model.stack.json'));
     else {
       const id = prior[item.study];
-      await copy(inside(prior.cwd, 'exports/.revisions/' + id + '.json'), inside(cwd, 'exports/.revisions/' + id + '.json'));
+      await copy(await exampleRevisionFile(prior.cwd, id), await exampleRevisionFile(cwd, id));
       args.revision = id;
     }
     if (item.study !== 'revision') args.poseSheet = await jsonFile(inside(supplied, 'study.json'));
   } else if (item.chain === 'normal-base') args.project = await jsonFile(path.join(root, 'examples/forest-spirit.json'));
   else if (item.chain === 'use' || item.chain === 'normal-use') {
-    await copy(inside(prior.cwd, 'exports/.revisions/' + prior.revision + '.json'), inside(cwd, 'exports/.revisions/' + prior.revision + '.json'));
+    await copy(await exampleRevisionFile(prior.cwd, prior.revision), await exampleRevisionFile(cwd, prior.revision));
     if (item.chain === 'use') args.revision = prior.revision;
     else args.source = { format: 'pixelforge-normals', version: 1, recipe: { revision: prior.revision } };
   } else if (item.preset) args.preset = item.preset;
@@ -1643,7 +1645,7 @@ async function runCompileExample(item, cwd, supplied, products) {
     const image = decodePNG(await readFile(inside(info.directory, 'sequence/' + files[0])));
     assert.deepEqual([image.width, image.height], [sequence.width, sequence.height]);
   } else if (item.options?.slices) {
-    const recipe = await jsonFile(inside(cwd, 'exports/.revisions/' + info.revision + '.json'));
+    const recipe = await jsonFile(await exampleRevisionFile(cwd, info.revision));
     const names = recipe.frames.map(frame => frame.name);
     assert.equal(names[0], 'slice-0');
     assert.deepEqual(recipe.animations.slices.frames, names);
@@ -1702,7 +1704,7 @@ async function runReviewExample(item, cwd, supplied) {
   if (args.expect) assert.equal(info.check.ok, true, JSON.stringify(info.check));
   if (args.fps) assert.ok(info.frameGrid.animations);
   if (args.scale && item.tool === 'pixel_render') {
-    const recipe = await jsonFile(inside(cwd, 'exports/.revisions/' + info.revision + '.json'));
+    const recipe = await jsonFile(await exampleRevisionFile(cwd, info.revision));
     assert.equal(recipe.sheet.scale, args.scale);
   }
 }
@@ -1720,7 +1722,7 @@ async function runReferenceExample(item, cwd, products) {
   } else if (item.input === 'project') args.project = project;
   else if (item.input === 'preset') args.preset = 'smoke-puff';
   else {
-    await copy(prior.file, inside(cwd, 'exports/.revisions/' + prior.id + '.json'));
+    await copy(prior.file, await exampleRevisionFile(cwd, prior.id));
     if (item.input === 'revision') args.revision = prior.id;
     else args.scene = { format: 'pixelforge-scene', version: 1, name: 'room', width: 4, height: 4,
       assets: { badge: { revision: prior.id } }, instances: [{ name: 'badge', asset: 'badge', at: [1, 1] }] };
@@ -1731,7 +1733,7 @@ async function runReferenceExample(item, cwd, products) {
     if (item.tool !== 'pixel_validate') assert.ok(parts.some(part => part.type === 'image'));
   } }, cwd));
   if (item.tool === 'pixel_validate' || item.tool === 'pixel_patch') {
-    const file = inside(cwd, 'exports/.revisions/' + info.revision + '.json');
+    const file = await exampleRevisionFile(cwd, info.revision);
     const result = await jsonFile(file);
     if (item.tool === 'pixel_patch') assert.deepEqual(result.frames[0].pixels, args.changes[0].value);
     else {
@@ -1740,7 +1742,7 @@ async function runReferenceExample(item, cwd, products) {
     }
     if (item.tool === 'pixel_patch' && item.input === 'revision') products.set('reference-example', { id: info.revision, file });
   } else if (item.tool === 'pixel_import') {
-    const recipe = await jsonFile(inside(cwd, 'exports/.revisions/' + info.revision + '.json'));
+    const recipe = await jsonFile(await exampleRevisionFile(cwd, info.revision));
     const png = decodePNG(await readFile(path.join(root, 'examples/sprite-walk.png')));
     const frame = renderProject(recipe).frames[0];
     assert.deepEqual(Buffer.from(frame.data), Buffer.from(png.data));
@@ -1780,7 +1782,7 @@ async function runPatchTable(item, cwd, products) {
     products.set(key, edited);
   } else {
     const report = JSON.parse(await runTool({ ...item, args: { project, changes: item.changes } }, cwd));
-    assert.deepEqual(await jsonFile(inside(cwd, 'exports/.revisions/' + report.revision + '.json')), products.get(key));
+    assert.deepEqual(await jsonFile(await exampleRevisionFile(cwd, report.revision)), products.get(key));
     assert.equal(report.edits.length, item.changes.length);
   }
 }
@@ -1856,7 +1858,7 @@ async function runOptionExample(item, cwd) {
     argv = ['build'];
   } else if (kind === 'server') {
     const answer = JSON.parse(await runTool({ ...item, tool: 'pixel_validate', launchArgs: ['mcp', '--out', 'exports', ...flags], args: { project } }, cwd));
-    assert.deepEqual(await jsonFile(inside(cwd, 'exports/.revisions/' + answer.revision + '.json')), project);
+    assert.deepEqual(await jsonFile(await exampleRevisionFile(cwd, answer.revision)), project);
     return;
   } else if (kind === 'preview') {
     assert.deepEqual(await previewSource(['preview', sprite, ...flags], cwd), project);
@@ -1894,7 +1896,7 @@ async function runQuickStep(item, cwd, supplied, products) {
     else if (key === 'preset') args.preset = item.preset;
     else assert.fail('unknown quick-start argument ' + key);
   }
-  if (prior) await copy(prior.file, inside(cwd, 'exports/.revisions/' + prior.id + '.json'));
+  if (prior) await copy(prior.file, await exampleRevisionFile(cwd, prior.id));
   if (item.gif) {
     args.gif = item.gif;
     if (item.gif.scale) args.expect.gifScale = item.gif.scale;
@@ -1909,7 +1911,7 @@ async function runQuickStep(item, cwd, supplied, products) {
   const reply = JSON.parse(await runTool({ ...item, args, check(parts) { png = parts.find(part => part.type === 'image'); } }, cwd));
   assert.equal(reply.ok, true, item.command);
   if (item.tool === 'pixel_validate' || item.tool === 'pixel_patch') {
-    const file = inside(cwd, 'exports/.revisions/' + reply.revision + '.json');
+    const file = await exampleRevisionFile(cwd, reply.revision);
     if (item.tool === 'pixel_validate') assert.deepEqual(await jsonFile(file), project);
     else {
       assert.notEqual(reply.revision, prior.id);
@@ -1935,7 +1937,7 @@ async function runQuickStep(item, cwd, supplied, products) {
     }
   }
   if (item.tool === 'pixel_import') {
-    const imported = await jsonFile(inside(cwd, 'exports/.revisions/' + reply.revision + '.json'));
+    const imported = await jsonFile(await exampleRevisionFile(cwd, reply.revision));
     assert.deepEqual([imported.width, imported.height, imported.frames.length], [project.width, project.height, 1]);
   }
 }
@@ -1973,7 +1975,7 @@ export async function runPage(page, text, tmp, skipsSeen) {
         args[args.length - 1] = inside(cwd, 'configured exports');
         const project = { version: 1, name: 'one', width: 1, height: 1, frames: [{ name: 'one', ops: [] }] };
         const reply = JSON.parse(await runTool({ ...item, tool: 'pixel_validate', launchArgs: args, args: { project } }, cwd));
-        assert.deepEqual(await jsonFile(inside(args.at(-1), '.revisions/' + reply.revision + '.json')), project);
+        assert.deepEqual(await jsonFile(await findRevisionFile(args.at(-1), reply.revision)), project);
         count++;
         continue;
       }
@@ -1986,7 +1988,7 @@ export async function runPage(page, text, tmp, skipsSeen) {
         const launchArgs = syntax.split(' ').map(word => word === '<output>' ? out : word === '<root>' ? cwd : word);
         const project = await jsonFile(inside(supplied, 'sample.json'));
         const info = JSON.parse(await runTool({ ...item, tool: 'pixel_validate', launchArgs, args: { project } }, cwd));
-        assert.deepEqual(await jsonFile(inside(out, '.revisions/' + info.revision + '.json')), project);
+        assert.deepEqual(await jsonFile(await findRevisionFile(out, info.revision)), project);
         count++;
         continue;
       }

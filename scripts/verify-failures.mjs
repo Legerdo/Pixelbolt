@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { createBundle } from '../src/export.js';
+import { revisionFile } from '../src/revisions.js';
 import { encodePNG } from '../src/png.js';
 import path from 'node:path';
 const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'pixelbolt-failures-'));
@@ -335,11 +336,12 @@ try {
         assert.deepEqual(await readFile(path.join(problem.directory, file)), Buffer.from(bytes), file);
         for (let part = file; part !== '.'; part = path.posix.dirname(part)) delivered.add(prefix + '/' + part);
       }
-      const filename = 'output/.revisions/' + problem.revision + '.json';
-      assert.deepEqual(JSON.parse(await readFile(path.join(cwd, filename), 'utf8')), project);
+      const file = await revisionFile(path.join(cwd, 'output'), problem.revision);
+      const filename = path.relative(cwd, file).split(path.sep).join('/');
+      assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), project);
       const again = mcpRequest('tools/call', { name: 'pixel_validate', arguments: { revision: problem.revision } }, cwd);
       assert.equal(JSON.parse(again.result.content[0].text).revision, problem.revision);
-      delivered.add(filename);
+      for (let part = filename; part !== 'output/.revisions'; part = path.posix.dirname(part)) delivered.add(part);
     }, async cwd => {
       await writeFile(path.join(cwd, 'atlas.json'), JSON.stringify({ frames: [], meta: { image: 'previous.png' } }));
       await mkdir(path.join(cwd, 'output', '.revisions'), { recursive: true });

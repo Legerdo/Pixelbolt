@@ -314,7 +314,9 @@ test('MCP pixel_inspect returns a contact sheet and ruled grids, saving only its
   assert.equal(extra.error.code, -32602);
   assert.equal(missing.result.isError, true); assert.equal(JSON.parse(missing.result.content[0].text).path, 'inspect.frames[0]');
   assert.deepEqual(await readdir(dir), ['.revisions']);
-  assert.deepEqual(await readdir(path.join(dir, '.revisions')), [`${info.revision}.json`]);
+  const entries = await readdir(path.join(dir, '.revisions'));
+  assert.equal(entries.length, 1);
+  assert.ok([info.revision, info.revision + '.json'].includes(entries[0]), entries[0]);
 });
 test('MCP revisions let pixel_patch edit, compare and export without resending the recipe', async t => {
   const tempRoot = path.resolve(os.tmpdir()), dir = await mkdtemp(path.join(tempRoot, 'pixelbolt-patch-'));
