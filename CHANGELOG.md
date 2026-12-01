@@ -51,6 +51,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Lint now reports Node-only globals in Studio, the playground and the browser runtime, while permitting both environments in browser QA.
 - Godot addon verification resolves temporary projects to their physical paths so relative CLI discovery also works beneath a linked temporary folder.
 - The Linux delivery check installs Tiled’s graphics libraries and starts the pinned reader before generating the example matrix.
+- The option-reference check compares omitted and explicit preset options against the same cached measurements on busy runners.
 - Unknown CLI options, missing values and extra input arguments now point to the relevant usage. Split paths are shown with a reminder to quote them.
 - Missing CLI inputs now identify the file and working directory and explain how to supply an existing file, including for PNG imports.
 - Malformed JSON in `patch --changes` and `overlay --changes` now identifies the edits file and the format each command accepts.

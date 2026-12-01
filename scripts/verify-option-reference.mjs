@@ -1,6 +1,6 @@
 // Compare the published options with the live CLI and MCP, including defaults a client can observe.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { mcpRequests, rejectedPreview, runCLI } from './check-cli.mjs';
@@ -324,7 +324,12 @@ async function observedDefaults(tools) {
   await put('dot.json', project);
   await put('matrix.json', source);
 
+  // The CLI fills the cache only in an existing output folder. Both MCP calls then see the same facts.
+  await mkdir(path.join(dir, 'output'), { recursive: true });
+  const catalog = cliJSON(['presets']);
+  assert.equal(typeof catalog.presets.coin, 'string', 'the default CLI listing describes each preset in one line');
   const [short, explicit] = toolPair('pixel_help', { topic: 'presets' }, { topic: 'presets', ...defaultsAt('pixel_help') });
+  assert.deepEqual(short.info, catalog);
   assert.deepEqual(short, explicit);
   const base = { project, scale: 1 };
   const [inspect, styled] = toolPair('pixel_inspect', base, { ...base, ...defaultsAt('pixel_inspect') });
