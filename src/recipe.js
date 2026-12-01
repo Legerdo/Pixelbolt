@@ -760,6 +760,33 @@ export function renderProject(spec, options = {}) {
         const filled = op.filled === undefined ? true : boolean(op.filled, `${p}.filled`);
         spend(w * h);
         const inside = (i, j) => ((i + .5 - w / 2) / (w / 2)) ** 2 + ((j + .5 - h / 2) / (h / 2)) ** 2 <= 1;
+        if (filled && (c[3] === 255 || op.op === 'clear') && w * h >= 256) {
+          const middle = Math.ceil(w / 2), words = new Uint32Array(data.buffer, data.byteOffset, data.length / 4);
+          // Reading and writing the same four bytes as a word also works on a big-endian engine.
+          const ink = new Uint32Array(Uint8Array.from(c).buffer)[0];
+          for (let j = 0; j < h; j++) {
+            let inset = 0;
+            if (op.op === 'ellipse') {
+              // The original pixel-centre test is monotone up to the middle and symmetric beyond it.
+              let high = middle;
+              while (inset < high) {
+                const mid = (inset + high) >>> 1;
+                if (inside(mid, j)) high = mid; else inset = mid + 1;
+              }
+              if (inset === middle) continue;
+            }
+            const py = y + j, span = w - 2 * inset;
+            const left = Math.max(0, x + inset), right = Math.min(width, x + w - inset);
+            const drawn = py < 0 || py >= height ? 0 : Math.max(0, right - left);
+            if (drawn < span) clip(p, span - drawn);
+            if (!drawn) continue;
+            const first = py * width + left;
+            words.fill(ink, first, first + drawn);
+            origins.mask?.fill(0, first, first + drawn);
+            if (c[3]) { touch(left, py); touch(right - 1, py); }
+          }
+          return;
+        }
         for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
           const draw = op.op === 'ellipse'
             ? inside(i, j) && (filled || !inside(i - 1, j) || !inside(i + 1, j) || !inside(i, j - 1) || !inside(i, j + 1))

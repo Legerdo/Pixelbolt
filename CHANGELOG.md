@@ -8,7 +8,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 - Pixel cleanup skips cells whose neighbours already settle the result. Particle effects spend less time checking solid areas and outline corners.
 - Sprite stacks reuse a scanline when drawing solid voxels. Stacks with glass, facets or moving parts allocate only the rows they use.
-- The renderer writes opaque samples directly, including their blend provenance. Layered sprites and large opaque fills take less time to draw.
+- The renderer writes opaque samples directly, including their blend provenance. Layered sprites take less time to draw. Large solid rectangles and ellipses fill contiguous rows, including when clipped at the canvas edge.
 - PNG import builds editable rows directly from RGBA bytes. Large stills use less time and memory to recover their palette and hidden colours. Contact sheets draw unscaled cells directly on the sheet and copy repeated frames from their first cell.
 - Crystal growth compiles palette rows directly from their pixel codes and shares empty rows across frames.
 - CLI help and ordinary recipe validation start without loading the source compilers or reading the preset cache fingerprint.
