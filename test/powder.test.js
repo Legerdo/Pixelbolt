@@ -46,6 +46,17 @@ test('live paint skips occupied cells unless the caller requests replacement', a
   assert.match(guide, /replace: true/);
 });
 
+test('the live guide shows where to centre a single-cell powder brush', async () => {
+  const live = createLivePowder(sandboxSource(8, 8, []));
+  live.paint({ material: 'wood', x: 3, y: 7, radius: 0.5 }).step();
+  assert.equal(live.measure().counts.wood ?? 0, 0);
+  live.paint({ material: 'wood', x: 3.5, y: 7.5, radius: 0.5 }).step();
+  assert.equal(live.at(3, 7).material, 'wood');
+  assert.equal(live.measure().counts.wood, 1);
+  const guide = await helpText('workflow', 'Live powder');
+  assert.match(guide, /radius: 0\.5.*x \+ 0\.5, y \+ 0\.5/);
+});
+
 test('the same source and the same inputs draw the same pixels; another seed differs', () => {
   const run = seed => {
     const live = createLivePowder(hutScene(seed));
