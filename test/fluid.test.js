@@ -115,6 +115,19 @@ test('a queued liquid puff reports its actual net change through the particle co
   assert.match(guide, /live\.particles.*before.*after.*step/i);
 });
 
+test('the gas wind guide gives the acceleration units and a measured small-board example', async () => {
+  const pulse = wind => gas({ frames: 64, substeps: 2, seed: 7, buoyancy: 0, weight: 0, drag: 0, cooling: 0, dissipation: 0, vorticity: 0,
+    wind: [wind, 0], emitters: [{ at: [20, 32], radius: 3, rate: 1, start: 0, end: 1, density: 1 }],
+    look: [{ field: 'density', colors: ['w'], thresholds: [0.1], dither: 0 }] }, { width: 64, height: 64 });
+  const after = wind => createLiveFluid(pulse(wind), { warmup: 0 }).step(40).measure().middle;
+  assert.equal(Math.round(after(0.005)[0] - 20), 4);
+  assert.equal(Math.round(after(0.02)[0] - 20), 16);
+  assert.equal(after(0.12), null);
+  const schema = await read('fluid.schema.json'), wind = schema.properties.effects.additionalProperties.properties.wind;
+  assert.match(wind.description, /cells per frame squared/);
+  assert.match(await helpText('workflow', 'Gases'), /0\.005.*0\.02.*40 frames/);
+});
+
 golden.test('every fluid example compiles to its golden recipe, using only its palette and grid operations', async () => {
   const sources = (await readFile(path.join(root, 'scripts/generate-examples.js'), 'utf8')).match(/\.fluid\b/g);
   assert.ok(sources.length >= 1);

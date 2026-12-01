@@ -118,6 +118,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The live fluid guide explains when an emitter restarts and how to hold it off across later cycles.
 - An empty liquid source now gives a working emitter setup for a live board fed entirely by puffs.
 - Fluid sources past the combined frame limit now explain how to split independent lanes. The live guide shows how to compare them at the same coordinates.
+- The gas guide and schema give wind acceleration units and measured starting values for a 64-cell board.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
