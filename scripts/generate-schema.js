@@ -12,7 +12,9 @@ const byHeading = value => ({ type: 'object', minProperties: 1, propertyNames: {
 const int = (minimum, maximum, description) => ({ type: 'integer', minimum, maximum, ...(description ? { description } : {}) });
 const num = (minimum, maximum, description) => ({ type: 'number', minimum, maximum, ...(description ? { description } : {}) });
 const bool = { type: 'boolean' }, color = { type: 'string', description: 'Palette name, transparent, or #RGB/#RGBA/#RRGGBB/#RRGGBBAA.' };
-const id = { type: 'string', pattern: '^[a-zA-Z][a-zA-Z0-9_-]{0,63}$', description: 'Portable name: do not use Windows device names (CON, PRN, AUX, NUL, COM1–9, LPT1–9). Frame/animation names must be unique ignoring case.' };
+const id = { type: 'string', pattern: '^[a-zA-Z][a-zA-Z0-9_-]{0,63}$', description: 'Identifier of 1–64 letters, digits, underscores or hyphens, starting with a letter.' };
+// JSON Schema patterns have no case-insensitive flag. Use the device-name check where the runtime requires portable names.
+const fileId = { ...id, description: 'Portable name. CON, PRN, AUX, NUL, COM1–9 and LPT1–9 are reserved in any case. Frame and animation names must be unique ignoring case.', not: { pattern: '^(?:[cC][oO][nN]|[pP][rR][nN]|[aA][uU][xX]|[nN][uU][lL]|[cC][oO][mM][1-9]|[lL][pP][tT][1-9])$' } };
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const ref = name => ({ $ref: `#/$defs/${name}` });
 const array = (items, maxItems = 2048) => ({ type: 'array', items, maxItems });
@@ -82,7 +84,7 @@ const schema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   title: 'Pixelbolt project',
   ...object({
-    $schema: { type: 'string' }, version: { const: 1 }, name: id,
+    $schema: { type: 'string' }, version: { const: 1 }, name: fileId,
     width: side, height: side,
     palette: { type: 'object', maxProperties: 257, properties: { $ref: { type: 'string', description: 'Shared palette file, resolved by the CLI and MCP relative to this recipe. Local entries add to or override it.' } }, additionalProperties: { type: 'string', pattern: hex } },
     ramps: { ...array({ ...array({ type: 'string', minLength: 1, maxLength: 64 }, 32), minItems: 2 }, 64), description: 'Palette keys from dark to light, one list per material. shade and scene ramp lighting move a colour along its ramp instead of inventing one. A key belongs to one ramp. A shared palette file ({"palette": {...}, "ramps": [...]}) can supply them.' },
@@ -104,14 +106,14 @@ const schema = {
       animations: { type: 'object', minProperties: 1, maxProperties: 64, additionalProperties: byHeading({ type: 'string' }), description: 'For a name, the animation that plays it at each heading: {"walk": {"0": "walk-south", "90": "walk-west"}}.' },
       toward: { ...byHeading({ type: 'array', items: { type: 'number', minimum: -1, maximum: 1 }, minItems: 2, maxItems: 2 }), description: 'The direction on screen the subject faces at a heading, [x, y] with y down, so a game can pick a heading by the way something moves.' }
     }), anyOf: [{ required: ['frames'] }, { required: ['animations'] }], description: 'Which frames and animations show the subject at which heading, in whole degrees from 0 to 359. The atlas carries it as meta.headings and the Godot SpriteFrames as its "headings" metadata; a compiled sprite stack has it.' },
-    animations: { type: 'object', maxProperties: 65524, description: 'Named animations; left out, one plays every frame in order. {} says the frames are stills (icons, UI states, tiles), exported with no animation. ZIP32 bundle budget: animation count + frame count + 10 support files must not exceed 65,535.', propertyNames: id, additionalProperties: object({ frames: { ...array(id, 1024), minItems: 1 }, direction: { enum: ['forward', 'reverse', 'pingpong'] }, loop: bool }, ['frames']) },
+    animations: { type: 'object', maxProperties: 65524, description: 'Named animations; left out, one plays every frame in order. {} says the frames are stills (icons, UI states, tiles), exported with no animation. ZIP32 bundle budget: animation count + frame count + 10 support files must not exceed 65,535.', propertyNames: fileId, additionalProperties: object({ frames: { ...array(fileId, 1024), minItems: 1 }, direction: { enum: ['forward', 'reverse', 'pingpong'] }, loop: bool }, ['frames']) },
     sheet: object({ columns: int(1, 256), padding: int(0, 16), scale: int(1, 16), trim: { type: 'boolean', description: 'Pack each frame by its visible bounds; the atlas reports trimmed rectangles with spriteSourceSize. Ignores columns. Frames whose visible pictures are the same (a hold, a frame moved whole) share one rectangle.' } })
   }, ['version', 'name', 'width', 'height', 'frames']),
   if: { properties: { frames: { minItems: 2 } }, required: ['frames'] },
   then: { properties: { width: { maximum: 1024 }, height: { maximum: 1024 } } },
   $defs: {
     rows: rowsOf(1024),
-    frame: object({ name: id, duration: int(1, 60000, 'Frame duration in milliseconds; default 100.'), time: { ...trackTime, description: 'Scale track sample time in ms. Defaults to total duration of preceding source frames.' }, from: id, translate: { ...array(int(-4096, 4096), 2), minItems: 2 }, wrap: { type: 'boolean', description: 'Translation wraps around the canvas instead of clipping (scrolling tiles).' }, flipX: bool, flipY: bool,
+    frame: object({ name: fileId, duration: int(1, 60000, 'Frame duration in milliseconds; default 100.'), time: { ...trackTime, description: 'Scale track sample time in ms. Defaults to total duration of preceding source frames.' }, from: id, translate: { ...array(int(-4096, 4096), 2), minItems: 2 }, wrap: { type: 'boolean', description: 'Translation wraps around the canvas instead of clipping (scrolling tiles).' }, flipX: bool, flipY: bool,
       palette: { type: 'object', maxProperties: 256, additionalProperties: color, description: 'Recolor project palette keys for this frame only (palette cycling). Keys must exist in the project palette.' },
       anchor: point, points: { type: 'object', maxProperties: 64, propertyNames: id, additionalProperties: point, description: 'Named frame positions (hands, hit points, glyph advance), exported in the atlas in exported pixels.' },
       tile: { ...object({ terrain: { ...id, description: 'The autotile set this frame belongs to; default the recipe name. Each terrain is a Godot terrain set of its own.' },
@@ -121,7 +123,7 @@ const schema = {
       groups: { type: 'object', maxProperties: 64, propertyNames: id, additionalProperties: point, description: 'Shared [dx, dy] translations for layers in this frame. A layer refers to one by group.' },
       ops: array(ref('op')), layers: array(ref('layer'), 64), pixels: { ...array(ref('pixel'), 262144), description: 'Final canvas-coordinate RGBA replacements after ops and layers. Coordinates must be inside this canvas. Later entries win; transparent erases.' } }, ['name']),
     pixel: object({ x: int(0, 4095), y: int(0, 4095), color }, ['x', 'y', 'color']),
-    layer: { ...object({ name: id, group: { ...id, description: 'Name in this frame’s groups. Its translation adds to this layer’s x and y.' }, visible: bool, opacity: { type: 'number', minimum: 0, maximum: 1 }, ...xy,
+    layer: { ...object({ name: fileId, group: { ...id, description: 'Name in this frame’s groups. Its translation adds to this layer’s x and y.' }, visible: bool, opacity: { type: 'number', minimum: 0, maximum: 1 }, ...xy,
       part: { ...id, description: 'Polygon part whose pivot lands at x/y plus group. Optional ops follow it in canvas coordinates.' },
       flipX: bool, flipY: bool, scale: { oneOf: [...partScale.oneOf, id] }, delay: int(-256 * 60000, 256 * 60000, 'Subtract this many ms from the scale track sample time.'),
       sort: { enum: ['ground'], description: 'ground: draw the operations far to near by the row each stands on (its ground, or the lowest row it draws), list order breaking ties, as a game draws actors and props. Use it for everything standing on the ground: trees, grass, rocks, figures. Area operations (dither, shade, fill, outline, tilemap...) are refused.' },
@@ -185,7 +187,7 @@ const posePalette = { type: 'object', maxProperties: 256, additionalProperties: 
 const motionPalette = { ...posePalette, description: "Recolor palette keys in every pose this motion makes (a hurt flash). Without one they keep the rest pose's; {} gives them none." };
 const poses = {
   $schema: schema.$schema, title: 'Pixelbolt authored poses',
-  ...object({ format: { const: 'pixelforge-poses' }, version: { const: 1 }, name: id, width: int(1, 256), height: int(1, 256), palette: schema.properties.palette,
+  ...object({ format: { const: 'pixelforge-poses' }, version: { const: 1 }, name: fileId, width: int(1, 256), height: int(1, 256), palette: schema.properties.palette,
     ramps: schema.properties.ramps, light: int(0, 359, 'Clockwise light direction: 0 right, 225 top left (default).'),
     innerLines: { enum: ['shade', 'outline'], description: 'Where a bone or mass outline falls inside the figure (an arm across the chest, the near leg over the far one): shade (default) draws it one ramp step below the part\'s base colour, so the figure keeps one outline round its silhouette; outline keeps the outline colour.' },
     rig: { ...object({ ground: int(0, 255, 'Canvas pixel row touched by planted markers; must be below height.'), body: id, head: id, rest: id,
@@ -284,7 +286,7 @@ const stackAnimation = object({
   poses:{...array(object({frame:int(0,256),pose:socketRef,ease:stackEase},['frame','pose']),64),description:'Named poses of the jointed paths by frame.'}
 },['frames']);
 const stack = { $schema: schema.$schema, title:'Pixelbolt sprite stack', ...object({
-  format:{const:'pixelforge-stack'}, version:{const:1}, name:id,
+  format:{const:'pixelforge-stack'}, version:{const:1}, name:fileId,
   palette:{type:'object', propertyNames:{anyOf:[{const:'$ref'},{pattern:'^[^ .\\u0000]$'}]}, properties:{$ref:{type:'string'}}, additionalProperties:{type:'string',pattern:hex}},
   sockets:{type:'object',maxProperties:64,propertyNames:socketRef,additionalProperties:object({at:stackXYZ,axis:{enum:['x','y','z']},keys:array(socketKey,64)},['at'])},
   reliefs:array(object({
@@ -327,7 +329,7 @@ const normalsDetail = {
   description: 'How far lighter colours stand out of the surface, up to 2 pixels (0–1), or { amount, ignore } to exclude listed palette keys from embossing.'
 };
 const normalsFields = {
-  format: { const: 'pixelforge-normals' }, version: { const: 1 }, name: { ...id, description: 'Name of the normal recipe; default <recipe name>-normal.' },
+  format: { const: 'pixelforge-normals' }, version: { const: 1 }, name: { ...fileId, description: 'Name of the normal recipe; default <recipe name>-normal.' },
   recipe: { ...assetRef, description: 'The colour recipe: inline, a file resolved by the CLI relative to this source (or inside the MCP root), or {"revision": id} through MCP. A pass made by the normals compiler keeps 256 pixels a side; a larger scene asset takes a normal pass drawn as a recipe of its own size.' },
   bevel: int(1, 64, 'Pixels from the edge to the flat top. Default: each shape rounds all the way to its thickest point, like a cushion.'),
   axis: { enum: ['vertical', 'horizontal'], description: 'A cylinder instead of a cushion. vertical: a barrel, pillar or trunk standing up, each row rounded from its left end to its right, so it leans left and right and never up or down. horizontal: a log lying down.' },
@@ -339,7 +341,7 @@ const stackAsset = { oneOf: [...sceneAssetRef.oneOf, ref('stack')] };
 const normalAsset = { oneOf: [...assetRef.oneOf, ref('normals')] };
 const scene = {
   $schema: schema.$schema, title: 'Pixelbolt scene review',
-  ...object({ format: { const: 'pixelforge-scene' }, version: { const: 1 }, name: id, width: { ...int(1, 1024), description: 'The view, up to 1024 a side and 262,144 pixels in all.' }, height: int(1, 1024), background: color, duration: int(1, 60000),
+  ...object({ format: { const: 'pixelforge-scene' }, version: { const: 1 }, name: fileId, width: { ...int(1, 1024), description: 'The view, up to 1024 a side and 262,144 pixels in all.' }, height: int(1, 1024), background: color, duration: int(1, 60000),
     palette: themePalette('A theme for every asset: colours for palette keys the recipes share (keys a recipe lacks are ignored), or a palette file resolved by the CLI and MCP.'),
     cues: { type: 'object', maxProperties: 64, propertyNames: id, additionalProperties: int(0, 60000), description: 'Named times in milliseconds; sequence and trajectory times may say "name", "name+90" or "name-20".' },
     assets: { type: 'object', maxProperties: 64, description: 'Together at most 4,194,304 pixels, every frame of every pass, so an overlay over a still backdrop of its size gets one frame fewer: 71 of 320×180, 31 of 480×270.', additionalProperties: { oneOf: [stackAsset, object({ recipe: stackAsset, normal: normalAsset, emissive: assetRef, palette: themePalette('A theme for this asset, applied after the scene palette.') }, ['recipe'])] } },
@@ -410,7 +412,7 @@ const terrain = { ...object({
 const autotile = {
   $schema: schema.$schema, title: 'Pixelbolt autotile template',
   description: 'A template two tiles wide and three tall: row 0 holds an unused preview tile and an inner-corner tile; rows 1–2 hold a 2×2-tile island whose quadrants give outer corners, edges and fill. Give it as rows, or describe a terrain and let the compiler draw it; ops draw over either. Compiles to a recipe whose frames each draw one tile, with seam warnings and a test map of every tile.',
-  ...object({ format: { const: 'pixelforge-autotile' }, version: { const: 1 }, name: id, tile: { ...int(2, 84, 'Even tile size in pixels; the template is three tiles tall, at most 256 rows.'), multipleOf: 2 }, mode: { enum: ['blob', 'cardinal', 'corner'], description: 'blob (default; corner with layers): 47 tiles; cardinal: 16 without inner corners; corner: 16 tiles that sit where four cells meet (a dual grid), drawing what blob does.' }, palette: schema.properties.palette,
+  ...object({ format: { const: 'pixelforge-autotile' }, version: { const: 1 }, name: fileId, tile: { ...int(2, 84, 'Even tile size in pixels; the template is three tiles tall, at most 256 rows.'), multipleOf: 2 }, mode: { enum: ['blob', 'cardinal', 'corner'], description: 'blob (default; corner with layers): 47 tiles; cardinal: 16 without inner corners; corner: 16 tiles that sit where four cells meet (a dual grid), drawing what blob does.' }, palette: schema.properties.palette,
     ramps: schema.properties.ramps, symbols: { ...schema.properties.symbols, description: 'Symbols the ops may stamp; not copied into the compiled recipe.' },
     template: { ...smallRows, description: 'tile × 3 rows of tile × 2 characters. Tiles are stitched from its quarters, so it has to repeat every tile.' },
     terrain,
@@ -563,7 +565,7 @@ const layer = { oneOf: [
 const fx = {
   $schema: schema.$schema, title: 'Pixelbolt particle effects',
   description: 'Start sparks, fire, explosions, splashes and spells from a preset where one fits (pixel_help topic presets, then pixel_compile with preset); for fewer frames compile with frames (--frames), never by lowering frames in the source, which cuts the effect off. Seeded particle emitters and shape layers (shockwave rings, slashes, beams, lightning, magic circles, impact stars, fireballs, streams of water) compiled into an ordinary recipe: one frame sequence and animation per effect (frames <effect>-0, <effect>-1…). Shapes draw as one grid per frame between behind particles and the rest; particles draw with stamp, grid and line operations on these symbols. Deterministic for a given seed.',
-  ...object({ format: { const: 'pixelforge-fx' }, version: { const: 1 }, name: id, width: fxSide, height: fxSide, palette: schema.properties.palette,
+  ...object({ format: { const: 'pixelforge-fx' }, version: { const: 1 }, name: fileId, width: fxSide, height: fxSide, palette: schema.properties.palette,
     symbols: { type: 'object', minProperties: 1, propertyNames: id, additionalProperties: { oneOf: [ref('rows'), { ...object({ recipe: { oneOf: [{ type: 'string', minLength: 1, description: 'A recipe, or a pose, fluid or wave source file, relative to this source (CLI and MCP).' }, { ...object({ revision: { type: 'string', minLength: 1 } }, ['revision']), description: 'A saved MCP revision.' }, { type: 'object', description: 'An inline recipe, or a pixelforge-poses, pixelforge-fluid or pixelforge-wave source.' }] }, frame: { type: 'string', minLength: 1, description: 'The frame to take; default the first.' }, animation: { type: 'string', minLength: 1, description: 'Take every frame of this animation instead, in playing order: a sprite or aura then shows its frame i in the effect\'s frame i (holding the last; round again in a loop). Not a particle shape.' } }, ['recipe']), not: { required: ['frame', 'animation'] }, description: 'A frame (or an animation) of a recipe, or of a pose, fluid or wave source compiled first (a fluid\'s or wave\'s effects are its animations, so a simulated explosion can play under shape layers and particles), over its whole canvas (so it keeps the source\'s coordinates). Its colours join the palette under their own keys, or spare letters where the effect already uses a key for another colour.' }] }, description: 'Particle drawings and sprites; may be left out when no effect has emitters or auras.' }, anchor: schema.properties.anchor,
     effects: { type: 'object', minProperties: 1, maxProperties: 64, propertyNames: id, additionalProperties: { ...object({ frames: int(1, 256), duration: { oneOf: [int(1, 60000), array(int(1, 60000), 256),
       object({ from: int(1, 60000, 'Milliseconds of the first frame.'), to: int(1, 60000, 'Milliseconds of the last frame.'), ease: { ...ease, description: 'How durations move from from to to: linear (default), in (quick frames, then a slow settle: impacts), out, inOut, hold, overshoot or bounce.' } }, ['from', 'to'])],
@@ -733,7 +735,7 @@ const fluidBody = { ...body, properties: { ...Object.fromEntries(Object.entries(
 const fluid = {
   $schema: schema.$schema, title: 'Pixelbolt fluid effects',
   description: 'Start fire, smoke, explosions and splashes from a preset (pixel_help topic presets, then pixel_compile with preset); for fewer frames compile with frames (--frames), never by lowering frames in the source, which stops the simulation early. A deterministic fluid simulation compiled into an ordinary recipe: one frame sequence and animation per effect (frames <effect>-0, <effect>-1…), each frame a palette grid operation, with obstacles stamped from symbols. Gases (smoke, fire, steam, explosions, magic) run stable fluids with buoyancy, vorticity confinement, dissipation and cooling; liquids (splashes, waterfalls, drips, potions) run FLIP particles on the same grid. Either may be viscous (honey, syrup, tar), and a liquid may have a yield stress (mud, slime). Look layers map fields onto palette ramps through ordered dither, so no colour outside the palette can appear. Looping effects warm up for whole cycles and blend their closing frames toward the frames before frame 0, so the last frame flows into the first. The same source gives the same recipe on every machine.',
-  ...object({ format: { const: 'pixelforge-fluid' }, version: { const: 1 }, name: id, width: int(4, 128, 'Canvas width in pixels; the grid has one cell per pixel.'), height: int(4, 128), subpixels: subpixels('the liquid and its obstacles'), palette: schema.properties.palette,
+  ...object({ format: { const: 'pixelforge-fluid' }, version: { const: 1 }, name: fileId, width: int(4, 128, 'Canvas width in pixels; the grid has one cell per pixel.'), height: int(4, 128), subpixels: subpixels('the liquid and its obstacles'), palette: schema.properties.palette,
     symbols: { type: 'object', propertyNames: id, additionalProperties: ref('rows'), description: 'Named rows for obstacles: braziers, logs, pipes, flasks, rocks.' }, anchor: schema.properties.anchor,
     effects: { type: 'object', minProperties: 1, maxProperties: 16, propertyNames: id, additionalProperties: object({
       kind: { enum: FLUID_KINDS, description: 'gas (default): smoke, fire, steam, explosions, magic. liquid: water, potions, honey and slime as FLIP particles.' },
@@ -837,7 +839,7 @@ const waveRows = { ...array({ type: 'string', minLength: 1, maxLength: 128 }, 12
 const wave = {
   $schema: schema.$schema, title: 'Pixelbolt wave effects',
   description: 'Looping coherent procedural waves compiled to editable palette grids. Direct radial/directional synthesis, not a physical water or obstacle solver. All sources combine before palette thresholds. No runtime physics or dependencies.',
-  ...object({ format: { const: 'pixelforge-wave' }, version: { const: 1 }, name: id,
+  ...object({ format: { const: 'pixelforge-wave' }, version: { const: 1 }, name: fileId,
     width: int(1, 128), height: int(1, 128), palette: schema.properties.palette, anchor: point, sheet: schema.properties.sheet,
     effects: { type: 'object', minProperties: 1, maxProperties: 16,
       propertyNames: { ...id, maxLength: 60 }, description: 'Names become animations; unique ignoring case. At most 256 frames and 4,194,304 pixels in total.',
@@ -922,7 +924,7 @@ const cloth = object({
 const bodies = {
   $schema: schema.$schema, title: 'Pixelbolt rigid bodies',
   description: 'Rigid bodies (balls, boxes, convex polygons, fixed or spinning hoops) with gravity, walls, pixel obstacles, joints, ropes and cloth, simulated and baked into editable palette grids: they bounce, slide, roll, stack, knock each other about, swing, sag, drape and tear, then come to rest. Units: pixels and frames. One-shot; deterministic.',
-  ...object({ format: { const: 'pixelforge-bodies' }, version: { const: 1 }, name: id,
+  ...object({ format: { const: 'pixelforge-bodies' }, version: { const: 1 }, name: fileId,
     width: int(4, 256), height: int(4, 256), subpixels: subpixels('the obstacles and background'), palette: schema.properties.palette, anchor: point, sheet: schema.properties.sheet,
     symbols: { type: 'object', propertyNames: { ...id, maxLength: 60 }, additionalProperties: { ...array({ type: 'string', minLength: 1, maxLength: 256 }, 256), minItems: 1 }, description: 'Named rows of palette keys for obstacles and body sprites; dot or space is empty.' },
     effects: { type: 'object', minProperties: 1, maxProperties: 16,
@@ -977,7 +979,7 @@ const crystalTurn = {
 const crystal = {
   $schema: schema.$schema, title: 'Pixelbolt crystal growth',
   description: 'Crystals that grow from seeds and come to rest, compiled to editable palette grids: faceted prisms (quartz, amethyst, ice spikes; pointed, flat or doubly terminated), cubes (pyrite, salt) and octahedra drawn as small solids lit by one light, each face one band of its look, alone or in seeded clusters along a line or round a geode; and six-armed snowflakes grown as dendrites, with side branches and twigs that stop a pixel short of each other and mirror symmetry. One-shot: each crystal starts as a bright seed pixel, grows, glints along its lit edge once grown, and the picture holds still. Deterministic.',
-  ...object({ format: { const: 'pixelforge-crystal' }, version: { const: 1 }, name: id,
+  ...object({ format: { const: 'pixelforge-crystal' }, version: { const: 1 }, name: fileId,
     width: int(1, 256), height: int(1, 256), palette: schema.properties.palette, anchor: point, sheet: schema.properties.sheet,
     looks: { type: 'object', minProperties: 1, maxProperties: 8, propertyNames: { ...id, maxLength: 60 },
       additionalProperties: object({ colors: { ...array(crystalKey, 6), minItems: 2, description: 'Palette keys from the darkest face to the brightest: a face takes the band of how squarely it faces the light. A snowflake draws its arms in the last, its branches in the one before and its plate in the one before that.' },
@@ -1051,7 +1053,7 @@ const powderAt = { ...array(int(-4096, 4096), 4) };
 const powder = {
   $schema: schema.$schema, title: 'Pixelbolt falling sand',
   description: 'A falling-sand material grid: every pixel holds one material from a table (powders, liquids, gases, fire, fixed solids and solids that fall as rigid pieces), the heavier sinking through the lighter, with velocity (falls that speed up, splashes, surges), heat with phase changes and latent heat, burning, lives, reactions between neighbours and moving air. base "sandbox" starts from the starter materials. The same source runs live (createLivePowder, a frame at a time with pointer input) and compiles to an ordinary recipe of palette grids: each clip samples the grid every `every` frames (60 a second). Deterministic: the same source draws the same pixels everywhere.',
-  ...object({ $schema: { type: 'string' }, format: { const: 'pixelforge-powder' }, version: { const: 1 }, name: { ...id, maxLength: 60, description: 'The recipe\'s name, and its clip\'s when there are no clips.' },
+  ...object({ $schema: { type: 'string' }, format: { const: 'pixelforge-powder' }, version: { const: 1 }, name: { ...fileId, maxLength: 60, description: 'The recipe\'s name, and its clip\'s when there are no clips.' },
     base: { enum: ['sandbox'], description: 'Start from the starter table: sand, water, stone, wood, fire, smoke, steam, oil, lava, ice, ash, moss and wall, their reactions, moving air and a dark background. Materials named again replace the base\'s, a reaction for a pair the base has replaces the base\'s, and air.flow merges field by field.' },
     width: int(8, 1024, 'At most 256 to compile; up to 1024 live or as video frames (pixelbolt sequence).'), height: int(8, 1024, 'At most 256 to compile; up to 1024 live or as video frames (pixelbolt sequence).'),
     seed: int(0, 2147483647, 'Seeds every draw. Default 1.'), ambient: degreesOf('Degrees everything drifts toward. Default 20.'),

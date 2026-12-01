@@ -104,6 +104,22 @@ test('an invalid coordinate identifies its axis and an invalid pair identifies t
   }
 });
 
+test('all published root names distinguish device names from portable lookalikes', async () => {
+  for (const [file] of SCHEMAS) {
+    const { properties: { name } } = await read(file);
+    assert.ok(name.not?.pattern, file);
+    const reserved = new RegExp(name.not.pattern);
+    for (const word of ['con', 'AuX', 'Nul', 'PRN', 'lPt9', 'COM1']) assert.ok(reserved.test(word), file + ' ' + word);
+    for (const word of ['con-edge', 'AUX_fill', 'LPT0', 'COM10', 'Nulish']) assert.ok(!reserved.test(word), file + ' ' + word);
+  }
+  const recipe = await read('schema.json');
+  const reserved = recipe.properties.name.not;
+  for (const rule of [recipe.$defs.frame.properties.name, recipe.$defs.layer.properties.name,
+    recipe.properties.animations.propertyNames, recipe.properties.animations.additionalProperties.properties.frames.items]) {
+    assert.deepEqual(rule.not, reserved);
+  }
+});
+
 test('committed *.schema.json files match scripts/generate-schema.js byte for byte', async () => {
   for (const [file, value] of SCHEMAS) {
     const onDisk = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
