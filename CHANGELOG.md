@@ -12,6 +12,26 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Rigid-body contacts project velocities directly onto each contact axis. Dense piles and matches spend less time resolving impulses.
 - The benchmark now measures every compiler, editing and export operations, cold CLI and MCP calls, and the five original work limits. Comparisons check complete results and report peak memory alongside time.
 
+### Playground fixes
+
+- Returning to the playground resumes an interrupted render or file load. Switching a replay to the pinned engine updates the version in its address.
+- Character Studio keeps the last usable character and its controls after a preset fails to compile. Choosing the corrected preset loads it again.
+- The Character Studio turntable uses the displayed walk or stance for playback, stepping and its frame counter.
+- The playground pauses individual stills and tiles and keeps them available for manual stepping. Named animations enable playback and GIF export again.
+- Playground GIF downloads now point to Frame PNG for partial transparency. Download names omit a repeated project name when the shorter name is available.
+
+### Poke the pixels: a live fluid toy
+
+- The playground gains **Poke the pixels** (`playground/fluids/`): a campfire, honey, slime, a waterfall, a potion, a magic swirl and steam run live in the browser with the released engine's `createLiveFluid`. Drag to push the fluid with the pointer's speed; hold to pour a liquid or add heat and smoke to a gas; arrow keys and Space do the same from the keyboard. **Save GIF** saves the last four seconds at about 320 pixels on the long side, blended onto the stage colour. **Copy link** makes a link (#v, p and i, all in the fragment) that replays what was done on the same frames, so the person who opens it sees the same pixels; a two-minute busy session fits in about 7,000 characters, and a longer one is cut at a poke to fit. Touching the effect during a replay takes over, and a new link carries both. **Edit the recipe** opens the preset in the playground. The page has a 1200 × 630 link card, drawn by `scripts/fluid-toy-preview.mjs`, and the deploy script lists it in the sitemap and links it from the home page.
+- The playground and the toy load 0.22.0 by default, and the playground lists 0.9.2's slash hit, fire explosion, lightning strike, healing circle and cel-shaded water effects. Links that name an earlier version still open on it.
+- The playground's Examples menu goes back to "Choose an example…" when a share link or an opened file replaces the recipe. It kept naming the example it had replaced, so the page showed two recipes as current (the explosion generator, built from the same page, did it after a preset link).
+
+### Character & Walk-Cycle Studio
+
+- The playground gains a **Character & Walk-Cycle Studio** (`playground/characters/`): pick the four-direction knight, mage or ranger, the sword hero, the fox or the slime, recolour it from a palette theme or one colour at a time, and watch it stand and walk in each direction, or in all four at once with **4-Way**, at four speeds over four backgrounds; arrow keys turn it and Space pauses. **Save GIF**, **Sprite Sheet PNG** (with the editable recipe inside it), **Atlas JSON**, **Godot 4 .tres** and **Editable JSON** download the recoloured character; **Copy Share Link** keeps the character, animation, speed and colours in the link's fragment, and **Edit in Playground** opens the recoloured source in the playground. The playground links to it, and the deploy script lists it in the sitemap and on the home page. `node scripts/build-itch-characters.mjs` packs it as an offline HTML5 ZIP for itch.io that makes no request to a CDN.
+
+## 0.23.0 (2026-12-01)
+
 ### Project builds
 
 - Run `pixelbolt build --init` in a folder of recipes and sources to create `pixelbolt.build.json`. Choose sheet, bundle, still PNG or GIF outputs in the manifest, then run `pixelbolt build`. It rebuilds changed outputs and records their hashes in `pixelbolt.build.lock.json`. Run `pixelbolt build --check` in CI to report stale or missing outputs without changing files. [Build guide](docs/game-integration.md#build-every-asset-from-a-manifest)
@@ -46,10 +66,6 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Leaving a tab immediately after renaming a recipe keeps the new name with its saved draft, even before the preview updates.
 - Studio stops playback when a recipe contains only stills or individual tiles. Its timeline still lets you select any frame.
 - Studio opens its recipe and restores its draft before loading gallery thumbnails. Browser walk failures include the page state and recent request errors.
-- Returning to the playground resumes an interrupted render or file load. Switching a replay to the pinned engine updates the version in its address.
-- Character Studio keeps the last usable character and its controls after a preset fails to compile. Choosing the corrected preset loads it again.
-- The Character Studio turntable uses the displayed walk or stance for playback, stepping and its frame counter.
-- The playground pauses individual stills and tiles and keeps them available for manual stepping. Named animations enable playback and GIF export again.
 - Fluid and Effects labs enable controls when their source or preview is ready, report failed loads, and recover when a preset is selected again.
 - A failed Powder lab load keeps restart, replay and export attached to the last usable grid. Its scene picker remains available after an initial failure.
 - Scene playback and saving wait for the scene and its original source. A load error identifies the failed request and explains how to retry.
@@ -77,7 +93,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Preview rejects a file containing `null`, `false`, zero or an empty JSON string before starting Studio. Running preview without a file still opens a blank project.
 - A build that cannot replace an output identifies the affected file and tells how to retry in a writable location.
 - Closing an MCP connection after the last tool result lets the idle worker exit normally.
-- CI checks the error reply and the complete output folder for 194 failure cases across every CLI command and MCP tool.
+- CI checks the error reply and the complete output folder for 196 failure cases across every CLI command and MCP tool.
 - Canvas heading lookups now reject animation names absent from the atlas, including names inherited from JavaScript objects.
 - A short option such as `init -f` now names the supported spelling and gives an explicit path for a filename beginning with a dash.
 - MCP checks every listed boolean option before running the tool and names the option when a client sends text.
@@ -107,7 +123,6 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Schema field tests compile their controls before checking accepted and unknown fields.
 - CI checks generated recipes and every source format against the published JSON Schemas, validates reference errors and verifies rendered, edited and exported pixels.
 - Reference comparison now explains when the two recipes share no frame names and how to compare the corresponding pixels.
-- Playground GIF downloads now point to Frame PNG for partial transparency. Download names omit a repeated project name when the shorter name is available.
 - The README and public documentation index now give the Gemini CLI command that installs the server and bundled skill.
 - Trimming a tile set now preserves its still frames in the atlas and stops the export from inventing an animation. Explicitly named tile animations still export normally.
 - Build initialization now discovers a normal source with an embedded colour recipe and uses its compiled name when choosing separate sheet destinations.
@@ -206,16 +221,6 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The README's figure walkthrough now opens the shipped hero rig. Its preview, editable poses, draft views and run review work from a fresh checkout.
 - The Studio’s quick guide, its Frames dialog, Parts view and scene page, and the effects, fluid and powder labs say how to type the commands they show in the portable folder: `.\pixelbolt` on Windows, `./pixelbolt` on macOS and Linux. The quick guide gave only the source checkout’s command.
 - A preset search for `torch` or `campfire` (`pixel_help` with `"topic": "presets"` and `find`, or `pixelbolt presets --find`) lists the small `torch` and `campfire` presets with lines that say what they lack and name `wall-torch` and `campfire-stones`. Their lines read only "Torch: gas." and "Campfire: gas.", and asked for a wall torch, three of four agent jobs compiled the 16 x 32 `torch`. Studio's Fluid lab shows the same notes.
-
-### Poke the pixels: a live fluid toy
-
-- The playground gains **Poke the pixels** (`playground/fluids/`): a campfire, honey, slime, a waterfall, a potion, a magic swirl and steam run live in the browser with the released engine's `createLiveFluid`. Drag to push the fluid with the pointer's speed; hold to pour a liquid or add heat and smoke to a gas; arrow keys and Space do the same from the keyboard. **Save GIF** saves the last four seconds at about 320 pixels on the long side, blended onto the stage colour. **Copy link** makes a link (#v, p and i, all in the fragment) that replays what was done on the same frames, so the person who opens it sees the same pixels; a two-minute busy session fits in about 7,000 characters, and a longer one is cut at a poke to fit. Touching the effect during a replay takes over, and a new link carries both. **Edit the recipe** opens the preset in the playground. The page has a 1200 × 630 link card, drawn by `scripts/fluid-toy-preview.mjs`, and the deploy script lists it in the sitemap and links it from the home page.
-- The playground and the toy load 0.22.0 by default, and the playground lists 0.9.2's slash hit, fire explosion, lightning strike, healing circle and cel-shaded water effects. Links that name an earlier version still open on it.
-- The playground's Examples menu goes back to "Choose an example…" when a share link or an opened file replaces the recipe. It kept naming the example it had replaced, so the page showed two recipes as current (the explosion generator, built from the same page, did it after a preset link).
-
-### Character & Walk-Cycle Studio
-
-- The playground gains a **Character & Walk-Cycle Studio** (`playground/characters/`): pick the four-direction knight, mage or ranger, the sword hero, the fox or the slime, recolour it from a palette theme or one colour at a time, and watch it stand and walk in each direction, or in all four at once with **4-Way**, at four speeds over four backgrounds; arrow keys turn it and Space pauses. **Save GIF**, **Sprite Sheet PNG** (with the editable recipe inside it), **Atlas JSON**, **Godot 4 .tres** and **Editable JSON** download the recoloured character; **Copy Share Link** keeps the character, animation, speed and colours in the link's fragment, and **Edit in Playground** opens the recoloured source in the playground. The playground links to it, and the deploy script lists it in the sitemap and on the home page. `node scripts/build-itch-characters.mjs` packs it as an offline HTML5 ZIP for itch.io that makes no request to a CDN.
 
 ## 0.22.0 (2026-11-27)
 

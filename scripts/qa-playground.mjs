@@ -42,7 +42,8 @@ export async function walkPlayground({ check, openPage, root, app, origins }) {
   const site = await playgroundServer(root, app);
   origins.push(site.origin);
   const url = site.origin + '/playground/?engine=/src/';
-  const { version } = JSON.parse(await readFile(path.join(app, 'package.json'), 'utf8'));
+  // The page's own pin, not the package's version: a release bumps the package first and the pin after it is published.
+  const version = /PINNED_VERSION = '([^']+)'/.exec(await readFile(path.join(root, 'playground', 'app.js'), 'utf8'))[1];
   const rendered = "document.body.dataset.state === 'ready' && !document.querySelector('#export-frame').disabled";
   try {
     await check('the playground restores an interrupted first example from the browser history', async () => {
