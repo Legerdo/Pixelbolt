@@ -587,7 +587,7 @@ function buildRecipe(source, each) {
     if (seen.has(name.toLowerCase())) fail(path, 'effect names must be unique ignoring case; they name animations and frames');
     seen.add(name.toLowerCase());
     const effect = readEffect(value, path, { width, height, palette, symbols });
-    if (frames.length + effect.frames > 256) fail('fluid.effects', `the effects make more than 256 frames; a recipe holds at most 256`);
+    if (frames.length + effect.frames > 256) fail('fluid.effects', `a recipe holds at most 256 frames; shorten their frame counts or put the named effects in separate sources (one live runner per lane)`);
     framesFit(frames.length + effect.frames, width, height, subpixels, 'fluid');
     const ops = each(name, effect, { width, height, path, subpixels });
     const names = effect.durations.map((duration, i) => {

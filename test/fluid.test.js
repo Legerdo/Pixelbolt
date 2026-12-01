@@ -73,6 +73,22 @@ test('a live emitter repeats its end window and a zero boost keeps it off for th
   assert.match(guide, /boost\(name, 0, n\)/);
 });
 
+test('the aggregate fluid frame limit gives a working route to independent live lanes', async () => {
+  const settings = { kind: 'liquid', frames: 256, fill: [{ x: 1, y: 6, w: 4, h: 2 }], emitters: [],
+    look: [{ field: 'density', colors: ['w'], thresholds: [0.5] }] };
+  const source = { format: 'pixelforge-fluid', version: 1, name: 'lanes', width: 8, height: 8, palette: { w: '#fff' },
+    effects: { left: settings, right: { ...settings, seed: 2 } } };
+  for (const run of [() => createLiveFluid(source, { effect: 'right', warmup: 0 }), () => compileFluid(source)]) {
+    assert.throws(run, error => error.path === 'fluid.effects' && /256 frames.*separate sources/.test(error.message));
+  }
+  const lanes = Object.entries(source.effects).map(([name, effect]) => createLiveFluid({ ...source, effects: { [name]: effect } }, { warmup: 0 }));
+  assert.equal(lanes[0].step(2).particles, 16);
+  assert.equal(lanes[1].frame, 0);
+  assert.equal(lanes[1].step(2).particles, 16);
+  const guide = await helpText('workflow', 'Live fluid');
+  assert.match(guide, /separate simulations.*same coordinates/);
+});
+
 golden.test('every fluid example compiles to its golden recipe, using only its palette and grid operations', async () => {
   const sources = (await readFile(path.join(root, 'scripts/generate-examples.js'), 'utf8')).match(/\.fluid\b/g);
   assert.ok(sources.length >= 1);

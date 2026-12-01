@@ -686,6 +686,8 @@ Four things that catch people out, each of which `compileFluid` (and so `pixel_c
 
 `createLiveFluid` (from `pixelbolt/fluid`, or `src/fluid.js` in a web page) runs one effect of a fluid source live, a frame at a time. A page can then answer the pointer on the next frame instead of compiling a whole loop again. It runs the same simulation as `compileFluid`: the same solver, emitters, sparks and whitewater, drawn with the effect's own look layers, cleanup and outline. The same source and the same calls give the same pixels in Node, Chromium, Firefox and WebKit.
 
+For a side-by-side comparison, run separate simulations at the same coordinates. Put each lane’s named effect in its own source, step each runner once per displayed frame, and offset its rendered image when you compose the board. This gives each source its own 256-frame cycle and keeps the starting position from influencing the comparison.
+
 ```js
 import { createLiveFluid } from 'pixelbolt/fluid';
 const live = createLiveFluid(source, { effect: 'torch', warmup: 16 }); // checks the source as compileFluid does, then warms up

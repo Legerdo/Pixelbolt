@@ -115,6 +115,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The fluid schema and guide explain how liquid emitters round each cell’s target fill to a whole particle.
 - The liquid emitter reference explains how a submerged jet affects the water already there and where to put an outlet that feeds a pool.
 - The live fluid guide explains when an emitter restarts and how to hold it off across later cycles.
+- Fluid sources past the combined frame limit now explain how to split independent lanes. The live guide shows how to compare them at the same coordinates.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
