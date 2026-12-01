@@ -64,6 +64,24 @@ test('a match too long for one call names the command line it was given, and MCP
   assert.ok(refused.result.content[0].text.includes(`npx -y pixelbolt@${version} sequence <source.json> --out <new folder> --fps 30 --size 4096x4096`), refused.result.content[0].text);
 });
 
+test('a stopped preset listing gives a direct lookup that the same server can serve', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dir = await temp(t, 'stopped-help'), mcp = session({ directory: dir, timeLimit: 300 });
+  t.after(async () => { mcp.input.end(); await mcp.running; t.mock.timers.reset(); });
+  await mcp.init();
+  for (const topic of ['presets', 'preset']) {
+    let stopped;
+    const pending = mcp.call('pixel_help', { topic }).then(reply => { stopped = reply; });
+    while (!stopped) { t.mock.timers.tick(300); await new Promise(resolve => setImmediate(resolve)); }
+    await pending;
+    assert.equal(stopped.result.isError, true);
+    assert.match(stopped.info.error, /pixelbolt presets/);
+    const next = JSON.parse(stopped.info.error.match(/\{"topic":"preset","name":"[^"]+"\}/)[0]);
+    const found = await mcp.call('pixel_help', next);
+    assert.deepEqual([found.result.isError ?? false, found.info.name], [false, next.name]);
+  }
+});
+
 test('a match stopped at the time limit names the command line of this release', async t => {
   // The limit is a timer in this process, moved by a mocked clock, as in mcp-features.test.js: a first call loads the
   // worker, then the match (594 different 1920x1080 frames, many seconds of work) is stopped at the first tick.

@@ -131,6 +131,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The inspection guides explain how `maxCells` samples a timed sheet and how to use the suggested interval for a stack of previews.
 - Importing a sprite strip past the PNG side limit now gives its dimensions and the column change that can bring it within the limit.
 - The bodies guide gives the MCP work limit of 241 different frames at 1080p and the streaming command for longer matches.
+- If an MCP preset listing stops, the error gives a direct preset lookup and the shell command for the full listing.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.

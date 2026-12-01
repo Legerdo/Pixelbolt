@@ -1,3 +1,5 @@
+// Serve the Pixelbolt tools over stdio. Only ping and cancellation bypass the queue.
+// Read reusable tool state from disk and finish cleanup before dispatching the next call.
 import { readFile, writeFile, appendFile, mkdir, mkdtemp, lstat, realpath, stat, rename, rm, copyFile, link, constants } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import childProcess from 'node:child_process';
@@ -731,7 +733,17 @@ export function createToolRunner({ directory, root, version, openExport, protect
 export const TOOL_TIME_LIMIT = 50_000, TOOL_MEMORY_LIMIT = 2048;
 // Requests that may wait behind a running call before the server stops reading (see startMCP).
 const MAX_WAITING = 256;
-const stopped = (name, why, args, version) => ({ isError: true, content: [textContent({ error: `${name} ${why} and was stopped. ${name === 'pixel_compile' && args?.sequence !== undefined ? `A long match runs on the command line, which has no time limit: ${skillCommand(version)} sequence <source.json> --out <new folder> --fps 30; or use a smaller size or fewer frames.` : 'Make the work smaller (canvas or video size, frames, scale, particles, simulation steps) or split it across calls.'}` })] });
+function stopped(name, why, args, version) {
+  let advice = 'Make the work smaller (canvas or video size, frames, scale, particles, simulation steps) or split it across calls.';
+  if (name === 'pixel_help') {
+    advice = typeof args?.topic === 'string' && resolveTopic(args.topic, args.name)[0] === 'presets'
+      ? 'Run pixelbolt presets in the shell for the full listing, or request a known preset directly with pixel_help {"topic":"preset","name":"campfire"}.'
+      : 'Read the help in the shell with pixelbolt help, followed by the topic and section you need.';
+  } else if (name === 'pixel_compile' && args?.sequence !== undefined) {
+    advice = `A long match runs on the command line, which has no time limit: ${skillCommand(version)} sequence <source.json> --out <new folder> --fps 30; or use a smaller size or fewer frames.`;
+  }
+  return { isError: true, content: [textContent({ error: `${name} ${why} and was stopped. ${advice}` })] };
+}
 
 // Keep the protocol in this process and the memory-limited tool thread in a child. Cancelling or
 // losing the child cannot end the protocol. The queue waits for its exit before starting a replacement.
