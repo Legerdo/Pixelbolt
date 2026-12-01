@@ -1020,16 +1020,19 @@ export function createBodyWorld(effect, context) {
     if (ma || ia) { a.vx -= ma * px; a.vy -= ma * py; a.w -= ia * (point.rax * py - point.ray * px); }
     if (mb || ib) { b.vx += mb * px; b.vy += mb * py; b.w += ib * (point.rbx * py - point.rby * px); }
   };
-  // A moving obstacle's face moves at its velocity (contact.move).
-  const relative = (contact, point) => {
-    const [vax, vay] = velocityAt(contact.a, point.rax, point.ray), [vbx, vby] = contact.b || !contact.move ? velocityAt(contact.b, point.rbx, point.rby) : contact.move;
-    return [vbx - vax, vby - vay];
+  // Project the relative velocity directly onto the requested contact axis. Each side's rotational
+  // velocity is added before subtraction, in the same order for normal, tangent and restitution impulses.
+  const relativeAlong = ({ a, b, move }, point, x, y) => {
+    const ax = a.vx - a.w * point.ray, ay = a.vy + a.w * point.rax;
+    const bx = b ? b.vx - b.w * point.rby : move ? move[0] : 0;
+    const by = b ? b.vy + b.w * point.rbx : move ? move[1] : 0;
+    return (bx - ax) * x + (by - ay) * y;
   };
   const solve = (contacts, bias) => {
     for (const contact of contacts) {
       const { nx, ny } = contact, tx = ny, ty = -nx;
       for (const point of contact.points) {
-        const [dvx, dvy] = relative(contact, point), vn = dvx * nx + dvy * ny;
+        const vn = relativeAlong(contact, point, nx, ny);
         let target;
         if (point.sep > 0) target = point.sep * invDt;
         // Soft ground (a fluid's resting sand) stops a body sinking into it but never shoves one out of it, so sand that runs
@@ -1041,7 +1044,7 @@ export function createBodyWorld(effect, context) {
         apply(contact, point, nx * impulse, ny * impulse);
       }
       for (const point of contact.points) {
-        const [dvx, dvy] = relative(contact, point), vt = dvx * tx + dvy * ty, limit = contact.friction * point.normal;
+        const vt = relativeAlong(contact, point, tx, ty), limit = contact.friction * point.normal;
         const old = point.tangent, next = Math.max(-limit, Math.min(limit, old - point.tangentMass * vt)), impulse = next - old;
         point.tangent = next;
         apply(contact, point, tx * impulse, ty * impulse);
@@ -1056,7 +1059,7 @@ export function createBodyWorld(effect, context) {
     const pa = p.rax * ny - p.ray * nx, pb = p.rbx * ny - p.rby * nx, qa = q.rax * ny - q.ray * nx, qb = q.rbx * ny - q.rby * nx;
     const k11 = ma + mb + ia * pa * pa + ib * pb * pb, k22 = ma + mb + ia * qa * qa + ib * qb * qb, k12 = ma + mb + ia * pa * qa + ib * pb * qb, det = k11 * k22 - k12 * k12;
     if (!(det > 1e-9 * k11 * k22)) return false;
-    const along = point => { const [dvx, dvy] = relative(contact, point); return dvx * nx + dvy * ny; };
+    const along = point => relativeAlong(contact, point, nx, ny);
     const bp = -(along(p) + contact.bounce * p.approach), bq = -(along(q) + contact.bounce * q.approach);
     const xp = (k22 * bp - k12 * bq) / det, xq = (k11 * bq - k12 * bp) / det;
     if (p.normal + xp < 0 || q.normal + xq < 0) return false;
@@ -1171,8 +1174,7 @@ export function createBodyWorld(effect, context) {
       let ma = solid(a) ? 0 : a.invMass / (a.heft ?? 1), ia = solid(a) ? 0 : a.invInertia, mb = solid(b) ? 0 : b.invMass / (b.heft ?? 1), ib = solid(b) ? 0 : b.invInertia;
       for (const point of contact.points) {
         point.rax = point.x - a.x; point.ray = point.y - a.y; point.rbx = b ? point.x - b.x : 0; point.rby = b ? point.y - b.y : 0;
-        const [dvx, dvy] = relative(contact, point);
-        point.approach = dvx * nx + dvy * ny;
+        point.approach = relativeAlong(contact, point, nx, ny);
       }
       // A free body resting on top of a much lighter one (the contact faces within 60 degrees of gravity, and no point is
       // an impact) is solved as if it weighed at most HEAVIER times the lighter. Sequential impulses settle a load as
@@ -1281,7 +1283,7 @@ export function createBodyWorld(effect, context) {
       if (contact.points.length === 2 && contact.points.every(point => point.approach < -least) && contact.points.some(point => point.most > 0) && bounceBoth(contact)) continue;
       for (const point of contact.points) {
         if (point.approach > -least || point.most === 0) continue;
-        const [dvx, dvy] = relative(contact, point), vn = dvx * nx + dvy * ny;
+        const vn = relativeAlong(contact, point, nx, ny);
         const old = point.normal, more = Math.max(old - point.normalMass * (vn + contact.bounce * point.approach), 0), impulse = more - old;
         point.normal = more;
         apply(contact, point, nx * impulse, ny * impulse);
