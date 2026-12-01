@@ -3,6 +3,7 @@
 // anchor, so `anchor` must be the same 0-1 share as `pivot`; the anchor's pixel lives in `anchorPx`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createBundle } from '../src/export.js';
 import { drawFrame } from '../src/runtime.js';
 
@@ -16,6 +17,23 @@ const recipe = { version: 1, name: 'spark', width: 64, height: 48, anchor: [32, 
 // What each engine's loader keeps from a frame entry.
 const phaserPivot = src => src.anchor || src.pivot;
 const pixiAnchor = data => data.anchor;
+
+test('the Phaser handoff names files and a frame that exist in the written bundle', async () => {
+  for (const animations of [recipe.animations, {}]) {
+    const bundle = await createBundle({ ...recipe, animations });
+    const text = bundle.files.get('README.txt').toString();
+    const load = /this\.load\.atlas\('([^']+)', '([^']+)', '([^']+)'\)/.exec(text);
+    const sprite = /this\.add\.sprite\(0, 0, '([^']+)', '([^']+)'\)/.exec(text);
+    assert.ok(load && sprite, 'the bundle gives both Phaser calls');
+    assert.equal(sprite[1], load[1]);
+    assert.equal(bundle.files.get(load[2]).toString('ascii', 1, 4), 'PNG');
+    const frame = JSON.parse(bundle.files.get(load[3])).frames[sprite[2]];
+    assert.deepEqual(frame.anchor, frame.pivot);
+    assert.deepEqual(frame.anchorPx, { x: 64, y: 80 });
+  }
+  const guide = await readFile(new URL('../docs/game-integration.md', import.meta.url), 'utf8');
+  assert.match(guide, /add `anchorPx` in exported pixels\. Both `anchor` and `pivot`/);
+});
 
 test('P-086: Phaser and PixiJS read an exported atlas anchor as the 0-1 origin', async () => {
   const atlas = JSON.parse((await createBundle(recipe)).files.get('spark.atlas.json').toString('utf8'));

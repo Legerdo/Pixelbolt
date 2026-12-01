@@ -90,6 +90,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Compiled matches and streamed match figures identify events scheduled after the last frame and explain how to make them run.
 - Generated pose errors name the motion that created the pose even when another motion starts with the same words.
 - CLI patch now writes a requested comparison PNG for timing-only and other edits with identical pixels. When the canvases cannot be compared, it explains how to save the recipe before writing either output.
+- Every sprite sheet’s README shows the Phaser loader call and one frame from that export. The atlas guide now distinguishes the normalized anchor from its pixel coordinates.
 - The full preset inventory test now covers an empty measurement cache and checks every advertised fact against the completed inventory, even on a busy runner.
 - `pixel_render` with `listFiles: true` now includes optional GIFs, numbered sequence frames and the sequence metadata in its list of exported paths.
 - Schema help now tells you when its suggested property path opens a further outline. The documentation check follows each CLI and MCP example to the final JSON.
