@@ -535,6 +535,8 @@ function patchTableExamples(page, section, text, line) {
 // description of return fields is not a sample invocation. New uses outside these
 // particular passages must have executable examples or an explicit reason to skip.
 const toolReferences = [
+  ['docs/agent-guide.md', /^Shell \x60[a-z-]+\x60 · MCP \x60pixel_[a-z]+\x60$/, 'command and tool names introducing the option table; verified by verify-option-reference.mjs'],
+  ['docs/agent-guide.md', /^The same sequence fields apply inside pixel_compile for bodies and powder, and inside pixel_scene\./, 'cross-reference to the tool schemas that share sequence fields'],
   ['README.md', /^(?:Codex and other Agent Plugins|\x60pixel_patch\x60 also supports)/, 'describes client paths or capabilities without a call payload'],
   ['docs/PUBLISHING.md', /^(?:Agent Plugins clients start|The workspace defaults)/, 'explains the launcher and the destinations of saved copies'],
   ['docs/agent-craft.md', /^\| (?:Check a recipe|See the frames|Edit|Export|Compile a source or preset|Scenes|Import a PNG) \|/, 'CLI-to-MCP name in the lookup table'],

@@ -250,7 +250,7 @@ test('MCP discovery adds only two opt-in booleans to pixel_render', async t => {
   assert.deepEqual(listed.map(tool => tool.name), ['pixel_help', 'pixel_validate', 'pixel_inspect', 'pixel_patch', 'pixel_render', 'pixel_compile', 'pixel_scene', 'pixel_import']);
   const render = listed.find(tool => tool.name === 'pixel_render');
   for (const [key, sentence] of [['share', 'Also return a playground link that reopens this recipe in a browser.'], ['embedRecipe', 'Embed the recipe in the exported PNGs so they reopen in the playground.']]) {
-    assert.deepEqual(render.inputSchema.properties[key], { type: 'boolean', description: sentence });
+    assert.deepEqual(render.inputSchema.properties[key], { type: 'boolean', default: false, description: sentence });
     assert.ok(!render.inputSchema.required?.includes(key));
   }
   for (const tool of listed.filter(tool => tool.name !== 'pixel_render')) {

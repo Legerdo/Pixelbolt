@@ -469,6 +469,338 @@ To deliver files at the names the user asked for, pass `pixel_render` a `saveAs`
 
 Clients that negotiate MCP Apps (`io.modelcontextprotocol/ui`, with MIME type `text/html;profile=mcp-app`) also get an inline player from `ui://pixelbolt/viewer` for inspect, patch, compile, render, scene and import. Its data lives only in `_meta["io.github.skulitom/pixelbolt"].preview`: version 1, native `width`/`height`, suggested integer `scale`, `frames` (`name`, `duration` in milliseconds, base64 `png`), `animations` (`name`, zero-based frame indices in expanded playback order, `loop`) and `truncated` (omitted frames). An optional `animation` selects the initial sequence. The preview keeps a prefix of at most 240 frames and 4 MiB of base64; exports stay complete. Render adds at most 64 absolute `files` paths of at most 1,024 characters each (key exports, saveAs targets and GIFs first), with `filesOmitted` counting any paths left out, `verdict` (`passed`, `failed`, or `not-checked`) and `shareLink` when requested. The viewer uses no network; its playground button asks the host to open the link. Clients without the extension keep their existing static contact sheets; exported APNGs and `preview.html` play animations in either case.
 
+## Option reference
+
+Find a command’s switches and the corresponding tool fields below. Each table gives the types and what happens when a value is omitted. CLI flags take no value. CLI lists use commas. MCP accepts the listed JSON types and can decode serialized object or array inputs. A dash marks a field specific to one interface. Recipe, source, guide-overlay and cutout documents have their own authoring references.
+
+The `schema`, `share` and `version` commands have no command-specific switches. Every command accepts `--help` or `-h`.
+
+### Build options
+
+Shell `build`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--check` | flag | — | — | Write changed outputs. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+| `--only` | name list | — | — | Build every manifest entry. |
+| `--keep` | directory | — | — | Keep only the manifest outputs and lock. |
+| `--init` | flag | — | — | Build from the existing manifest. |
+
+### Initialization options
+
+Shell `init`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--force` | flag | — | — | Refuse to replace existing files. |
+
+### Validation options
+
+Shell `validate` · MCP `pixel_validate`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| — | — | `project` | object | Supply a project or reuse a revision. |
+| — | — | `revision` | string | Use the supplied project. |
+| `--fps` | rate | `fps` | number or string | Skip video timing checks. |
+
+### Inspection options
+
+Shell `inspect` · MCP `pixel_inspect`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| — | — | `project` | object | Supply a project or reuse a revision. |
+| — | — | `revision` | string | Use the supplied project. |
+| — | — | `source` | object | Use the project or revision. A pose or stack source can supply a specialized view. |
+| `--pin` | face,u,row,heading | — | — | No pinned side cell. |
+| `--rotate` | socket,heading,angles | `rotate` | object | No socket rotation study. |
+| `--pose-sheet` | JSON or file | `poseSheet` | object | No pose matrix. |
+| `--frames` | name list | `frames` | array of string (1–1024 items) | Show all frames unless an animation or stack selects them. |
+| `--animation` | name | `animation` | string | Use the frame selection. |
+| `--region` | x,y,w,h | `region` | object | Use the full canvas. |
+| `--grid` | flag | `grid` | boolean | `false` |
+| `--scale` | integer | `scale` | integer (1–16) | Fit the contact sheet to the cells and available space. |
+| `--background` | color | `background` | string | `"checker"` |
+| `--out` | PNG path | — | — | Print the inspection report. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+| `--view` | name | `view` | color, silhouette, grayscale, onion, tile, parts, motion, walks | `"color"` |
+| `--native` | flag | `native` | boolean | `false` |
+| `--diagnostics` | flag | `diagnostics` | boolean | `false` |
+| `--full` | flag | — | — | Summarize longer diagnostic reports. |
+| `--max-cells` | integer | `maxCells` | integer (1–256) | Fit as many cells as the sheet holds. |
+| `--step` | integer | `step` | integer (1–1024) | `1` |
+| `--offset` | integer | `offset` | integer (0–2047) | `0` |
+| `--every` | milliseconds | `every` | integer (10–60000) | Show frames at their own durations. |
+| `--layers` | name list | `layers` | array of string (1–64 items) | Use every layer. |
+| `--reference` | recipe path | `reference` | string | No before-and-after comparison. MCP takes a revision ID. |
+| `--beside` | path list | `beside` | array of string (1–8 items) | No comparison rows. MCP takes revision IDs. |
+| `--palette` | flag | `palette` | boolean | `false` |
+| `--guides` | JSON or file | `guides` | object | No perspective guides. |
+| `--motion` | name | — | — | Use the ordinary inspection view. For MCP motion review, set view and animation. |
+| `--speed` | number | `speed` | number (-4096–4096) | Use the motion’s stored travel speed. |
+| `--ground` | integer | `ground` | integer (0–1023) | Use the ground row in the motion metadata. |
+| `--metadata` | JSON file | `metadata` | object | Use the source metadata when available. |
+| `--track` | JSON file | `track` | object | No cutout ownership report. |
+| `--stack` | frame-group list | `stack` | array of array of string | No composited frame groups. |
+| `--under` | recipe path and optional frame | — | — | No tiled backdrop. |
+| — | — | `poseSheet.poses` | required array of string (1–16 items) | Required for a pose matrix. |
+| — | — | `poseSheet.headings` | required array of integer (0–359) (1–16 items) | Required for a pose matrix. |
+| — | — | `poseSheet.focus` | string | Show the complete pose. |
+| — | — | `poseSheet.size` | integer (8–256) | `64` with a focus path. |
+| — | — | `poseSheet.phase` | integer (0–359) | `0` |
+| — | — | `rotate.socket` | required string | Required for a socket study. |
+| — | — | `rotate.heading` | required integer (0–359) | Required for a socket study. |
+| — | — | `rotate.degrees` | required number (0–360) or array of number (0–360) (1–256 items) | Required for a socket study. |
+| — | — | `region.x` | required integer (0–4095) | Required for a crop. |
+| — | — | `region.y` | required integer (0–4095) | Required for a crop. |
+| — | — | `region.w` | required integer (1–4096) | Required for a crop. |
+| — | — | `region.h` | required integer (1–4096) | Required for a crop. |
+
+### Patch options
+
+Shell `patch` · MCP `pixel_patch`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| — | — | `project` | object | Supply a project or reuse a revision. |
+| — | — | `revision` | string | Use the supplied project. |
+| `--changes` | JSON file | `changes` | array of object (1–1024 items) | Required unless using an MCP overlay. The CLI also accepts an overlay file. |
+| `--out` | JSON path | — | — | Preview the patch. |
+| `--image` | PNG path | — | — | No diff file. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+| — | — | `overlay` | object | Apply the changes list. |
+| — | — | `changes[].set` | string | Use another edit verb. |
+| — | — | `changes[].insert` | string | Use another edit verb. |
+| — | — | `changes[].remove` | string | Use another edit verb. |
+| — | — | `changes[].paint` | string | Use another edit verb. |
+| — | — | `changes[].grid` | string | Use another edit verb. |
+| — | — | `changes[].move` | string | Use another edit verb. |
+| — | — | `changes[].recolor` | string | Use another edit verb. |
+| — | — | `changes[].cleanup` | string | Use another edit verb. |
+| — | — | `changes[].scope` | frame, inherited | `"inherited"` |
+| — | — | `changes[].value` | any | Required for verbs that take a value. |
+
+### Sprite export options
+
+Shell `render` · MCP `pixel_render`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| — | — | `project` | object | Supply a project or reuse a revision. |
+| — | — | `revision` | string | Use the supplied project. |
+| `--out` | directory | — | — | Required for a CLI bundle. MCP creates a new export directory. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+| `--expect` | JSON or file | `expect` | object | Skip requested-delivery checks. |
+| `--animation` | name | `animation` | string | Review the default selection and export every animation. |
+| `--list-files` | flag | `listFiles` | boolean | `false` |
+| `--embed-recipe` | flag | `embedRecipe` | boolean | `false` |
+| `--gif` | flag | `gif` | object | No GIFs unless a GIF copy is requested. |
+| `--gif-scale` | integer | `gif.scale` | integer (1–16) | `1` |
+| — | — | `gif.background` | string | Keep one-bit GIF transparency. |
+| `--look` | flag | — | — | No look.png in the CLI bundle. |
+| `--scale` | integer | `scale` | integer (1–16) | Use the recipe’s sheet scale. |
+| `--columns` | integer | `columns` | integer (1–256) | Use the recipe’s sheet column setting or automatic packing. |
+| `--normal` | JSON file | `normal` | object | No normal pass. |
+| — | — | `sequence` | object | No numbered video frames. |
+| — | — | `share` | boolean | `false` |
+| — | — | `saveAs` | map of string | No additional copies. |
+| — | — | `overwrite` | boolean | `false` when copying to saveAs. |
+| — | — | `expect.width` | integer (≥1) | Skip the frame width check. |
+| — | — | `expect.height` | integer (≥1) | Skip the frame height check. |
+| — | — | `expect.frames` | integer (≥1) or map of integer (≥1) | Skip the animation frame count check. |
+| — | — | `expect.colors` | integer (≥1) | Skip the maximum color count check. |
+| — | — | `expect.transparent` | boolean | Skip the transparency check. |
+| — | — | `expect.loop` | boolean | Skip the looping check. |
+| — | — | `expect.gifScale` | integer (1–16) | Skip the GIF magnification check. |
+| — | — | `expect.sheet` | object | Skip the atlas dimensions and layout checks. |
+| — | — | `expect.sheet.width` | integer (≥1) | Skip the sheet width check. |
+| — | — | `expect.sheet.height` | integer (≥1) | Skip the sheet height check. |
+| — | — | `expect.sheet.columns` | integer (≥1) | Skip the column count check. |
+| — | — | `expect.sheet.rows` | integer (≥1) | Skip the row count check. |
+
+### GIF options
+
+Shell `gif`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--out` | GIF path | — | — | Required. |
+| `--animation` | name | — | — | Use the first animation. |
+| `--scale` | integer | — | — | 1 |
+| `--background` | color | — | — | Keep one-bit GIF transparency. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+| `--preset` | name | — | — | Read the input file. |
+| `--size` | WxH | — | — | Keep the source canvas. |
+| `--frames` | integer | — | — | Keep all animation frames. |
+| `--sheet` | PNG path | — | — | No contact sheet. |
+| `--fps` | rate | — | — | `25` for a scene. |
+
+### Frame folder GIF options
+
+Shell `gif-frames`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--out` | GIF path | — | — | Required. |
+| `--fps` | rate | — | — | Required. |
+| `--loops` | integer | — | — | 0 |
+| `--background` | color | — | — | Keep one-bit GIF transparency. |
+| `--prefix` | filename prefix | — | — | Select the folder’s numbered series. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+
+### Frame sequence options
+
+Shell `sequence` · MCP `pixel_render`
+
+The same sequence fields apply inside pixel_compile for bodies and powder, and inside pixel_scene. Scenes omit animation and step. Rigid bodies omit step.
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--out` | directory | — | — | Required for the CLI. MCP writes inside its export folder. |
+| `--fps` | rate | `sequence.fps` | required number or string | Required. |
+| `--animation` | name | `sequence.animation` | string | Use the previewed animation or the first available. |
+| `--size` | video size | `sequence.size` | string | Use the sprite at the selected scale. |
+| `--scale` | integer | `sequence.scale` | integer (1–256) | Fit a whole-number scale to the requested canvas, or use 1. |
+| `--fit` | name | `sequence.fit` | contain, cover | `"contain"` |
+| `--align` | name | `sequence.align` | top-left, top, top-right, left, center, right, bottom-left, bottom, bottom-right | `"center"` |
+| `--offset` | x,y | `sequence.offset` | array of integer (2 items) | `[0,0]` |
+| `--background` | color | `sequence.background` | string | Transparent for sprites. Scene margins use the scene background. |
+| `--loops` | integer | `sequence.loops` | integer (1–1000) | `1` |
+| `--seconds` | number | `sequence.seconds` | number (>0, ≤3600) | Play the requested number of passes. |
+| `--step` | integer | `sequence.step` | integer (1–60) | `1` |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+
+### Preview server options
+
+Shell `preview`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--port` | integer | — | — | Try 4747, then an available port. |
+| `--open` | flag | — | — | false |
+
+### MCP server options
+
+Shell `mcp`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--out` | directory | — | — | output |
+| `--root` | directory | — | — | Current working directory. |
+| `--time-limit` | seconds | — | — | 50 |
+| `--no-skill` | flag | — | — | Expose the bundled pixel art skill. |
+
+### Compilation options
+
+Shell `compile` · MCP `pixel_compile`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--out` | JSON path | — | — | Required for a compiled recipe. Draft and expanded-source modes can print instead. |
+| `--metadata` | JSON path | `metadata` | boolean | `false` for MCP. The CLI writes no metadata file. |
+| `--preview` | PNG path | — | — | No separate preview image. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+| `--expand` | flag | — | — | Compile a recipe. |
+| `--preset` | name | `preset` | string | Read the supplied source. |
+| `--draft-views` | part and angles list | `draftViews` | map of array of integer (0–359) (≤16 items) | No draft views. |
+| `--size` | WxH | `size` | string | Keep the source canvas. |
+| `--frames` | integer | `frames` | integer (1–256) | Keep all animation frames. |
+| `--animation` | name list | `animation` | string or array of string | Keep all animations. |
+| `--slices` | flag | `slices` | boolean | `false`. Bake the stack headings. |
+| — | — | `source` | object | Supply a source or a named preset. |
+| — | — | `sequence` | object | Compile a recipe. For bodies or powder, use the frame sequence options to stream video frames. |
+
+### Autotile options
+
+Shell `autotile`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--out` | JSON path | — | — | Required. |
+| `--metadata` | JSON path | — | — | No separate mask metadata file. |
+| `--preview` | PNG path | — | — | No test-map PNG. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+
+### Scene options
+
+Shell `scene` · MCP `pixel_scene`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--out` | directory | — | — | Choose a bundle directory or an image path in the CLI. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+| `--image` | PNG path | — | — | Use the CLI bundle mode. MCP returns a preview. |
+| `--time` | milliseconds | `time` | integer (≥0) | `0` |
+| `--view` | name | `view` | color, grayscale, depth | `"color"` |
+| `--scale` | integer | `scale` | integer (1–16) | Fit the preview to 768 pixels on its longest side, up to 8×. |
+| `--guides` | JSON or file | `guides` | object | No perspective guides. |
+| `--list-files` | flag | — | — | List key files in the export. |
+| `--embed-recipe` | flag | — | — | No embedded scene document. |
+| — | — | `scene` | required object | Required. |
+| — | — | `lit` | boolean | `true` |
+| — | — | `density` | boolean | `false` |
+| — | — | `export` | boolean | `false` |
+| — | — | `gif` | object | No animated GIF. |
+| — | — | `gif.scale` | integer (1–16) | `1` |
+| — | — | `gif.fps` | number or string | `25` for a scene. |
+| — | — | `gif.background` | string | Keep one-bit GIF transparency. |
+| — | — | `sequence` | object | No numbered frames. Use the frame sequence options for a video export. |
+
+### Overlay options
+
+Shell `overlay`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--changes` | JSON file | — | — | Required. |
+| `--selections` | JSON file | — | — | No named selections. |
+| `--out` | JSON path | — | — | Required. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+
+### PNG import options
+
+Shell `import` · MCP `pixel_import`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--out` | JSON path | — | — | Required for the CLI. MCP saves a revision. |
+| `--name` | name | `name` | string | Use the input filename when available, or the importer’s name for raw bytes. |
+| `--atlas` | JSON file | `atlas` | object | Use frame dimensions if supplied, otherwise import one still. |
+| `--frame` | WxH | `frame` | string | Import the supplied atlas or one still. |
+| `--padding` | integer | `padding` | integer (0–64) | Detect padding when slicing by frame size. |
+| `--frames` | integer | `frames` | integer (1–256) | Use the importer’s automatic cell count. |
+| `--metadata` | JSON path | — | — | No separate cutout metadata file. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+| `--embedded` | flag | — | — | Import the visible pixels. |
+| `--cutout` | JSON file | `cutout` | object | Import a recipe without a pose source. |
+| — | — | `data` | string | Supply a PNG path or base64 PNG bytes. |
+| — | — | `path` | string | Read the supplied base64 PNG. |
+
+### Preset and help options
+
+Shell `presets` · MCP `pixel_help`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--full` | flag | `full` | boolean | `false`. Show the short listing. |
+| `--find` | search words | `find` | string | List all presets. |
+| `--out` | JSON path | — | — | Print the source of a named preset. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+| — | — | `topic` | guide, workflow, craft, schema, example, stack, poses, scenes, autotile, fx, fluid, wave, crystal, powder, bodies, normals, presets, preset | Read the quick start. |
+| — | — | `name` | string | Use the guide or schema outline, or supply the required preset name. |
+
+### Skill installation options
+
+Shell `skill`
+
+| CLI option | Shell value | MCP field | JSON value | When omitted |
+|---|---|---|---|---|
+| `--project` | flag | — | — | Use the user’s skills folder. |
+| `--dir` | directory | — | — | Use the selected user or project skills folder. |
+| `--force` | flag | — | — | Refuse to replace existing files. |
+
 ## Limits
 
 At most 20,000 operations and 67,108,864 estimated drawing pixels are accepted. Animation exports across all sequences are also limited to 67,108,864 scaled pixels, and so are the frames an export writes whole to `frames/` (stills on a trimmed sheet at a large scale reach it first). CLI/MCP transport errors and render errors provide actionable paths; don't suppress them. An invalid drawing operation doesn't stop the check: the others are still checked, and the reply's `errors` lists each (up to ten) once, a message that starts with its path. A grid names every row whose width differs from row 0, with its width, and every unknown character. Requests may be up to 16 MiB; an oversized request gets a JSON-RPC error and the server keeps running. Calls run one at a time in the order sent; `ping` is answered even while one runs, and `notifications/cancelled` stops a running or waiting call, which then gets no reply.

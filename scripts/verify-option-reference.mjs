@@ -28,6 +28,149 @@ function checkDescriptions(tools) {
   assert.deepEqual(missing, [], 'Describe the following named options in tools/list');
 }
 
+// The CLI keeps its option declarations as literal data in the executable. Parse that small grammar
+// and fail on new syntax so an unrecognized declaration cannot disappear from the coverage count.
+function cliDeclarations(source) {
+  function read(pattern) {
+    const literal = source.match(pattern)?.[1];
+    assert.ok(literal, 'missing CLI declaration ' + pattern);
+    return JSON.parse(literal.replaceAll("'", '"').replace(/([{,]\s*)([a-z][a-zA-Z]*):/g, '$1"$2":'));
+  }
+  return { options: read(/const OPTIONS = (\{[\s\S]*?\n\});/), flags: new Set(read(/const FLAGS = new Set\((\[[^;]+\])\);/)),
+    lists: read(/const LIST_OPTIONS = (\{[^;]+\});/) };
+}
+
+function schemaType(schema) {
+  if (schema.oneOf) return schema.oneOf.map(schemaType).join(' or ');
+  if (schema.enum) return schema.enum.join(', ');
+  return [schema.type ?? 'any'].flat().map(type => {
+    if (type === 'object' && schema.additionalProperties && typeof schema.additionalProperties === 'object') {
+      return 'map of ' + schemaType(schema.additionalProperties);
+    }
+    if (type === 'array') {
+      let items = '';
+      const { minItems: min, maxItems: max } = schema;
+      if (min !== undefined && min === max) items = ' (' + min + ' items)';
+      else if (min !== undefined && max !== undefined) items = ' (' + min + '–' + max + ' items)';
+      else if (min !== undefined) items = ' (≥' + min + ' items)';
+      else if (max !== undefined) items = ' (≤' + max + ' items)';
+      return 'array of ' + (schema.items ? schemaType(schema.items) : 'any') + items;
+    }
+    if (type !== 'integer' && type !== 'number') return type;
+    const { minimum: min, maximum: max, exclusiveMinimum } = schema;
+    if (min !== undefined && max !== undefined) return type + ' (' + min + '–' + max + ')';
+    if (min !== undefined) return type + ' (≥' + min + ')';
+    if (exclusiveMinimum !== undefined) return type + ' (>' + exclusiveMinimum + (max !== undefined ? ', ≤' + max : '') + ')';
+    if (max !== undefined) return type + ' (≤' + max + ')';
+    return type;
+  }).join(' or ');
+}
+
+function toolFields(tools) {
+  const fields = new Map();
+  function visit(schema, at) {
+    for (const [name, child] of Object.entries(schema.properties ?? {})) {
+      const key = at + '.' + name;
+      assert.ok(!fields.has(key), 'duplicate tool field ' + key);
+      fields.set(key, { schema: child, type: (schema.required?.includes(name) ? 'required ' : '') + schemaType(child) });
+      visit(child, key);
+    }
+    if (schema.items) visit(schema.items, at + '[]');
+    if (schema.additionalProperties && typeof schema.additionalProperties === 'object') visit(schema.additionalProperties, at + '.*');
+    for (const choice of schema.oneOf ?? []) visit(choice, at);
+  }
+  for (const tool of tools) visit(tool.inputSchema, tool.name);
+  return fields;
+}
+
+function documentedSections(guide) {
+  const reference = guide.match(/^## Option reference\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1];
+  assert.ok(reference, 'missing Option reference in the authoring guide');
+  const sections = reference.split(/^### /m);
+  const noSwitches = sections.shift().match(/The (.+) commands have no command-specific switches\./)?.[1];
+  assert.ok(noSwitches, 'list the commands without switches');
+  return { bare: [...noSwitches.matchAll(/`([a-z-]+)`/g)].map(match => match[1]),
+    sections: sections.map(text => {
+      const title = text.slice(0, text.indexOf('\n'));
+      const [, command, tool] = text.match(/^Shell `([a-z-]+)`(?: · MCP `(pixel_[a-z]+)`)?$/m) ?? [];
+      assert.ok(command, title + ' needs a command');
+      const rows = text.trimEnd().split('\n').filter(line => line.startsWith('| ')).slice(1);
+      assert.ok(rows.length, title + ' needs option rows');
+      return { title, command, tool, rows, text: '### ' + text.trimEnd() };
+    }) };
+}
+
+function agreement(cli, tools, reference) {
+  const pending = toolFields(tools), seen = new Set(reference.bare);
+  let count = 0, defaults = 0;
+  for (const command of reference.bare) assert.deepEqual(cli.options[command], [], command + ' has no switches');
+  for (const { title, command, tool, rows } of reference.sections) {
+    assert.ok(!seen.has(command) && cli.options[command], title + ' command');
+    seen.add(command);
+    const switches = new Set(cli.options[command]);
+    for (const line of rows) {
+      const cells = line.slice(2, -2).split(' | ');
+      assert.equal(cells.length, 5, line);
+      const [shell, operand, field, type, omission] = cells;
+      const flag = shell.match(/^`--([a-z][a-z-]*)`$/)?.[1];
+      const member = field.match(/^`([\w.[\]*]+)`$/)?.[1];
+      assert.ok(flag || member, line);
+      assert.ok(omission.trim(), title + ' missing omission behavior');
+      if (flag) {
+        const at = command + ' --' + flag;
+        assert.ok(switches.delete(flag), at + ' duplicated or unknown');
+        assert.equal(operand === 'flag', cli.flags.has(flag), at + ' presence flag');
+        const list = Object.hasOwn(cli.lists, flag) && (cli.lists[flag]?.includes(command) ?? true);
+        assert.equal(operand.endsWith(' list'), list, at + ' list operand');
+      } else assert.deepEqual([shell, operand], ['—', '—'], line);
+      if (member) {
+        const at = tool + '.' + member, actual = pending.get(at);
+        assert.ok(actual, at + ' duplicated or unknown');
+        pending.delete(at);
+        assert.equal(type, actual.type, at + ' JSON type');
+        if (flag) {
+          const camel = flag.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+          const mapped = command === 'sequence' ? 'sequence.' + camel : flag === 'gif-scale' ? 'gif.scale' : camel;
+          assert.equal(member, mapped, command + ' --' + flag + ' tool binding');
+          if (operand === 'integer' || operand === 'milliseconds') assert.equal(actual.schema.type, 'integer', at);
+          if (operand === 'number') assert.equal(actual.schema.type, 'number', at);
+          if (operand === 'flag' && member !== 'gif') assert.equal(actual.schema.type, 'boolean', at);
+        }
+        const literal = omission.match(/^`([^`]+)`/);
+        assert.deepEqual(actual.schema.default, literal ? JSON.parse(literal[1]) : undefined, at + ' default');
+        if (literal) defaults++;
+      } else assert.deepEqual([field, type], ['—', '—'], line);
+      count++;
+    }
+    assert.deepEqual([...switches], [], command + ' undocumented CLI options');
+  }
+  assert.deepEqual([...seen].sort(), Object.keys(cli.options).sort(), 'document every command');
+  assert.deepEqual([...pending.keys()], [], 'undocumented tool fields');
+  return { count, defaults };
+}
+
+async function optionReference(tools) {
+  const [bin, guide] = await Promise.all(['../bin/pixelbolt.js', '../docs/agent-guide.md'].map(file => readFile(new URL(file, import.meta.url), 'utf8')));
+  const cli = cliDeclarations(bin), reference = documentedSections(guide), result = agreement(cli, tools, reference);
+  const topics = mcpRequests(reference.sections.map(({ title }) => call('pixel_help', { topic: 'guide', name: title })), dir);
+  for (const [i, { title, command, text }] of reference.sections.entries()) {
+    const help = runCLI(['help', 'guide', title], dir);
+    assert.equal(help.status, 0, help.stderr);
+    const topic = topics[i].result;
+    assert.ok(!topic.isError, topic.content[0].text);
+    for (const published of [help.stdout, topic.content[0].text]) {
+      assert.ok(Buffer.byteLength(published) < 12 * 1024, title + ' help size');
+      assert.ok(published.replaceAll('\r\n', '\n').trimEnd().endsWith(text), title + ' help differs from guide');
+    }
+    const local = runCLI([command, '--help'], dir);
+    assert.equal(local.status, 0, local.stderr);
+    const flags = new Set([...local.stdout.matchAll(/--([a-z][a-z-]*)/g)].map(match => match[1]));
+    for (const flag of cli.options[command]) assert.ok(flags.has(flag), command + ' help lacks --' + flag);
+    assert.match(local.stdout, /pixelbolt help guide "Option reference"/);
+  }
+  return result;
+}
+
 function forceHelp() {
   const usage = runCLI(['help'], dir).stdout;
   const commands = new Set([...usage.matchAll(/^  pixelbolt ([a-z][a-z-]*)\b/gm)].map(match => match[1]));
@@ -40,12 +183,96 @@ function forceHelp() {
   }
 }
 
+function cliJSON(args) {
+  const reply = runCLI(args, dir);
+  assert.equal(reply.status, 0, args.join(' ') + '\n' + reply.stderr);
+  return JSON.parse(reply.stdout);
+}
+
+function toolPair(name, omitted, supplied) {
+  return mcpRequests([omitted, supplied].map(args => call(name, args)), dir).map(reply => {
+    assert.ok(!reply.error && !reply.result.isError, JSON.stringify(reply.error ?? reply.result.content[0]));
+    const { content } = reply.result;
+    return { info: JSON.parse(content[0].text), images: content.slice(1).map(part => part.data) };
+  });
+}
+
+async function observedDefaults() {
+  const project = { ...scene.assets.dot, width: 2, height: 2, frames: [
+    { name: 'one', duration: 80, ops: [{ op: 'pixel', x: 0, y: 1, color: 'k' }] },
+    { name: 'two', from: 'one', duration: 40, ops: [{ op: 'pixel', x: 1, y: 0, color: 'k' }] }
+  ] };
+  const source = { format: 'pixelforge-stack', version: 1, name: 'matrix', palette: { k: '#123' }, slices: [['.']],
+    paths: { digit: { colors: 'k', nodes: [{ name: 'base', radius: 1, at: [0, 0, 1] }, { name: 'tip', radius: 0, at: [0, 0, 5] }] } }, poses: { open: {} } };
+  const put = (file, data) => writeFile(path.join(dir, file), JSON.stringify(data));
+  const bytes = (...parts) => readFile(path.join(dir, ...parts));
+  await put('dot.json', project);
+  await put('matrix.json', source);
+
+  const [short, explicit] = toolPair('pixel_help', { topic: 'presets' }, { topic: 'presets', full: false });
+  assert.deepEqual(short, explicit);
+  const base = { project, scale: 1 };
+  const [inspect, styled] = toolPair('pixel_inspect', base, { ...base, grid: false, palette: false, native: false,
+    diagnostics: false, background: 'checker', view: 'color', step: 1, offset: 0 });
+  assert.deepEqual(inspect, styled);
+  cliJSON(['inspect', 'dot.json', '--scale', '1', '--out', 'cells.png']);
+  assert.equal((await bytes('cells.png')).toString('base64'), inspect.images[0]);
+
+  const poseSheet = { poses: ['open'], headings: [0], focus: 'digit' };
+  const [pose, focused] = toolPair('pixel_inspect', { source, poseSheet, scale: 1 },
+    { source, poseSheet: { ...poseSheet, size: 64, phase: 0 }, scale: 1 });
+  assert.deepEqual(pose, focused);
+  const posed = cliJSON(['inspect', 'matrix.json', '--pose-sheet', JSON.stringify(poseSheet), '--scale', '1', '--out', 'pose.png']);
+  assert.deepEqual([posed.width, posed.height], [64, 64]);
+  assert.equal((await bytes('pose.png')).toString('base64'), pose.images[0]);
+
+  const [compiled, baked] = toolPair('pixel_compile', { source }, { source, metadata: false, slices: false });
+  assert.deepEqual(compiled, baked);
+  const painting = { paint: 'frames[one]', value: [{ x: 0, y: 0, color: 'k' }] };
+  const [patch, inherited] = toolPair('pixel_patch', { project, changes: [painting] },
+    { project, changes: [{ ...painting, scope: 'inherited' }] });
+  assert.equal(patch.info.revision, inherited.info.revision);
+  assert.deepEqual(patch.info.frames, inherited.info.frames);
+  assert.deepEqual(patch.info.frames.changed.map(change => change.frame), ['one', 'two']);
+  await put('stroke.json', [painting]);
+  const applied = cliJSON(['patch', 'dot.json', '--changes', 'stroke.json', '--out', 'painted.json']);
+  assert.deepEqual(applied.frames, patch.info.frames);
+
+  const sequence = { fps: 25, size: '6x5' };
+  const [render, configured] = toolPair('pixel_render', { project, gif: {}, sequence, saveAs: { sheet: 'auto.png' } },
+    { project, gif: { scale: 1 }, sequence: { ...sequence, step: 1, loops: 1, fit: 'contain', align: 'center', offset: [0, 0] },
+      listFiles: false, share: false, embedRecipe: false, saveAs: { sheet: 'explicit.png' }, overwrite: false });
+  for (const key of ['files', 'revision', 'gifs', 'sequence', 'share']) assert.deepEqual(render.info[key], configured.info[key], key);
+  assert.deepEqual(render.images, configured.images);
+  assert.deepEqual(await bytes('auto.png'), await bytes('explicit.png'));
+  const renderFile = (file, result) => readFile(path.join(result.info.directory, file));
+  const files = ['gifs/default.gif', 'sequence/sequence.json', 'sequence/dot-default_0001.png', 'sequence/dot-default_0003.png'];
+  for (const file of files) assert.deepEqual(await renderFile(file, render), await renderFile(file, configured), file);
+  cliJSON(['gif', 'dot.json', '--out', 'dot.gif']);
+  assert.deepEqual(await bytes('dot.gif'), await renderFile(files[0], render));
+  cliJSON(['sequence', 'dot.json', '--fps', '25', '--size', '6x5', '--out', 'numbered']);
+  for (const file of files.slice(1)) assert.deepEqual(await bytes('numbered', path.basename(file)), await renderFile(file, render), file);
+
+  const animated = { ...scene, width: 3, height: 3, duration: 120, assets: { dot: project } };
+  const [view, defaults] = toolPair('pixel_scene', { scene: animated, scale: 1, gif: {} }, { scene: animated, scale: 1,
+    time: 0, view: 'color', lit: true, density: false, export: false, gif: { scale: 1, fps: 25 } });
+  assert.deepEqual(view.images, defaults.images);
+  assert.deepEqual(await readFile(view.info.gif.file), await readFile(defaults.info.gif.file));
+  assert.equal(view.info.gif.fps, '25');
+  assert.ok(!view.info.bundle && !defaults.info.bundle);
+  await put('animated.json', animated);
+  cliJSON(['gif', 'animated.json', '--out', 'clock.gif']);
+  assert.deepEqual(await bytes('clock.gif'), await readFile(view.info.gif.file));
+}
+
 async function sceneTime() {
   await writeFile(path.join(dir, 'scene.json'), JSON.stringify(scene));
   const times = [undefined, 0, 0.5, -1, 60000, 60001];
   const [listing, ...calls] = mcpRequests([{ method: 'tools/list', params: {} }, ...times.map(time =>
     call('pixel_scene', { scene, time, scale: 1 }))], dir);
   checkDescriptions(listing.result.tools);
+  const { count, defaults } = await optionReference(listing.result.tools);
+  console.log(count + ' option rows agree across CLI, MCP, guide and help, including ' + defaults + ' explicit tool defaults.');
   const declared = listing.result.tools.find(tool => tool.name === 'pixel_scene').inputSchema.properties.time;
   assert.equal(declared.type, 'integer');
   assert.equal(declared.minimum, 0);
@@ -79,5 +306,6 @@ async function sceneTime() {
 try {
   forceHelp();
   await sceneTime();
+  await observedDefaults();
   console.log('Scene time agrees across the CLI, MCP schema and rendered output.');
 } finally { await rm(dir, { recursive: true, force: true }); }

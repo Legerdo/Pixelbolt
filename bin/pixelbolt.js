@@ -261,7 +261,7 @@ function commandHelp(command) {
     if (start) about = start[1];
     if (line.trim() && (about === null || about.includes(command))) notes.push(line);
   }
-  return [lines[0], '', ...usage, '', ...notes, 'pixelbolt help lists every command.', ''].join('\n');
+  return [lines[0], '', ...usage, '', ...notes, 'Read types and defaults with pixelbolt help guide "Option reference".', 'pixelbolt help lists every command.', ''].join('\n');
 }
 // An option a command does not take, with the one of its own it most likely meant (--frame for --frames).
 const usageFor = command => Object.hasOwn(OPTIONS, command) ? `Run pixelbolt ${command} --help for its usage.` : 'Run pixelbolt help to list commands.';
