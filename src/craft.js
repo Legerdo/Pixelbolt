@@ -174,7 +174,6 @@ export function idsOf(data) {
 }
 
 // ---- Cleanup: doubled corners and stray pixels ---------------------------------------------------------------------
-const FOUR = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 // Proposes fixes on a working copy, in scan order, so the second pixel of a doubled pair is judged after the first.
 // strays: a pixel whose in-canvas eight neighbours all share one other colour takes that colour (noise, pinholes,
 //   isolated specks). An empty pixel closed in by drawn ones of several colours is a pinhole too (where two bands of
@@ -198,6 +197,11 @@ export function cleanupIds(ids, width, height, { corners = false, strays = false
   if (strays) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const i = y * width + x;
     if (!allowed(i)) continue;
+    // A matching side neighbour rules out a stray of either kind. A coloured cell would
+    // keep its colour, and an empty cell connected along a side is never a pinhole.
+    const here = work[i];
+    if ((x > 0 && work[i - 1] === here) || (x + 1 < width && work[i + 1] === here)
+      || (y > 0 && work[i - width] === here) || (y + 1 < height && work[i + width] === here)) continue;
     let shared = -1, uniform = true;
     for (let dy = -1; dy <= 1 && uniform; dy++) for (let dx = -1; dx <= 1; dx++) {
       const n = dx || dy ? at(x + dx, y + dy) : -1;
@@ -225,13 +229,16 @@ export function cleanupIds(ids, width, height, { corners = false, strays = false
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const i = y * width + x, color = work[i];
       if (!color || !allowed(i)) continue;
-      const arms = FOUR.filter(([dx, dy]) => at(x + dx, y + dy) === color);
-      if (arms.length !== 2) continue;
-      const [[ax, ay], [bx, by]] = arms;
-      if (ax === -bx && ay === -by) continue; // a straight run, not an L
+      const left = x > 0 && work[i - 1] === color, right = x + 1 < width && work[i + 1] === color;
+      if (left === right) continue; // exactly one horizontal arm
+      const up = y > 0 && work[i - width] === color, down = y + 1 < height && work[i + width] === color;
+      if (up === down) continue; // exactly one vertical arm
+      // Keep the original clockwise neighbour order (top, right, bottom, left) for the change callback.
+      const dx = left ? -1 : 1, dy = up ? -1 : 1, verticalFirst = up || left;
+      const ax = verticalFirst ? 0 : dx, ay = verticalFirst ? dy : 0;
+      const bx = verticalFirst ? dx : 0, by = verticalFirst ? 0 : dy;
       if (at(x + ax + bx, y + ay + by) === color) continue; // part of a 2×2 block: a filled area
-      const run = (dx, dy) => { let n = 1; while (at(x + dx * (n + 1), y + dy * (n + 1)) === color) n++; return n; };
-      if (Math.min(run(ax, ay), run(bx, by)) !== 1) continue;
+      if (at(x + 2 * ax, y + 2 * ay) === color && at(x + 2 * bx, y + 2 * by) === color) continue; // both arms extend
       const beyond = [[x - ax, y - ay], [x - bx, y - by], [x - ax - bx, y - ay - by]];
       if (beyond.some(([px, py]) => px >= 0 && py >= 0 && px < width && py < height && walls(py * width + px))) continue;
       const outside = beyond.map(([px, py]) => at(px, py)).filter(n => n >= 0);

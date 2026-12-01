@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Pixel cleanup skips cells whose neighbours already settle the result. Particle effects spend less time checking solid areas and outline corners.
 - Sprite stacks reuse a scanline when drawing solid voxels. Stacks with glass, facets or moving parts allocate only the rows they use.
 - The renderer writes opaque samples directly, including their blend provenance. Layered sprites and large opaque fills take less time to draw.
 - PNG import builds editable rows directly from RGBA bytes. Large stills use less time and memory to recover their palette and hidden colours.
