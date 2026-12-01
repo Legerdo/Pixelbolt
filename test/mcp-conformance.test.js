@@ -25,6 +25,52 @@ async function transcript(t, messages, options) {
   return text.trim() ? text.trim().split('\n').map(line => JSON.parse(line)) : [];
 }
 
+const legacy = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
+const stateless = '2026-07-28';
+const meta = { 'io.modelcontextprotocol/protocolVersion': stateless, 'io.modelcontextprotocol/clientCapabilities': {} };
+const dot = { version: 1, name: 'wire-dot', width: 2, height: 2, palette: { ink: '#024' },
+  frames: [{ name: 'pose', ops: [{ op: 'pixel', x: 0, y: 0, color: 'ink' }] }] };
+
+test('the conformance cases cover every version advertised by stateless discovery', async t => {
+  const [reply] = await transcript(t, [rpc('versions', 'server/discover', { _meta: meta })]);
+  assert.equal(reply.result.resultType, 'complete');
+  assert.deepEqual([...reply.result.supportedVersions].sort(), [...legacy, stateless]);
+});
+
+for (const version of [...legacy, stateless]) test(`MCP ${version} lists tools, runs a recipe and identifies its nested error`, async t => {
+  const modern = version === stateless;
+  const request = (id, method, params = {}) => rpc(id, method, modern ? { ...params, _meta: meta } : params);
+  const bad = structuredClone(dot);
+  bad.frames[0].ops[0].x = 'left';
+  const replies = await transcript(t, [...(modern ? [] : [init(version), notification('notifications/initialized')]),
+    request('list', 'tools/list'), request(7, 'tools/call', { name: 'pixel_validate', arguments: { project: dot } }),
+    request(8, 'tools/call', { name: 'pixel_validate', arguments: { project: bad } })]);
+  const result = new Map(replies.map(reply => {
+    assert.equal(reply.jsonrpc, '2.0');
+    assert.ok(Object.hasOwn(reply, 'result') && !Object.hasOwn(reply, 'error'));
+    assert.equal(reply.result.resultType, modern ? 'complete' : undefined);
+    return [reply.id, reply.result];
+  }));
+  assert.equal(result.size, modern ? 3 : 4);
+  if (!modern) assert.equal(result.get('init').protocolVersion, version);
+  assert.ok(result.get('list').tools.some(tool => tool.name === 'pixel_validate'));
+  const good = JSON.parse(result.get(7).content[0].text);
+  assert.equal(good.ok, true);
+  assert.match(good.revision, /^[a-f0-9]{12}$/);
+  assert.equal(result.get(8).isError, true);
+  assert.match(JSON.parse(result.get(8).content[0].text).path, /frames\[0\]\.ops\[0\]\.x$/);
+});
+
+test('malformed lines and envelopes get one error each and the next ordinary request succeeds', async t => {
+  const replies = await transcript(t, ['{', 'null', rpc(false, 'ping'), { jsonrpc: '2.0', id: 8, method: 5 },
+    notification('notifications/initialized'), ping('next')]);
+  assert.equal(replies.length, 5);
+  const errors = replies.filter(reply => reply.error);
+  assert.deepEqual(errors.map(reply => reply.error.code), [-32700, -32600, -32600, -32600]);
+  assert.ok(errors.every(reply => reply.id === null && !Object.hasOwn(reply, 'result')));
+  assert.deepEqual(replies.find(reply => reply.id === 'next').result, {});
+});
+
 test('a request ID is text or a whole number in every negotiated version', async t => {
   for (const version of ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']) {
     const replies = await transcript(t, [init(version), ping(1.5), ping(0), ping('1.5')]);

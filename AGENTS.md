@@ -34,6 +34,7 @@ Simulated and drawn output is pinned by golden hashes in `test/goldens/<set>.jso
 | a `.tres`, a `.tscn`, the atlas, normal passes, autotile masks, scene planes | `node scripts/verify-godot.mjs` (a real headless Godot 4) |
 | a `.tsx`, a `.tmx`, the atlas, autotile masks, scene drawing | `node scripts/verify-tiled.mjs` (a real headless Tiled) |
 | `studio/` | `node scripts/qa-studio.mjs` (an installed Edge or Chrome, headless) |
+| MCP negotiation, request handling, queue or worker lifecycle | `node --test test/mcp-conformance.test.js test/mcp-protocol.test.js test/mcp-discover.test.js test/mcp-features.test.js` |
 | an MCP tool's description or options, an operation, a help topic or a preset | `node scripts/eval-mock.mjs` (the plugin evals' copy of the listing, and the facts in their mock's instructions; a test compares them) |
 | shell walkthroughs, quick-start examples or inline help commands | `node scripts/verify-docs.mjs` (append a document path to check one page) |
 | CLI or MCP options, defaults and failure handling | `node scripts/verify-options.mjs`, `node scripts/verify-option-reference.mjs` and `node scripts/verify-failures.mjs` |

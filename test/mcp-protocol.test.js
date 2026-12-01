@@ -1,7 +1,7 @@
 import test from 'node:test';
 import childProcess from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
@@ -196,6 +196,30 @@ for (const stop of ['cancellation', 'deadline']) test(`staged saveAs copies roll
   const folders = (await readdir(directory)).filter(name => name.startsWith('strip-'));
   assert.equal(folders.length, 1);
   assert.deepEqual(JSON.parse(await readFile(path.join(directory, folders[0], 'strip.pixel.json'), 'utf8')), strip);
+});
+
+test('only a revision on disk can carry a recipe between calls or server sessions', async t => {
+  const root = await temp(t, 'state'), directory = path.join(root, 'out');
+  const start = async folder => {
+    const mcp = session({ root, directory: folder });
+    t.after(mcp.end);
+    await mcp.init().answered;
+    return mcp;
+  };
+  const client = await start(directory), checked = info(await client.call('pixel_validate', { project: strip }).answered);
+  assert.equal(checked.ok, true);
+  const revision = { revision: checked.revision }, read = mcp => mcp.call('pixel_validate', revision).answered;
+  assert.equal((await client.call('pixel_validate', {}).answered).result.isError, true, 'a later call has no implicit current recipe');
+  const store = path.join(directory, '.revisions'), away = path.join(root, 'saved-store');
+  await rename(store, away);
+  try { assert.equal((await read(client)).result.isError, true, 'the same worker must read its revision from disk'); }
+  finally { await rename(away, store); }
+  assert.equal(info(await read(client)).revision, checked.revision);
+  await client.end();
+  const restarted = await start(directory);
+  assert.deepEqual(info(await read(restarted)), checked);
+  const separate = await start(path.join(root, 'other'));
+  assert.equal((await read(separate)).result.isError, true);
 });
 
 test('MCP ignores cancelling initialize, an unknown request or one already answered', async t => {
