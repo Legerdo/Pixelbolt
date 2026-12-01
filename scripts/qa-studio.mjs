@@ -1489,6 +1489,41 @@ try {
     });
   }
 
+  await check('a failed powder load keeps controls tied to the grid that actually opened', async () => {
+    const page = await openPage();
+    try {
+      await page.page('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+        const fetchFile = window.fetch; let attempts = 0;
+        window.fetch = async (...args) => {
+          if (!new URL(args[0], location.href).pathname.endsWith('/hut-fire.powder.json')) return fetchFile(...args);
+          const mine = ++attempts;
+          if (mine === 1) return new Response('', { status: 503 });
+          const response = await fetchFile(...args);
+          if (mine !== 2) return response;
+          const invalid = await response.json(); invalid.version = 0; return Response.json(invalid);
+        };
+      })()` });
+      await page.goto(origin + '/powder.html#hut-fire');
+      const error = "document.querySelector('#error:not([hidden])')?.textContent";
+      await page.until('(' + error + " || '').includes('503')", 'the missing powder preset to be reported');
+      const controls = () => page.evaluate("['play','step','restart','link','gif','recipe','powder-source'].map(id => document.getElementById(id).disabled)");
+      assert.ok((await controls()).every(Boolean), 'a failed first load has no grid to play, link or download');
+      await page.click('#scenes [data-scene="sandbox"]');
+      const selected = "document.querySelector('#scenes [aria-pressed=true]')?.dataset.scene";
+      await page.until(selected + " === 'sandbox' && !document.querySelector('#step').disabled", 'the sandbox to open after the failed load');
+      const sandbox = await controls();
+      assert.deepEqual(sandbox, [false, false, false, false, true, true, false]);
+      await page.click('#scenes [data-scene="hut-fire"]');
+      await page.until('(' + error + " || '').includes('version')", 'the bad powder version to be reported');
+      assert.equal(await page.evaluate(selected), 'sandbox');
+      assert.deepEqual(await controls(), sandbox);
+      await page.click('#restart');
+      await page.until(selected + " === 'sandbox' && document.querySelector('#error').hidden && !document.querySelector('#step').disabled", 'Restart to reopen the last usable grid');
+      await page.click('#scenes [data-scene="hut-fire"]');
+      await page.until(selected + " === 'hut-fire' && !document.querySelector('#gif').disabled", 'the corrected preset to load and enable its bake');
+    } finally { await page.close(); await studio.page('Page.bringToFront'); }
+  });
+
   console.log('Playground');
   await walkPlayground({ check, openPage, root, app: options.app, origins });
 

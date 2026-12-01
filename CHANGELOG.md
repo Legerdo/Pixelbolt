@@ -43,6 +43,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The Character Studio turntable uses the displayed walk or stance for playback, stepping and its frame counter.
 - The playground pauses individual stills and tiles and keeps them available for manual stepping. Named animations enable playback and GIF export again.
 - Fluid and Effects labs enable controls when their source or preview is ready, report failed loads, and recover when a preset is selected again.
+- A failed Powder lab load keeps restart, replay and export attached to the last usable grid. Its scene picker remains available after an initial failure.
 - The browser architecture check follows Studio’s root-relative imports and literal dynamic imports, and detects bare Node built-ins as well as prefixed ones.
 - Lint now reports Node-only globals in Studio, the playground and the browser runtime, while permitting both environments in browser QA.
 - Godot addon verification resolves temporary projects to their physical paths so relative CLI discovery also works beneath a linked temporary folder.
