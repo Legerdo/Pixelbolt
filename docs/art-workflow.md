@@ -837,7 +837,7 @@ A `pixelforge-powder` source is a falling-sand material grid: every pixel holds 
 
 ### Live powder
 
-`createLivePowder(source)` from `pixelbolt/powder` runs the same grid in a game loop, up to 1024 pixels a side; a busy 320 × 180 sandbox steps and draws in a few milliseconds, and settled regions cost almost nothing. It plays the source's own `inputs` too, so a live run draws what the compiled clips show. Live inputs act at the next step, in the order they were made; at most 4,096 wait for a step, and beyond that the oldest are dropped, so stop queueing while stepping is paused (a recording keeps every stroke, and its replay drops the same ones).
+`createLivePowder(source)` from `pixelbolt/powder` runs the same grid in a game loop, up to 1024 pixels a side; a busy 320 × 180 sandbox steps and draws in a few milliseconds, and settled regions cost almost nothing. It plays the source's own `inputs` too, so a live run draws what the compiled clips show. `live.paint` skips occupied cells by default. Pass `replace: true` to paint over them. After stepping, `live.measure().counts` gives the actual material totals. Live inputs act at the next step, in the order they were made; at most 4,096 wait for a step, and beyond that the oldest are dropped, so stop queueing while stepping is paused (a recording keeps every stroke, and its replay drops the same ones).
 
 ```js
 import { createLivePowder } from 'pixelbolt/powder';

@@ -9,6 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { renderProject } from '../src/core.js';
 import { startMCP } from '../src/mcp.js';
+import { helpText } from '../src/help.js';
 import { createLivePowder, compilePowder, packStrokes, unpackStrokes, replayStrokes, sandboxSource, SANDBOX, POWDER_INPUTS } from '../src/powder.js';
 import { packageFiles } from '../scripts/build-studio.mjs';
 import { goldens } from '../scripts/goldens.mjs';
@@ -30,6 +31,20 @@ const hutScene = seed => sandboxSource(96, 64, [
   { material: 'stone', rect: [80, 30, 16, 30] }, { material: 'lava', rect: [82, 22, 12, 8] },
   { material: 'wood', rect: [20, 30, 24, 3] }, { material: 'wood', rect: [20, 20, 24, 2] }, { material: 'wood', rect: [21, 33, 2, 27] }, { material: 'wood', rect: [41, 33, 2, 27] }
 ], seed);
+
+test('live paint skips occupied cells unless the caller requests replacement', async () => {
+  const live = createLivePowder(sandboxSource(8, 8, [{ material: 'stone', rect: [3, 7, 1, 1] }]));
+  const stroke = { material: 'wood', x: 3.5, y: 7.5, radius: 0.5 };
+  live.paint(stroke).step();
+  assert.equal(live.at(3, 7).material, 'stone');
+  assert.equal(live.measure().counts.wood ?? 0, 0);
+  live.paint({ ...stroke, replace: true }).step();
+  assert.equal(live.at(3, 7).material, 'wood');
+  assert.equal(live.measure().counts.wood, 1);
+  const guide = await helpText('workflow', 'Live powder');
+  assert.match(guide, /paint.*skips occupied cells/i);
+  assert.match(guide, /replace: true/);
+});
 
 test('the same source and the same inputs draw the same pixels; another seed differs', () => {
   const run = seed => {
