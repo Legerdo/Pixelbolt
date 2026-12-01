@@ -1,19 +1,16 @@
 #!/usr/bin/env node
+// Each command loads the implementation it calls. Keep argument parsing and printing shared so
+// help, source refusals and structured replies stay the same across the lightweight entry points.
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { prepareStack } from '../src/stack.js';
-import { build } from '../src/build.js';
 import { writeFailure, writeFileGroup } from '../src/write-group.js';
-import { linkPalette, LINKED_SOURCES } from '../src/resolve.js';
-import { expandPoses } from '../src/authoring.js';
-import { PixelError, isObject, meant, frameTotalProblem } from '../src/core.js';
-import { briefCheck } from '../src/check.js';
-import { readSize, resizeRecipe, resizeWarning, resizeMargins, keepFrames, keepAnimations } from '../src/resize.js';
-import { embedBundleRecipe, sameFiles, outputSummary } from '../src/export.js';
+import { resolveReferences, restorePaletteReference, linkPalette, LINKED_SOURCES } from '../src/resolve.js';
+import { PixelError, isObject, meant, frameTotalProblem, renderProject, inspectProject, briefCells, briefComparison, errorReply } from '../src/core.js';
+import { embedBundleRecipe, sameFiles, outputSummary, writeBundle, formatJSON } from '../src/export.js';
 import { shareLink, readEmbeddedRecipe, recipeKind } from '../src/share.js';
-import { PRESET_FOLDER, listPresets, briefListing, findListing, namedLike, presetWords, presetEntries, findPreset, loadPreset, compilePreset, presetNext, COMPILERS } from '../src/presets.js';
-import { projectSummary, validateAction, compileAction, patchAction, inspectAction, renderAction, sceneViewAction, importAction, sequenceAction } from '../src/actions.js';
-import { renderProject, animationGIF, asGIFShows, gifBackground, figuresSummary, prepareScene, writeBundle, inspectProject, briefCells, briefComparison, errorReply, encodePNG, draftViews, compileAutotile, formatJSON, createSceneBundle, createOverlay, resolveReferences, restorePaletteReference } from '../src/index.js';
+import { encodePNG } from '../src/png.js';
+import { briefCheck } from '../src/check.js';
+import { projectSummary, validateAction } from '../src/validate.js';
 
 // A reader that stops early (`| head -1`) closes the pipe: stop quietly, as other command-line tools do. Commands print
 // their reply after writing their files, so only the rest of the reply is lost.
@@ -345,11 +342,14 @@ async function readProject(file, input, expected = 'valid JSON for this option')
     throw new Error(`${label} is not JSON (${problem}). Provide ${expected}.`);
   }
 }
+const recipeFrom = ({ document, compiler }) => compiler ? compiler(document).recipe : document;
 // Reads a document and inlines its references relative to its own folder (stdin: the working directory).
 async function readResolved(file, input = INPUT_FILE) {
   const original = await readProject(file, input, 'a JSON recipe or source file'), baseDir = file === '-' ? process.cwd() : path.dirname(path.resolve(file));
-  const resolution = await resolveReferences(original, { baseDir, compilers: COMPILERS });
-  return { file, original, document: resolution.document, resolution, baseDir };
+  const compilers = original?.format ? (await import('../src/presets.js')).COMPILERS : undefined;
+  const resolution = await resolveReferences(original, { baseDir, compilers });
+  const compiler = compilers && Object.hasOwn(compilers, original.format) ? compilers[original.format] : undefined;
+  return { file, original, document: resolution.document, resolution, baseDir, compiler };
 }
 // Every file an export was made from: the recipe itself and the palette and asset files it references.
 const inputsOf = input => [...(input.file === '-' ? [] : [path.resolve(input.file)]), ...input.resolution.files];
@@ -374,7 +374,7 @@ const underOf = value => {
 const optionFile = value => (value === undefined || String(value).trimStart().startsWith('{') ? undefined : value);
 async function readUnder(value) {
   const { file, frameName } = underOf(value);
-  const { document } = await readResolved(file, '--under'), other = renderProject(Object.hasOwn(COMPILERS, document?.format ?? '') ? COMPILERS[document.format](document).recipe : document);
+  const input = await readResolved(file, '--under'), other = renderProject(recipeFrom(input));
   const frame = frameName === undefined ? other.frames[0] : other.frames.find(f => f.name === frameName);
   if (!frame) throw new Error(`--under ${file} has no frame ${JSON.stringify(frameName)}; its frames: ${other.frames.slice(0, 12).map(f => f.name).join(', ')}${other.frames.length > 12 ? ` and ${other.frames.length - 12} more` : ''}`);
   return { width: other.width, height: other.height, data: frame.data };
@@ -470,10 +470,10 @@ const engineVersion = async () => JSON.parse(await readFile(new URL('../package.
 // or one preset's source. A shell has no time limit, so every preset is measured.
 // A source or a scene given where a recipe goes: what to run instead. Read as a recipe, its format field was "unknown",
 // which reads as a broken file. `own` are the formats the command reads itself (inspect compiles poses and waves).
-function recipeOnly(command, document, file, own = []) {
+function recipeOnly(command, { document, file, compiler }, own = []) {
   const format = typeof document?.format === 'string' && document.format.startsWith('pixelforge-') && !own.includes(document.format) ? document.format : null;
   if (format === 'pixelforge-scene') throw new PixelError('project.format', `this is a scene, not a recipe: use pixelbolt scene on it (--out <folder>, or --image <view.png> for one view) or pixelbolt gif (--out <new.gif>)`);
-  if (format && Object.hasOwn(COMPILERS, format)) throw new PixelError('project.format', `this is a ${format} source: compile it first (pixelbolt compile ${file} --out <new.json>), then ${command} the recipe it writes`);
+  if (format && compiler) throw new PixelError('project.format', `this is a ${format} source: compile it first (pixelbolt compile ${file} --out <new.json>), then ${command} the recipe it writes`);
 }
 // Whether a file or stdin holds a scene, which `gif` writes whole where it writes one animation of a recipe.
 // Keep stdin's resolved input for either branch: it can only be read once.
@@ -484,6 +484,7 @@ async function holdsScene(file) {
   try { return JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')).format === 'pixelforge-scene'; } catch { return false; }
 }
 async function presetsText(name, full, find, out, force) {
+  const { listPresets, briefListing, findListing, namedLike, presetWords, presetEntries, findPreset, loadPreset, presetNext } = await import('../src/presets.js');
   const listingOptions = { budget: Infinity, cache: path.resolve('output', '.presets') };
   if (out !== undefined && (name === undefined || find !== undefined)) throw new Error('--out saves one preset\'s source: pixelbolt presets <name> --out <new.json>');
   if (find !== undefined) {
@@ -559,11 +560,13 @@ try {
     // A preset compiles exactly as its file in examples/ does, so the compile command reads that file.
     if ((command === 'compile' || command === 'gif') && options.preset !== undefined) {
       if (positional.length) throw new Error(`${command} takes a ${command === 'gif' ? 'recipe' : 'source'} file or --preset <name>, not both`);
+      const { findPreset, PRESET_FOLDER } = await import('../src/presets.js');
       const entry = await findPreset(options.preset);
       positional[0] = path.join(PRESET_FOLDER, entry.file); options.preset = entry.name;
     }
     if (command === 'build') {
       // The counts of compiles and renders are for tests; `rendered` names the entries a reply needs.
+      const { build } = await import('../src/build.js');
       const { stats, manifest, record, ...result } = await build(positional[0], options);
       print({ ok: result.ok, ...(manifest && { manifest: shown(manifest) }), ...result, ...(record && { record: shown(record) }) }, result.ok ? process.stdout : process.stderr);
       if (!result.ok) process.exitCode = 1;
@@ -601,8 +604,8 @@ try {
       let project = input?.document, source = input?.original;
       // Preserve editable pose, wave and stack sources; other authoring formats open as compiled recipes, which keep
       // the link as `pixelbolt compile` writes it beside the source.
-      if (project && !['pixelforge-poses', 'pixelforge-wave', 'pixelforge-stack'].includes(project.format) && Object.hasOwn(COMPILERS, project.format ?? '')) {
-        project = COMPILERS[project.format](project).recipe; source = linkPalette(project, input, input.file);
+      if (project && !['pixelforge-poses', 'pixelforge-wave', 'pixelforge-stack'].includes(project.format) && input.compiler) {
+        project = input.compiler(project).recipe; source = linkPalette(project, input, input.file);
       }
       // The page draws a linked recipe with the palette file as read here; it reads no file itself.
       const link = input?.resolution.palettes.find(entry => LINKED_SOURCES.includes(entry.where)), reference = source?.palette?.$ref;
@@ -620,6 +623,7 @@ try {
       if (options.out && !/\.json$/i.test(options.out)) throw new Error('--out must name a new .json file for the drafts');
       if (options.preview !== undefined && !/\.png$/i.test(options.preview)) throw new Error('--preview must name a new .png file');
       // The sheet is drawn only for --preview; one too large to draw leaves the drafts to come back without it.
+      const { draftViews } = await import('../src/authoring.js');
       const input = await readResolved(positional[0]), { drafts, sheet, noSheet } = draftViews(input.document, readDraftViews(options['draft-views']), { sheet: options.preview !== undefined });
       const reply = { ok: true, drafts, next: DRAFT_NEXT };
       const written = await writeOutputs({ ...(options.out && { drafts: [options.out, formatJSON(reply), '--out'] }), ...(sheet && { preview: [options.preview, encodePNG(sheet.data, sheet.width, sheet.height), '--preview'] }) }, options.force, inputsOf(input));
@@ -631,6 +635,7 @@ try {
       // No image is drawn here, so a --preview would be asked for and never written.
       if (options.preview !== undefined) throw new Error('--expand prints the poses and draws no image; omit --preview (it draws an autotile set over a test map, or with --draft-views the drafted views)');
       if (options.out && !/\.json$/i.test(options.out)) throw new Error('--out must name a .json file');
+      const { expandPoses } = await import('../src/authoring.js');
       const input = await readResolved(positional[0]), expanded = expandPoses(input.document);
       if (options.out) print({ ok: true, ...await writeOutputs({ source: [options.out, formatJSON(linkPalette(expanded, input, options.out)), '--out'] }, options.force, inputsOf(input)), ...referenced(input) });
       else process.stdout.write(formatJSON(expanded));
@@ -655,13 +660,14 @@ try {
         input = await readResolved(positional[0]);
         if (options.metadata && !/\.json$/i.test(options.metadata)) throw new Error('--metadata must name a .json file');
         if (options.preview !== undefined && !/\.png$/i.test(options.preview)) throw new Error('--preview must name a new .png file');
+        const { compileAction } = await import('../src/actions.js');
         const compiled = compileAction(input.document, {
           preset: options.preset,
           slices: options.slices === true,
           frames: options.frames === undefined ? undefined : frameCount(options.frames),
           animation: options.animation?.split(','),
           size: options.size,
-          compiler: command === 'autotile' ? compileAutotile : undefined,
+          compiler: command === 'autotile' ? (await import('../src/authoring.js')).compileAutotile : undefined,
           call: 'cli',
           withTestMap: options.preview !== undefined
         });
@@ -672,9 +678,11 @@ try {
       } else if (command === 'overlay') {
         if (!options.changes) throw new Error('overlay requires --changes <edits.json>');
         input = await readResolved(positional[0]);
+        const { createOverlay } = await import('../src/overlays.js');
         value = createOverlay(input.document, await readProject(options.changes, '--changes', 'a JSON list of edits'), options.selections ? await readProject(options.selections, '--selections') : {});
       } else {
         if (!positional[0] || positional[0] === '-') throw new Error('import requires a PNG filename');
+        const { importAction } = await import('../src/actions.js');
         const imported = importAction(await readInput(positional[0]), {
           name: options.name,
           file: positional[0],
@@ -711,6 +719,7 @@ try {
       if (!/\.png$/i.test(options.image)) throw new Error('scene --image must name a .png file');
       for (const [key, value] of [['time', options.time], ['scale', options.scale]]) if (value !== undefined && !/^\d+$/.test(value)) throw new Error(`--${key} expects a whole number`);
       const input = await readResolved(positional[0]), time = Number(options.time ?? 0), mode = options.view ?? 'color';
+      const { sceneViewAction } = await import('../src/actions.js');
       const { image, summary: viewSummary } = sceneViewAction(input.document, { time, view: mode, sourceWarnings: input.resolution.warnings, ...(options.scale !== undefined && { scale: Number(options.scale) }), ...(options.guides !== undefined && { guides: await readGuidesOption(options.guides) }) });
       const written = await writeOutputs({ image: [options.image, encodePNG(image.data, image.width, image.height), '--image'] }, options.force, [...inputsOf(input), ...filesRead(options.guides?.trimStart().startsWith('{') ? undefined : options.guides)]);
       print({ ok: true, ...viewSummary, view: mode, ...(image.guides && { guides: image.guides }), ...written, ...referenced(input) });
@@ -718,6 +727,7 @@ try {
       if (!options.out) throw new Error('scene requires --out <directory>, or --image <file.png> for one view');
       folderOut('scene', options.out, 'for one image of the scene use --image <file.png>; --out writes a bundle folder');
       for (const key of ['time', 'view', 'scale', 'guides']) if (options[key] !== undefined) throw new Error(`--${key} goes with --image, which writes one view of the scene`);
+      const { createSceneBundle } = await import('../src/scene-export.js');
       const input = await readResolved(positional[0]), bundle = await createSceneBundle(input.document, { sourceWarnings: input.resolution.warnings });
       if (options['embed-recipe']) await embedBundleRecipe(bundle, input.document, await engineVersion());
       const files = await writeBundle(bundle, options.out, { force: options.force, inputs: inputsOf(input) });
@@ -732,7 +742,8 @@ try {
       if (options.full && !options.diagnostics) throw new Error('--full goes with --diagnostics: it lists the counts of every frame');
       if (options.motion) for (const key of ['pin', 'rotate', 'frames', 'animation', 'region', 'grid', 'view', 'native', 'diagnostics', 'full', 'max-cells', 'step', 'offset', 'every', 'layers', 'reference', 'beside', 'palette', 'guides', 'stack', 'under']) if (options[key] !== undefined) throw new Error(`--${key} cannot be combined with --motion`);
       const input = await readResolved(positional[0]);
-      recipeOnly('inspect', input.document, positional[0], ['pixelforge-poses', 'pixelforge-wave', 'pixelforge-stack']);
+      const { prepareStack } = await import('../src/stack.js');
+      recipeOnly('inspect', input, ['pixelforge-poses', 'pixelforge-wave', 'pixelforge-stack']);
       let compiled, poseSheet;
       if (options['pose-sheet'] !== undefined) {
         for (const key of Object.keys(options)) if (!['pose-sheet', 'scale', 'background', 'out', 'force'].includes(key))
@@ -754,7 +765,7 @@ try {
         const recipe = prepareStack(input.document).comparison(pin[1], [Number(pin[2]), Number(pin[3])], Number(pin[4]));
         if (!recipe) throw new Error('--pin must select a solid cell in the side view');
         compiled = { recipe };
-      } else if (Object.hasOwn(COMPILERS, input.document.format ?? '')) compiled = COMPILERS[input.document.format](input.document);
+      } else if (input.compiler) compiled = input.compiler(input.document);
       if (input.document.format === 'pixelforge-stack' && options.motion) throw new Error('--motion reviews character poses; inspect a stack without --motion');
       if (input.document.format === 'pixelforge-wave' && options.motion) throw new Error('--motion reviews character poses; inspect a wave without --motion');
       if (compiled && options.metadata) throw new Error('A pose source supplies its own metadata; omit --metadata');
@@ -766,19 +777,19 @@ try {
       }
       const beside = [];
       for (const file of besideFiles) {
-        const { document } = await readResolved(file, '--beside');
-        beside.push({ file, name: path.basename(file), recipe: Object.hasOwn(COMPILERS, document?.format ?? '') ? COMPILERS[document.format](document).recipe : document });
+        const besideInput = await readResolved(file, '--beside');
+        beside.push({ file, name: path.basename(file), recipe: recipeFrom(besideInput) });
       }
       const drawnWith = { ...(options.guides !== undefined && { guides: await readGuidesOption(options.guides) }), ...(options.under !== undefined && { under: await readUnder(options.under) }) };
       const metadata = compiled?.metadata ?? (options.metadata ? await readProject(options.metadata, '--metadata') : undefined);
-      const referenceDoc = options.reference ? (await readResolved(options.reference, '--reference')).document : undefined;
-      const reference = referenceDoc === undefined ? undefined : Object.hasOwn(COMPILERS, referenceDoc?.format ?? '') ? COMPILERS[referenceDoc.format](referenceDoc).recipe : referenceDoc;
+      const reference = options.reference ? recipeFrom(await readResolved(options.reference, '--reference')) : undefined;
       const motion = options.motion ? {
         animation: options.motion,
         ...Object.fromEntries(['speed', 'ground', 'scale'].filter(key => options[key] !== undefined).map(key => [key, strictNumber(options[key])])),
         ...(options.track !== undefined && { track: await readJSONOption(options.track, 'track', '{"part":"body","rects":[[4,5,2,1]]}') }),
         ...(options.background !== undefined && { background: options.background })
       } : undefined;
+      const { inspectAction } = await import('../src/actions.js');
       const inspected = inspectAction(recipe, {
         layers: layerOptions.layers,
         walks,
@@ -806,6 +817,7 @@ try {
       if (options.out && !/\.json$/i.test(options.out)) throw new Error('patch --out must name a .json file');
       if (options.image && !/\.png$/i.test(options.image)) throw new Error('patch --image must name a .png file');
       const input = await readResolved(positional[0]), base = input.document, changes = await readProject(options.changes, '--changes', 'a JSON list of edits, an object with a changes list, or a correction overlay');
+      const { patchAction } = await import('../src/actions.js');
       const applied = patchAction(base, { ...(changes?.format === 'pixelforge-overlay' ? { overlay: changes } : { changes: Array.isArray(changes) ? changes : changes?.changes }), imageWhenUnchanged: Boolean(options.image) });
       const { recipe, edits, after, image, comparison } = applied;
       if (options.image && !image) throw new PixelError('--image', `${comparison.imageNote ?? 'Before and after have different canvas sizes.'} Omit --image to save the recipe, or inspect each size separately.`);
@@ -825,9 +837,11 @@ try {
       const numeric = key => options[key] === undefined ? {} : { [key]: strictNumber(options[key]) }, text = key => options[key] === undefined ? {} : { [key]: options[key] };
       const settings = { ...text('fps'), ...text('animation'), ...text('size'), ...numeric('scale'), ...text('fit'), ...text('align'), ...(options.offset !== undefined && { offset: options.offset.split(',').map(strictNumber) }), ...text('background'), ...numeric('loops'), ...numeric('seconds'), ...numeric('step') };
       // A match or a clip is simulated, drawn and written a frame at a time, so its length isn't bounded by memory.
+      const { sequenceAction } = await import('../src/actions.js');
       const sequence = sequenceAction(input.document, settings, { stream: true, animationPath: '--animation', sourceWarnings: input.resolution.warnings });
       const files = await writeBundle(sequence, options.out, { force: options.force, inputs: inputsOf(input) }), { timing, figures, ...info } = sequence.info;
       // A match's every-frame figures stay in sequence.json; the reply carries their summary, after where the files went.
+      const { figuresSummary } = await import('../src/sequence.js');
       print({ ok: true, ...info, directory: shown(path.resolve(options.out)), files: files.length, ...(files.removed && { removed: files.removed }), ...referenced(input), ...(figures && { figures: figuresSummary(figures) }) });
     } else if (command === 'gif' && options.preset === undefined && await holdsScene(positional[0])) {
       // A scene: the whole of it as one looping GIF, sampled through its duration.
@@ -836,11 +850,14 @@ try {
       if (options.scale !== undefined && !/^\d{1,2}$/.test(options.scale)) throw new Error('--scale expects a whole number from 1 to 16');
       if (options.sheet !== undefined && !/\.png$/i.test(options.sheet)) throw new Error('--sheet must name a new .png file');
       const { sceneGIF } = await import('../src/scene-export.js');
+      const { prepareScene } = await import('../src/scene.js');
       const input = gifInput ?? await readResolved(positional[0]), { data, sheet: view, ...gif } = sceneGIF(prepareScene(input.document), { ...(options.fps !== undefined && { fps: options.fps }), ...(options.scale !== undefined && { scale: Number(options.scale) }), ...(options.background !== undefined && { background: options.background }), sheet: options.sheet !== undefined });
       // --sheet: the frames as the GIF holds them, as a recipe's gif --sheet draws them; a long scene's evenly sampled.
       const written = await writeOutputs({ file: [options.out, data, '--out'], ...(view && { sheet: [options.sheet, encodePNG(view.sheet.data, view.sheet.width, view.sheet.height), '--sheet'] }) }, options.force, inputsOf(input));
       print({ ok: true, name: input.document.name, width: gif.width, height: gif.height, frames: gif.frames, fps: gif.fps.label, duration: gif.duration, colors: gif.colors, bytes: data.length, ...written, ...sheetShows('sheetShows', view), ...(gif.notes.length && { notes: gif.notes }), ...(input.resolution.warnings && { warnings: input.resolution.warnings }), ...referenced(input) });
     } else if (command === 'gif') {
+      const { animationGIF, asGIFShows, gifBackground } = await import('../src/gif.js');
+      const { resizeMargins } = await import('../src/resize.js');
       if (options.fps !== undefined) throw new Error('--fps goes with a scene\'s GIF; a recipe\'s frames carry their own durations');
       if (!options.out || !/\.gif$/i.test(options.out)) throw new Error('gif requires --out <new.gif>');
       if (options.sheet !== undefined && !/\.png$/i.test(options.sheet)) throw new Error('--sheet must name a new .png file');
@@ -850,6 +867,7 @@ try {
       const input = gifInput ?? await readResolved(positional[0]), warnings = [];
       let compiled = null;
       if (options.preset !== undefined || input.document?.format === 'pixelforge-stack') {
+        const { compilePreset } = await import('../src/presets.js');
         const settings = { frames: options.frames === undefined ? undefined : frameCount(options.frames) };
         try { compiled = compilePreset(input.document, settings); }
         catch (error) {
@@ -858,13 +876,14 @@ try {
         }
         warnings.push(...(compiled.warnings ?? []));
       } else {
-        recipeOnly('gif', input.document, positional[0]);
+        recipeOnly('gif', input);
       }
       let recipe = compiled ? compiled.recipe : input.document, resized, kept;
       // The recipe's animations, named in the reply even when --size keeps one of them. An empty list (stills) names none,
       // so it reaches the GIF's stills refusal.
       const listed = isObject(recipe?.animations) && Object.keys(recipe.animations).length ? Object.keys(recipe.animations) : null;
       if (options.frames !== undefined) {
+        const { keepFrames } = await import('../src/resize.js');
         const thinned = keepFrames(recipe, frameCount(options.frames), '--frames');
         ({ recipe, kept } = thinned); warnings.push(...thinned.notes);
       }
@@ -872,6 +891,7 @@ try {
         // The window is placed by every frame's drawing, as for the whole recipe. Only when all the frames are too many
         // for the new canvas does the one animation a GIF plays move alone, its frames counted in the total (a recipe
         // that names none plays every frame as "default", the one animation it has).
+        const { readSize, keepAnimations, resizeRecipe, resizeWarning } = await import('../src/resize.js');
         const [width, height] = readSize(options.size, '--size');
         if (options.animation !== undefined && listed && Array.isArray(recipe.frames) && frameTotalProblem(recipe.frames.length, width, height)) recipe = keepAnimations(recipe, [options.animation], '--animation').recipe;
         ({ recipe, resized } = resizeRecipe(recipe, options.size, '--size'));
@@ -905,8 +925,8 @@ try {
       for (const file of positional) {
         try {
           const input = await readResolved(file);
-          if (input.document?.format === 'pixelforge-stack') input.document = COMPILERS[input.document.format](input.document).recipe;
-          recipeOnly(command, input.document, file);
+          if (input.document?.format === 'pixelforge-stack') input.document = input.compiler(input.document).recipe;
+          recipeOnly(command, input);
           const checked = validateAction(input.document, { fps: options.fps });
           results.push({ file: shown(path.resolve(file)), ok: true, ...checked.summary, ...(checked.frameGrid && { frameGrid: checked.frameGrid }), ...referenced(input) });
         } catch (error) {
@@ -918,8 +938,8 @@ try {
       if (!allOk) process.exitCode = 1;
     } else {
       const input = await readResolved(positional[0]);
-      if (input.document?.format === 'pixelforge-stack') input.document = COMPILERS[input.document.format](input.document).recipe;
-      recipeOnly(command, input.document, positional[0]);
+      if (input.document?.format === 'pixelforge-stack') input.document = input.compiler(input.document).recipe;
+      recipeOnly(command, input);
       if (command === 'validate') { const checked = validateAction(input.document, { fps: options.fps }); print({ ok: true, ...checked.summary, ...(checked.frameGrid && { frameGrid: checked.frameGrid }), ...referenced(input) }); }
       else {
         if (!options.out) throw new Error('render requires --out <directory>');
@@ -931,6 +951,7 @@ try {
         const lit = options.normal === undefined ? null : await readResolved(options.normal, '--normal');
         const gifScale = options['gif-scale'] === undefined ? undefined : Number(options['gif-scale']);
         const askedGif = options.gif || gifScale !== undefined;
+        const { renderAction } = await import('../src/actions.js');
         const { recipe, bundle, gifs, gifNotes: notes, check } = await renderAction(input.document, {
           ...(options.scale !== undefined && { scale: Number(options.scale) }),
           ...(options.columns !== undefined && { columns: Number(options.columns) }),
