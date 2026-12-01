@@ -4,6 +4,10 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ## Unreleased
 
+### Performance
+
+- The benchmark now measures every compiler, editing and export operations, cold CLI and MCP calls, and the five original work limits. Comparisons check complete results and report peak memory alongside time.
+
 ### Project builds
 
 - Run `pixelbolt build --init` in a folder of recipes and sources to create `pixelbolt.build.json`. Choose sheet, bundle, still PNG or GIF outputs in the manifest, then run `pixelbolt build`. It rebuilds changed outputs and records their hashes in `pixelbolt.build.lock.json`. Run `pixelbolt build --check` in CI to report stale or missing outputs without changing files. [Build guide](docs/game-integration.md#build-every-asset-from-a-manifest)

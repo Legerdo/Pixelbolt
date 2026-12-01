@@ -6,6 +6,11 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resultHash } from '../scripts/bench-hash.mjs';
+import { compilerCases } from '../scripts/bench-sources.mjs';
+import { operationCases } from '../scripts/bench-operations.mjs';
+import { interfaceCases } from '../scripts/bench-interfaces.mjs';
+import { COMPILERS } from '../src/presets.js';
 
 const bench = fileURLToPath(new URL('../scripts/bench.mjs', import.meta.url));
 
@@ -20,10 +25,10 @@ import { syncBuiltinESMExports } from 'node:module';
 cp.spawnSync = (command, args, options) => {
   const value = name => args[args.indexOf(name) + 1];
   const id = value('--child'), root = value('--root');
-  if (id === 'baseline') return { stdout: JSON.stringify({ id, root, peakRssMB: 1 }) };
+  if (id === 'baseline') return { status: 0, stdout: JSON.stringify({ id, root, peakRssMB: 1 }) };
   const runs = Number(value('--runs')), warmup = Number(value('--warmup')), ms = Number(process.env.PRESET_BENCH_TEST_MS);
   if (options.timeout <= ms * (runs + warmup)) return { error: new Error('timeout would kill a completed budgeted run') };
-  return { stdout: JSON.stringify({ id, root, frames: 61, hash: 'identical-listing', ms: Array(runs).fill(ms), peakRssMB: 1 }) };
+  return { status: 0, stdout: JSON.stringify({ id, root, frames: 61, hash: 'identical-listing', ms: Array(runs).fill(ms), peakRssMB: 1 }) };
 };
 syncBuiltinESMExports();`);
   // 45 s: CI's runners list at 30 to 40 s, and at fifteen runs after three warm-ups 40 s filled the whole guard (P-196).
@@ -43,5 +48,37 @@ syncBuiltinESMExports();`);
     assert.equal(result.budgetMs, 20000);
     assert.equal(result.withinBudget, ms <= 20000);
     if (ms > 20000) assert.match(stdout, new RegExp(`::warning title=Speed budget of presets/cold::.*\\(median of ${runs} runs\\), over its 20000 ms budget`));
+  }
+});
+
+test('benchmarks fingerprint late edits, binary data, file names and frame metadata', () => {
+  const pixels = Array.from({ length: 300 }, (_, x) => ({ x, y: 1, color: 'r' }));
+  const make = () => ({ frames: [{ name: 'walk', duration: 40, pixels: structuredClone(pixels) }],
+    files: new Map([['sprite.png', Buffer.from([0, 1, 255])]]), warnings: [] });
+  const original = resultHash(make());
+  assert.equal(resultHash(make()), original);
+  for (const change of [
+    value => { value.frames[0].pixels[299].color = 'b'; },
+    value => { value.frames[0].duration++; },
+    value => { value.files.get('sprite.png')[2]--; },
+    value => { value.files = new Map([['sprite-2.png', value.files.get('sprite.png')]]); },
+    value => { value.warnings.push('off canvas'); }
+  ]) {
+    const changed = make();
+    change(changed);
+    assert.notEqual(resultHash(changed), original);
+  }
+  assert.notEqual(resultHash(['ab', 'c']), resultHash(['a', 'bc']));
+});
+
+test('every registered compiler and public benchmark operation has all three sizes', () => {
+  const required = [...Object.keys(COMPILERS).map(key => key === 'pixelforge-autotile' ? 'tiles' : key.slice('pixelforge-'.length)),
+    'render', 'export/bundle', 'export/png', 'export/apng', 'export/gif', 'sequence', 'export/godot', 'export/tiled',
+    'export/scene', 'import', 'inspect', 'patch', 'resize', 'live/fluid', 'live/powder', 'cli/validate', 'mcp/validate'];
+  const cases = [...compilerCases(), ...operationCases(), ...interfaceCases()];
+  const ids = new Set(cases.map(c => c.id));
+  assert.equal(ids.size, cases.length);
+  for (const operation of required) {
+    for (const size of ['shipped', 'double', 'limit']) assert.ok(ids.has(operation + '/size-' + size), operation + ' ' + size);
   }
 });
