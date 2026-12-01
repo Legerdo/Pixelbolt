@@ -3,7 +3,6 @@ import childProcess from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
-import { setTimeout as delay } from 'node:timers/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { startMCP } from '../src/mcp.js';
@@ -26,10 +25,6 @@ function session(options) {
   return { received, request, call, cancel, init, end: async () => { input.end(); await running; } };
 }
 const strip = { version: 1, name: 'strip', width: 4, height: 2, palette: { k: '#000' }, frames: [{ name: 'a', ops: [{ op: 'pixel', x: 3, y: 1, color: 'k' }] }, { name: 'b', duration: 90 }] };
-// A thick liquid this size takes most of a minute to simulate, well inside the compiler's own work budget.
-const slowSource = () => ({ format: 'pixelforge-fluid', version: 1, name: 'slow', width: 64, height: 52, palette: { a: '#123', b: '#456' }, effects: { goo: {
-  kind: 'liquid', frames: 256, loop: true, warmup: 7, substeps: 4, iterations: 1, viscosity: 64, yield: 16, apic: true, walls: ['left', 'right', 'bottom', 'top'],
-  fill: [{ x: 0, y: 0, w: 64, h: 52 }], emitters: [], look: [{ field: 'density', colors: ['a', 'b'], thresholds: [0.3, 0.6] }] } } });
 const info = reply => JSON.parse(reply.result.content[0].text);
 
 test('MCP rejects malformed method params at the request boundary, including ping', async t => {
@@ -99,23 +94,47 @@ test('losing an active tool process returns a diagnostic and the next call gets 
   assert.notEqual(workers[0].pid, workers[1].pid);
 });
 
-test('MCP answers ping while a call runs, and stops a cancelled call without answering it', async t => {
-  const dir = await temp(t, 'cancel'), mcp = session({ directory: dir }); await mcp.init().answered;
-  try {
-    const slow = mcp.call('pixel_compile', { source: slowSource() }), queued = mcp.call('pixel_validate', { project: strip });
-    await delay(500);
-    // ping used to wait behind the call, up to its 50 s limit; now it is answered while both requests wait.
-    assert.deepEqual((await mcp.request('ping').answered).result, {});
-    assert.deepEqual(mcp.received.filter(message => message.id === slow.id || message.id === queued.id), []);
-    // Cancelling the waiting request skips it; cancelling the running one stops its worker. Neither is answered.
-    mcp.cancel(queued.id); mcp.cancel(slow.id);
-    const cancelled = performance.now(), next = await mcp.call('pixel_validate', { project: strip }).answered;
-    assert.equal(info(next).ok, true);
-    // A hang guard, not a speed check (AGENTS.md): the wait is idle, so no work count can show the worker stopped. A
-    // working cancel answers the next call in about 1 s on the slowest CI job; a broken one waits for the 50 s limit.
-    assert.ok(performance.now() - cancelled < 20000, 'the next call ran without waiting for the cancelled one');
-    assert.deepEqual(mcp.received.filter(message => message.id === slow.id || message.id === queued.id), []);
-  } finally { await mcp.end(); }
+// Hold the first ordinary call at the worker IPC boundary. The server has dispatched it and owns
+// its cancellation signal. The test decides exactly when the worker is allowed to answer.
+function holdCall(t) {
+  let entered, deliver;
+  const started = new Promise(resolve => { entered = resolve; });
+  const calls = [];
+  watchWorkers(t, child => {
+    const send = child.send.bind(child);
+    t.mock.method(child, 'send', (message, ...args) => {
+      if (message.name) {
+        calls.push(message.name);
+        if (calls.length === 1) {
+          deliver = () => { if (child.connected) send(message, ...args); };
+          entered(child);
+          return true;
+        }
+      }
+      return send(message, ...args);
+    });
+  });
+  return { started, calls, release() { const pending = deliver; deliver = undefined; pending?.(); } };
+}
+
+test('only ping and cancellation bypass an outstanding tool request', async t => {
+  const hold = holdCall(t), mcp = session({ directory: await temp(t, 'cancel') });
+  t.after(async () => { hold.release(); await mcp.end(); });
+  await mcp.init().answered;
+  const active = mcp.call('pixel_validate', { project: strip });
+  const child = await hold.started;
+  const queued = mcp.call('pixel_validate', { project: strip }), list = mcp.request('tools/list'), missing = mcp.request('unknown-method');
+  const ping = mcp.request('ping');
+  assert.deepEqual((await ping.answered).result, {});
+  assert.deepEqual(mcp.received.slice(1).map(reply => reply.id), [ping.id]);
+  mcp.cancel(queued.id); mcp.cancel(active.id);
+  const next = mcp.call('pixel_validate', { project: strip });
+  assert.equal(info(await next.answered).ok, true);
+  assert.ok((await list.answered).result.tools.length);
+  assert.equal((await missing.answered).error.code, -32601);
+  assert.deepEqual(mcp.received.slice(1).map(reply => reply.id), [ping.id, list.id, missing.id, next.id]);
+  assert.deepEqual(hold.calls, ['pixel_validate', 'pixel_validate'], 'a cancelled queued job was never sent to a worker');
+  assert.ok(child.exitCode !== null || child.signalCode !== null, 'the cancelled worker exited before its replacement answered');
 });
 
 test('an unknown MCP tool names the requested spelling and points to a tool the client can discover', async t => {
@@ -134,6 +153,7 @@ test('an unknown MCP tool names the requested spelling and points to a tool the 
 
 test('MCP ignores cancelling initialize, an unknown request or one already answered', async t => {
   const dir = await temp(t, 'cancel-ignored'), mcp = session({ directory: dir });
+  t.after(mcp.end);
   try {
     const init = mcp.init(); mcp.cancel(init.id);
     assert.equal((await init.answered).result.serverInfo.name, 'pixelbolt');
@@ -148,15 +168,18 @@ test('MCP ignores cancelling initialize, an unknown request or one already answe
 });
 
 test('MCP answers every request queued behind a long call, in order, past the point where it stops reading', async t => {
-  const dir = await temp(t, 'queue'), mcp = session({ directory: dir, timeLimit: 1000 }); await mcp.init().answered;
-  try {
-    const slow = mcp.call('pixel_compile', { source: slowSource() });
-    // More requests than the server holds before it pauses reading; the rest wait in the pipe.
-    const many = Array.from({ length: 300 }, () => mcp.call('no_such_tool', {}));
-    const replies = await Promise.all(many.map(request => request.answered));
-    assert.ok(replies.every(reply => reply.error?.code === -32602 && reply.error.message.includes('"no_such_tool"') && reply.error.message.includes('tools/list')));
-    const ids = new Set(many.map(request => request.id));
-    assert.deepEqual(mcp.received.filter(message => ids.has(message.id)).map(message => message.id), many.map(request => request.id));
-    assert.match(info(await slow.answered).error, /^pixel_compile took longer than 1 s and was stopped/);
-  } finally { await mcp.end(); }
+  const hold = holdCall(t), mcp = session({ directory: await temp(t, 'queue') });
+  t.after(async () => { hold.release(); await mcp.end(); });
+  await mcp.init().answered;
+  const first = mcp.call('pixel_validate', { project: strip });
+  await hold.started;
+  // More requests than the server holds before it pauses reading; the rest wait in the pipe.
+  const many = Array.from({ length: 300 }, () => mcp.call('no_such_tool', {}));
+  hold.release();
+  const replies = await Promise.all(many.map(request => request.answered));
+  assert.ok(replies.every(reply => reply.error?.code === -32602 && reply.error.message.includes('"no_such_tool"') && reply.error.message.includes('tools/list')));
+  const ids = new Set(many.map(request => request.id));
+  assert.deepEqual(mcp.received.filter(message => ids.has(message.id)).map(message => message.id), many.map(request => request.id));
+  assert.equal(info(await first.answered).ok, true);
+  assert.deepEqual(hold.calls, ['pixel_validate']);
 });
