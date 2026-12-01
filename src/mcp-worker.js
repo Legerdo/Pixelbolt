@@ -19,8 +19,32 @@ if (isMainThread) {
   });
 } else {
   const { createToolRunner } = await import('./mcp.js');
-  const runTool = createToolRunner(workerData);
+  let cancelledCopies = false, allowCopies;
+  const gate = phase => new Promise(resolve => { allowCopies = resolve; parentPort.postMessage({ copyPhase: phase }); });
+  const checkCancelled = () => { if (cancelledCopies) throw new Error('the copy was cancelled'); };
+  // Wait for the supervisor before touching a destination and again before publishing staged copies.
+  // If it cancels while a disk operation is in progress, let writeSaves restore and clean its files.
+  const protectCopies = async (work, made) => {
+    cancelledCopies = false;
+    let path = 'saveAs', detail = 'The requested copies completed';
+    try {
+      await gate('stage'); checkCancelled();
+      return await work(async () => { checkCancelled(); await gate('publish'); checkCancelled(); }, checkCancelled);
+    } catch (cause) {
+      path = cause.path ?? path; detail = cause.message;
+      throw cause;
+    } finally {
+      allowCopies = undefined;
+      parentPort.postMessage({ copyPhase: 'done', copyResult: { ...made, path, detail } });
+    }
+  };
+  const runTool = createToolRunner({ ...workerData, protectCopies });
   parentPort.on('message', async message => {
+    if (message === 'stage-copies' || message === 'publish-copies' || message === 'cancel-copies') {
+      if (message === 'cancel-copies') cancelledCopies = true;
+      const allow = allowCopies; allowCopies = undefined; allow?.();
+      return;
+    }
     if (message === 'close') { parentPort.close(); return; }
     const { name, args, ui } = message;
     parentPort.postMessage({ result: await runTool(name, args, ui) });

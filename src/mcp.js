@@ -124,7 +124,7 @@ const withResolved = (summary, resolved) => resolved.length ? { ...summary, reso
 // Runs one tool call and returns its MCP result; every failure comes back as an isError result. startMCP runs it in a
 // worker thread (mcp-worker.js), so a call that takes too long or runs out of memory can be stopped without stopping
 // the server. Nothing is kept between calls except the revisions and output folders on disk.
-export function createToolRunner({ directory, root, version }) {
+export function createToolRunner({ directory, root, version, protectCopies = work => work(() => {}, () => {}) }) {
   const output = path.resolve(directory), store = createRevisionStore(output);
   function storageFailure(error) {
     if (!error.code) throw error;
@@ -348,7 +348,7 @@ export function createToolRunner({ directory, root, version }) {
     if (error.code === 'ENAMETOOLONG' || destination.split(path.sep).some(long)) return 'a name in it is too long for the disk';
     return REFUSALS[error.code] ?? (error.code ? `${/^\w+: ([^,]+)/.exec(error.message)?.[1] ?? 'the system refused it'}, ${error.code}` : error.message);
   };
-  const writeSaves = async (saves, replace, bytesOf) => {
+  const writeSaves = async (saves, replace, bytesOf, beforePublish, checkCancelled) => {
     const staged = [], placed = [], backups = new Set(), kept = [], folders = new Set();
     let writing;
     try {
@@ -357,7 +357,9 @@ export function createToolRunner({ directory, root, version }) {
         await ensureOutputFolder(path.dirname(item.destination), folders);
         staged.push(temporaryIn(path.dirname(item.destination)));
         await writeFile(staged.at(-1), bytesOf(item), { flag: 'wx' });
+        checkCancelled();
       }
+      await beforePublish();
       for (const [index, item] of saves.entries()) {
         writing = item;
         // A rename or link keeps the file's identity, so it is known before anyone else can touch the destination.
@@ -378,6 +380,7 @@ export function createToolRunner({ directory, root, version }) {
           await rename(staged[index], item.destination);
         }
         placed.push({ destination: item.destination, backup, mine });
+        checkCancelled();
       }
     } catch (error) {
       for (const step of placed.reverse()) {
@@ -574,14 +577,14 @@ export function createToolRunner({ directory, root, version }) {
         // A copy that can't be written undoes the copies, not the export: the folder and the revision are whole, and
         // the error carries both under the names a finished render gives them.
         try {
-          await writeSaves(saves, overwrite === true, item => {
+          if (saves.length) await protectCopies((beforePublish, checkCancelled) => writeSaves(saves, overwrite === true, item => {
             if (item.rebase === undefined) return item.bytes;
             const sheet = item.rebase ?? path.join(out, `${bundle.project.name}.png`);
             if (item.file.endsWith('.canvas.tres')) return rebasedCanvasTexture(item.destination, sheet, item.normal ?? path.join(out, `${bundle.project.name}.normal_y_up.png`));
             if (item.file.endsWith('.tileset.tres')) return rebasedTileSet(item.bytes, item.destination, sheet);
             if (item.file.endsWith('.tsx')) return rebasedTiled(item.bytes, item.destination, sheet);
             return item.file.endsWith('.tres') ? rebasedSpriteFrames(bundle.atlas, item.destination, sheet) : rebasedAtlas(item.bytes, item.destination, sheet);
-          });
+          }, beforePublish, checkCancelled), { revision: savedRevision, directory: out });
         } catch (error) {
           error.message += `. The export itself was written to ${out}: use its files, or send revision "${savedRevision}" with saveAs paths that can be written`;
           throw Object.assign(error, { made: { revision: savedRevision, directory: out } });
@@ -727,7 +730,7 @@ function createToolHost({ directory, root, version, timeLimit, memoryLimit }) {
     const cancelled = { isError: true, content: [textContent({ error: `${name} was cancelled` })] };
     if (signal?.aborted) return cancelled;
     return new Promise(resolve => {
-      let finished = false;
+      let finished = false, copying = false, pendingStop;
       const finish = (value, retire = false) => {
         if (finished) return;
         finished = true;
@@ -741,9 +744,33 @@ function createToolHost({ directory, root, version, timeLimit, memoryLimit }) {
       const failed = error => finish(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? stopped(name, `ran out of memory (${memoryLimit} MB)`, args, version) :
         { isError: true, content: [textContent({ error: `${name}: ${error.message}. Retry the call in a fresh worker.` })] }, true);
       const ended = (code, signal) => finish(stopped(name, `ended unexpectedly (${signal ? 'signal ' + signal : 'exit code ' + code})`, args, version));
-      const message = reply => reply.error ? failed(reply.error) : finish(reply.result);
-      const cancel = () => finish(cancelled, true);
-      const timer = setTimeout(() => finish(stopped(name, `took longer than ${timeLimit / 1000} s`, args, version), true), timeLimit);
+      // A forced exit inside saveAs could strand a backup or interrupt rollback. The thread asks
+      // before staging and publishing, then confirms its finally block finished. Ping remains live.
+      const copySignal = command => {
+        try { child.send(command, error => { if (error) failed(error); }); } catch (cause) { failed(cause); }
+      };
+      const stop = value => {
+        if (!copying) { finish(value, true); return; }
+        pendingStop = value;
+        copySignal('cancel-copies');
+      };
+      const message = reply => {
+        if (reply.copyPhase === 'done') {
+          copying = false;
+          if (pendingStop) {
+            const failure = JSON.parse(pendingStop.content[0].text);
+            const { directory, revision, path, detail } = reply.copyResult;
+            const text = `${failure.error} ${detail}. The export was written to ${directory}. Reuse revision "${revision}".`;
+            finish({ isError: true, content: [textContent({ error: text, path, directory, revision })] }, true);
+          }
+        } else if (reply.copyPhase === 'stage' || reply.copyPhase === 'publish') {
+          copying = true;
+          copySignal(pendingStop ? 'cancel-copies' : reply.copyPhase + '-copies');
+        } else if (reply.error) failed(reply.error);
+        else finish(reply.result);
+      };
+      const cancel = () => stop(cancelled);
+      const timer = setTimeout(() => stop(stopped(name, `took longer than ${timeLimit / 1000} s`, args, version)), timeLimit);
       child.on('message', message).on('error', failed).on('close', ended);
       signal?.addEventListener('abort', cancel, { once: true });
       try { child.send({ name, args, ...(ui && { ui }) }, error => { if (error) failed(error); }); }

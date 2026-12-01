@@ -1,7 +1,7 @@
 import test from 'node:test';
 import childProcess from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
@@ -149,6 +149,53 @@ test('an unknown MCP tool names the requested spelling and points to a tool the 
   assert.match(other.message, /"absent".*tools\/list/);
   const response = await mcp.request('tools/list').answered;
   assert.ok(response.result.tools.some(tool => tool.name === 'pixel_render'));
+});
+
+for (const stop of ['cancellation', 'deadline']) test(`staged saveAs copies roll back before the next tool after ${stop}`, async t => {
+  if (stop === 'deadline') t.mock.timers.enable({ apis: ['setTimeout'] });
+  const root = await temp(t, 'cancel-copies'), directory = path.join(root, 'exports');
+  let seeStaged;
+  const staged = new Promise(resolve => { seeStaged = resolve; });
+  watchWorkers(t, child => {
+    const send = child.send.bind(child);
+    t.mock.method(child, 'send', (message, ...args) => {
+      if (message === 'publish-copies') { seeStaged('staged'); return true; }
+      return send(message, ...args);
+    });
+  });
+  const mcp = session({ root, directory });
+  t.after(mcp.end);
+  await mcp.init().answered;
+  const destinations = path.join(root, 'deliver');
+  await mkdir(destinations);
+  const original = JSON.stringify(strip);
+  await writeFile(path.join(destinations, 'source.json'), original);
+  const render = mcp.call('pixel_render', { project: strip, saveAs: { recipe: 'deliver/source.json', sheet: 'deliver/sheet.png' }, overwrite: true });
+  try {
+    assert.equal(await Promise.race([staged, render.answered.then(() => 'already answered')]), 'staged');
+    const names = await readdir(destinations);
+    assert.equal(names.filter(name => name.endsWith('.tmp')).length, 2);
+    assert.deepEqual((await mcp.request('ping').answered).result, {});
+  } finally {
+    if (stop === 'deadline') t.mock.timers.tick(50_000);
+    else mcp.cancel(render.id);
+  }
+  const next = await mcp.call('pixel_validate', { project: strip }).answered;
+  assert.equal(info(next).ok, true);
+  assert.deepEqual(await readdir(destinations), ['source.json']);
+  assert.equal(await readFile(path.join(destinations, 'source.json'), 'utf8'), original);
+  if (stop === 'cancellation') assert.ok(!mcp.received.some(reply => reply.id === render.id));
+  else {
+    const reply = await render.answered, failure = info(reply);
+    assert.equal(reply.result.isError, true);
+    assert.match(failure.error, /took longer.*copy was cancelled.*export was written/i);
+    assert.equal(failure.path, 'saveAs.sheet');
+    assert.equal(failure.revision, info(next).revision);
+    assert.equal(path.dirname(failure.directory), directory);
+  }
+  const folders = (await readdir(directory)).filter(name => name.startsWith('strip-'));
+  assert.equal(folders.length, 1);
+  assert.deepEqual(JSON.parse(await readFile(path.join(directory, folders[0], 'strip.pixel.json'), 'utf8')), strip);
 });
 
 test('MCP ignores cancelling initialize, an unknown request or one already answered', async t => {
