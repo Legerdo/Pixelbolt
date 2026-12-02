@@ -487,6 +487,9 @@ export function createLivePowder(source, options = {}) {
   const F = T.flow, S = F ? F.cell : 1, GW = F ? Math.ceil(W / S) : 0, GH = F ? Math.ceil(H / S) : 0, G2 = GW * GH;
   const u = new Float64Array(F ? (GW + 1) * GH : 0), v = new Float64Array(F ? GW * (GH + 1) : 0), u2 = new Float64Array(u.length), v2 = new Float64Array(v.length);
   const stride = GW + 2, pressure = new Float64Array(F ? stride * (GH + 2) : 0), adjacent = new Uint8Array(G2);
+  // An air cell that fits one chunk keeps its blockers and warmth if the chunk slept last step
+  // and no input woke it for this one. Tumbling pieces can cross chunks independently.
+  let previousAirChunks = F && !TUMBLE && 16 % S === 0 ? new Uint8Array(CW * CH).fill(1) : null;
   const q = new Float64Array(G2), div = new Float64Array(G2), wall = new Uint8Array(G2), warm = new Float64Array(G2), curl = new Float64Array(G2);
   // Each cell's coarse cell, and the air at the centre of each coarse cell (in 256ths of a pixel a frame), for what
   // falls through it.
@@ -516,6 +519,13 @@ export function createLivePowder(source, options = {}) {
     let hot = false;
     for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
       const y0 = j * S, y1 = y0 + S < H ? y0 + S : H, x0 = i * S, x1 = x0 + S < W ? x0 + S : W;
+      if (previousAirChunks) {
+        const chunk = (y0 >> 4) * CW + (x0 >> 4);
+        if (!awake[chunk] && !previousAirChunks[chunk]) {
+          if (warm[j * GW + i] > 1) hot = true;
+          continue;
+        }
+      }
       let full = 0, sum = 0;
       for (let y = y0; y < y1; y++) for (let c = y * W + x0, end = y * W + x1; c < end; c++) {
         const st = state[mat[c]];
@@ -527,6 +537,7 @@ export function createLivePowder(source, options = {}) {
       warm[k] = sum > 0 ? sum / (n * SIXTEENTHS) : 0;
       if (warm[k] > 1) hot = true;
     }
+    previousAirChunks?.set(awake);
     if (!stirred && !hot && !windU && !windV) return;
     // Heat lifts the air: `rise` pixels a frame², a frame, for a coarse cell a thousand degrees above ambient.
     if (hot && F.rise) for (let j = 1; j < GH; j++) for (let i = 0; i < GW; i++) {
@@ -1935,8 +1946,8 @@ export function createLivePowder(source, options = {}) {
     render: target => render(target),
     // The cell arrays, for tests and for hooks that read the grid (temperatures in sixteenths of a degree, velocities in
     // 256ths of a pixel per frame).
-    // A caller holding the material array can put a solid in any block between steps.
-    get cells() { fallBlocks = null; return { mat, shade, flag, life, temp, vx, vy }; }
+    // Held arrays can change the material or temperature in any sleeping chunk between steps.
+    get cells() { fallBlocks = null; previousAirChunks = null; return { mat, shade, flag, life, temp, vx, vy }; }
   };
 
   // ---- Drawing ----
