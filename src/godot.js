@@ -27,7 +27,11 @@ export function godotTiming(durations) {
 }
 
 // Godot writes a float with a decimal point (1.0), and Rect2 components without one.
-const real = value => (Number.isInteger(value) ? value.toFixed(1) : String(value));
+function real(value) {
+  if (Number.isSafeInteger(value)) return String(value) + '.0';
+  // For larger integers toFixed spells out the represented value, even when String rounds its trailing digits.
+  return Number.isInteger(value) ? value.toFixed(1) : String(value);
+}
 const quote = text => `"${String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 
 // Sub-resource ids for names, `${prefix}_${name}`. Godot takes only ASCII letters, digits and underscores in an id
