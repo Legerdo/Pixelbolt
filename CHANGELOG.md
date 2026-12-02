@@ -13,6 +13,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Particle effects clip undissolved symbols by row. Spinning particles at a canvas edge use less time to compile.
 - Pixel cleanup skips cells whose neighbours already settle the result. Particle effects spend less time checking solid areas and outline corners.
 - Sprite stacks reuse a scanline when drawing solid voxels. Stacks with glass, facets or moving parts allocate only the rows they use.
+- Repeated stamps and grids in one frame or layer reuse their decoded palette colours. Particle bursts and moving sparks take less time to draw.
 - The renderer writes opaque samples directly, including their blend provenance. Layered sprites take less time to draw. Large solid rectangles and ellipses fill contiguous rows, including when clipped at the canvas edge.
 - PNG import builds editable rows directly from RGBA bytes. Large stills use less time and memory to recover their palette and hidden colours. Contact sheets draw unscaled cells directly on the sheet and copy repeated frames from their first cell. Motion strips copy opaque pixels directly onto their background.
 - Crystal growth compiles palette rows directly from their pixel codes and shares empty rows across frames.
