@@ -30,6 +30,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - GIF export sizes its compression dictionary to the frame and palette. Small animations use less working memory.
 - Particle effects clip undissolved symbols by row. Spinning particles at a canvas edge use less time to compile.
 - Pixel cleanup skips cells whose neighbours already settle the result. Particle effects spend less time checking solid areas and outline corners.
+- Shaded sprite stacks cache flat voxel faces in one bit each and store vectors for curved faces.
 - Sprite stacks reuse a scanline when drawing solid voxels. Stacks with glass, facets or moving parts allocate only the rows they use.
 - Repeated stamps and grids in one frame or layer reuse their decoded palette colours. Particle bursts and moving sparks take less time to draw.
 - The renderer writes opaque samples directly, including their blend provenance. Layered sprites take less time to draw. Large solid rectangles and ellipses fill contiguous rows, including when clipped at the canvas edge.

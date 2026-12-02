@@ -47,11 +47,14 @@ function surface(model, face, u, row) {
 const normals = [[0, 0, 1], [-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1]];
 const planes = [[[1, 0, 0], [0, 1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1]], [[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 1, 0]]];
 function surfaceNormals({ width: w, height: h, levels, cells }, grounded) {
-  const known = new Map();
+  // A flat face needs one bit. Only curved faces retain a normal vector.
+  const flats = new Uint8Array(cells.length), curved = new Map();
   const solid = (x, y, z) => x >= 0 && x < w && y >= 0 && y < h && z < levels && (grounded || z >= 0) && cells[(Math.max(z, 0) * h + y) * w + x] !== 0;
   return (index, side) => {
-    const key = index * 8 + side;
-    if (known.has(key)) return known.get(key);
+    const bit = 1 << side;
+    if (flats[index] & bit) return null;
+    const key = index * 8 + side, saved = curved.get(key);
+    if (saved !== undefined) return saved;
     const x = index % w, y = Math.floor(index / w) % h, z = Math.floor(index / (w * h)), [fx, fy, fz] = normals[side];
     const open = (dx, dy, dz) => solid(x + dx, y + dy, z + dz) && !solid(x + dx + fx, y + dy + fy, z + dz + fz);
     let normal = null;
@@ -66,7 +69,7 @@ function surfaceNormals({ width: w, height: h, levels, cells }, grounded) {
       // A sliver the solid round it gives no way out of, or one that points back through its own face, keeps the cube's.
       if (out > 0) normal = [0, 1, 2].map(i => (normals[side][i] * out + planes[side][0][i] * lean[0] + planes[side][1][i] * lean[1]) / length);
     }
-    known.set(key, normal);
+    if (normal) curved.set(key, normal); else flats[index] |= bit;
     return normal;
   };
 }
