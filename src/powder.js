@@ -484,6 +484,7 @@ export function createLivePowder(source, options = {}) {
   // it is the same in every engine.
   const F = T.flow, S = F ? F.cell : 1, GW = F ? Math.ceil(W / S) : 0, GH = F ? Math.ceil(H / S) : 0, G2 = GW * GH;
   const u = new Float64Array(F ? (GW + 1) * GH : 0), v = new Float64Array(F ? GW * (GH + 1) : 0), u2 = new Float64Array(u.length), v2 = new Float64Array(v.length);
+  const stride = GW + 2, pressure = new Float64Array(F ? stride * (GH + 2) : 0), adjacent = new Uint8Array(G2);
   const q = new Float64Array(G2), div = new Float64Array(G2), wall = new Uint8Array(G2), warm = new Float64Array(G2), curl = new Float64Array(G2);
   // Each cell's coarse cell, and the air at the centre of each coarse cell (in 256ths of a pixel a frame), for what
   // falls through it.
@@ -568,17 +569,27 @@ export function createLivePowder(source, options = {}) {
     // Made divergence-free: q is the pressure (in pixels a frame), open above the top edge.
     for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
       const k = j * GW + i;
+      // The outer ring supplies zero pressure beyond each edge. Left, right and top count as open faces.
+      const at = (j + 1) * stride + i + 1;
+      pressure[at] = wall[k] ? 0 : q[k];
+      adjacent[k] = (i === 0 || !wall[k - 1]) + (i === GW - 1 || !wall[k + 1])
+        + (j === 0 || !wall[k - GW]) + (j < GH - 1 && !wall[k + GW]);
       div[k] = wall[k] ? 0 : u[j * (GW + 1) + i + 1] - u[j * (GW + 1) + i] + v[(j + 1) * GW + i] - v[j * GW + i];
     }
-    for (let sweep = 0; sweep < SWEEPS; sweep++) for (let colour = 0; colour < 2; colour++) for (let j = 0; j < GH; j++) for (let i = (j + colour) & 1; i < GW; i += 2) {
+    for (let sweep = 0; sweep < SWEEPS; sweep++) for (let colour = 0; colour < 2; colour++) for (let j = 0; j < GH; j++) {
+      const first = (j + colour) & 1, end = (j + 1) * GW;
+      for (let k = j * GW + first, at = (j + 1) * stride + 1 + first; k < end; k += 2, at += 2) {
+        if (wall[k]) continue;
+        let sum = 0;
+        sum += pressure[at - 1]; sum += pressure[at + 1]; sum += pressure[at - stride]; sum += pressure[at + stride];
+        const n = adjacent[k];
+        pressure[at] = n ? pressure[at] + RELAX * ((sum - div[k]) / n - pressure[at]) : 0;
+      }
+    }
+    // A cell behind a wall keeps its old warm start until the wall opens again.
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
       const k = j * GW + i;
-      if (wall[k]) continue;
-      let sum = 0, n = 0;
-      if (i === 0) n++; else if (!wall[k - 1]) { sum += q[k - 1]; n++; }
-      if (i === GW - 1) n++; else if (!wall[k + 1]) { sum += q[k + 1]; n++; }
-      if (j === 0) n++; else if (!wall[k - GW]) { sum += q[k - GW]; n++; }
-      if (j < GH - 1 && !wall[k + GW]) { sum += q[k + GW]; n++; }
-      q[k] = n ? q[k] + RELAX * ((sum - div[k]) / n - q[k]) : 0;
+      if (!wall[k]) q[k] = pressure[(j + 1) * stride + i + 1];
     }
     let fastest = 0;
     for (let j = 0; j < GH; j++) for (let i = 0; i <= GW; i++) {
