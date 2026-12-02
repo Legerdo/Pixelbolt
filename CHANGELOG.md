@@ -11,7 +11,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The preset catalog ships measured facts for the exact engine and example sources. Edited sources are measured on demand.
 - Preset catalog workers collect short-lived objects sooner to reduce peak memory during a listing.
 - The rigid-body solver uses the same contact fields for body pairs, walls and territory cells. Crowded crate collisions take less time to solve.
-- PNG and APNG encoders reuse the header for consecutive images of the same dimensions.
+- PNG and APNG encoders reuse the header for consecutive images of the same dimensions. Bundles compress each frame once and use the same stream in every animation that plays it.
 - Body video sequences place fine-resolution frames directly into transparent PNG canvases. Scaled frames and opaque backgrounds share one scanline buffer per sequence.
 - Terrain templates draw only the centre tiles that appear in the finished template. Autotiles reuse the parsed terrain when calculating collision outlines.
 - Normal passes read direction vectors from one table when choosing the lighting direction of each pixel.

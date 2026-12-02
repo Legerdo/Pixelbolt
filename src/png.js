@@ -71,6 +71,13 @@ function png(ihdr, compressed) {
 export function encodePNG(data, width, height) {
   return png(header(width, height), compress(data, width, height));
 }
+// A bundle's animations reuse the deflate stream already stored in each standalone frame PNG.
+export function encodePNGFrame(data, width, height) {
+  const ihdr = header(width, height), compressed = compress(data, width, height);
+  // The IDAT payload follows the signature, IHDR, then its four-byte length and four-byte type.
+  const bytes = png(ihdr, compressed), start = signature.length + ihdr.length + 8;
+  return { bytes, compressed: bytes.subarray(start, start + compressed.length) };
+}
 // A video frame can place its pixels directly after each row's zero filter byte.
 export function canvasPNGEncoder(width, height) {
   const ihdr = header(width, height), stride = width * 4 + 1, lines = Buffer.alloc(stride * height);
@@ -96,6 +103,12 @@ export function encodePlacedPNG(data, sourceWidth, sourceHeight, place) {
   return png(ihdr, compressScanlines(lines, stride));
 }
 export function encodeAPNG(frames, width, height, loop = true) {
+  return animation(frames, width, height, loop, frame => compress(frame.data, width, height));
+}
+export function animationFromPNGFrames(frames, width, height, loop) {
+  return animation(frames, width, height, loop, frame => frame.compressed);
+}
+function animation(frames, width, height, loop, frameData) {
   if (!frames.length) throw new Error('APNG requires at least one frame');
   const control = Buffer.alloc(8);
   control.writeUInt32BE(frames.length, 0); control.writeUInt32BE(loop ? 0 : 1, 4);
@@ -109,7 +122,7 @@ export function encodeAPNG(frames, width, height, loop = true) {
     // Full-frame source replacement prevents transparent pixels from leaving trails.
     fctl[24] = 0; fctl[25] = 0;
     chunks.push(chunk('fcTL', fctl));
-    const compressed = compress(frame.data, width, height);
+    const compressed = frameData(frame);
     if (i === 0) chunks.push(chunk('IDAT', compressed));
     else {
       const fdat = Buffer.alloc(compressed.length + 4);
