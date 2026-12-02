@@ -6,7 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
-- Particle effects reuse the colours for repeated whole-symbol tints while keeping each stamp independently editable.
+- Particle effects reuse the colours for repeated whole-symbol tints while keeping each stamp independently editable. Particles clipped to the same rectangle share the crop during simulation. Each exported grid owns its rows.
 - Powder compilation builds each palette row in one buffer, reducing memory use for long clips. Its air solver reuses the same neighbour counts across all fourteen pressure sweeps. Sleeping regions retain their air blockers and warmth between steps. Falling pieces skip blocks that have held no falling solid. Recipes and video clips now allow 210 million cell steps, up from 200 million.
 - The preset catalog ships measured facts for the exact engine and example sources. Edited sources are measured on demand.
 - Preset catalog workers collect short-lived objects sooner to reduce peak memory during a listing.

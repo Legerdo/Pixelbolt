@@ -763,6 +763,7 @@ function simulate(effect, context) {
       if (e.face) p.facing = facing(e, p.vx, p.vy, p.facing);
       return [X, Y, x, y];
     });
+    let crops;
     // Draw oldest first, with `behind` emitters' particles under everyone else's. Particles partly off the canvas are
     // cropped into grid operations and trails keep only their on-canvas pixels, so nothing clips.
     const sheets = drawing ? emitters.map((e, index) => (e.sprite && (e.sprite.draw || e.pixel) ? sheet(e, index, t) : null)) : null;
@@ -825,11 +826,26 @@ function simulate(effect, context) {
       const remap = recolour && Object.keys(recolour).length ? { remap: recolour } : {};
       const x0 = Math.max(0, -left), y0 = Math.max(0, -top), x1 = Math.min(w, width - left), y1 = Math.min(h, height - top);
       if (!progress && x0 === 0 && y0 === 0 && x1 === w && y1 === h) { ops.push({ op: 'stamp', symbol, x: left, y: top, ...remap }); operations++; return; }
-      // Only dissolving particles inspect each retained character. A plain crop just normalizes transparent spaces.
-      const kept = progress
-        ? rows.slice(y0, y1).map((row, j) => [...row.slice(x0, x1)].map((char, i) => (char === ' ' || gone(left + x0 + i, top + y0 + j) ? '.' : char)).join(''))
-        : rows.slice(y0, y1).map(row => row.slice(x0, x1).replaceAll(' ', '.'));
-      if (kept.some(row => /[^.]/.test(row))) { ops.push({ op: 'grid', x: left + x0, y: top + y0, rows: kept, ...remap }); operations++; }
+      let kept;
+      if (progress) {
+        kept = rows.slice(y0, y1).map((row, j) => [...row.slice(x0, x1)].map((char, i) => (char === ' ' || gone(left + x0 + i, top + y0 + j) ? '.' : char)).join(''));
+        if (!kept.some(row => /[^.]/.test(row))) return;
+      } else {
+        // Two particles showing the same clipped symbol in this frame read the same strings.
+        // The final recipe's JSON copy gives every grid its own editable rows.
+        crops ??= new Map();
+        let views = crops.get(rows);
+        if (!views) { views = new Map(); crops.set(rows, views); }
+        const key = x0 + ',' + y0 + ',' + x1 + ',' + y1;
+        kept = views.get(key);
+        if (kept === undefined) {
+          kept = rows.slice(y0, y1).map(row => row.slice(x0, x1).replaceAll(' ', '.'));
+          if (!kept.some(row => /[^.]/.test(row))) kept = null;
+          views.set(key, kept);
+        }
+        if (kept === null) return;
+      }
+      ops.push({ op: 'grid', x: left + x0, y: top + y0, rows: kept, ...remap }); operations++;
     });
     // Each sprite emitter's grid (what is left of its sprite, under its pixel particles, oldest first) is cropped to its
     // drawn pixels and goes first in its pass, in emitter order, under the particles drawn as symbols.

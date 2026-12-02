@@ -61,6 +61,16 @@ test('gravity, floors, trails, variants, remaps and dissolve bake into stamps, g
   assert.deepEqual(leaves.metadata.effects.burst.emitters, [{ spawned: 8, maxAlive: 8 }]);
 });
 
+test('editing a clipped particle changes only its own rows', () => {
+  const source = effects({ frames: 3, emitters: [{ at: [0, 8], burst: 3, speed: 0, life: 3, shapes: ['chip'] }] });
+  const { recipe } = compileEffects(source), grids = recipe.frames[0].ops;
+  assert.deepEqual(grids.map(op => op.rows), [['y', 'o'], ['y', 'o'], ['y', 'o']]);
+  grids[0].rows[0] = 'w';
+  assert.deepEqual(grids[1].rows, ['y', 'o']);
+  assert.deepEqual(recipe.frames[1].ops[0].rows, ['y', 'o']);
+  assert.deepEqual(source.symbols.chip, ['yy', 'yo']);
+});
+
 test('looping effects warm up so the first frame continues the last', () => {
   const source = effects({ frames: 8, loop: true, seed: 2, emitters: [{ name: 'rise', at: [12, 20], area: [8, 1], rate: 1, angle: 270, speed: 1, life: 6, shapes: ['dot'] }] });
   const { recipe, metadata } = compileEffects(source);
