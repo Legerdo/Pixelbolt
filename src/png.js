@@ -65,6 +65,16 @@ function png(ihdr, compressed) {
 export function encodePNG(data, width, height) {
   return png(header(width, height), compress(data, width, height));
 }
+// A video frame can place its pixels directly after each row's zero filter byte.
+export function canvasPNGEncoder(width, height) {
+  const ihdr = header(width, height), stride = width * 4 + 1, lines = Buffer.alloc(stride * height);
+  // One sequence owns these rows. Compression may apply Up in place, so each frame starts cleared.
+  return draw => {
+    lines.fill(0);
+    draw(lines, stride);
+    return png(ihdr, compressScanlines(lines, stride));
+  };
+}
 // Place a fine body frame directly into the PNG scanlines. The body renderer leaves transparent pixels black.
 export function encodePlacedPNG(data, sourceWidth, sourceHeight, place) {
   const { width, height, x, y } = place;

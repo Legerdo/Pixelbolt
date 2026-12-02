@@ -10,7 +10,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Powder compilation builds each palette row in one buffer, reducing memory use for long clips.
 - The preset catalog ships measured facts for the exact engine and example sources. Edited sources are measured on demand.
 - Preset catalog workers collect short-lived objects sooner to reduce peak memory during a listing.
-- Body video sequences place fine-resolution frames directly into transparent PNG canvases.
+- Body video sequences place fine-resolution frames directly into transparent PNG canvases. Scaled frames and opaque backgrounds share one scanline buffer per sequence.
 - Terrain templates draw only the centre tiles that appear in the finished template.
 - Masked waves skip phase and colour-band calculations outside the visible wave.
 - Autotile seam checks reuse template coordinates for cells with the same neighbour mask.

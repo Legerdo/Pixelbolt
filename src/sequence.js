@@ -5,7 +5,7 @@ import { parseColor, fillColor, fail, stillsHaveNoAnimation } from './core.js';
 import { renderScene, SCENE_SIDE, SCENE_AREA } from './scene.js';
 import { bodiesFrames } from './bodies.js';
 import { powderFrames } from './powder.js';
-import { encodePNG, encodePlacedPNG } from './png.js';
+import { canvasPNGEncoder, encodePlacedPNG } from './png.js';
 import { parseFrameRate } from './frame-rate.js';
 export { parseFrameRate, frameGrid } from './frame-rate.js';
 
@@ -81,16 +81,20 @@ export function placeSprite(width, height, { size, scale, fit = 'contain', align
   const cropped = x < 0 || y < 0 || x + w > canvas[0] || y + h > canvas[1], covers = x <= 0 && y <= 0 && x + w >= canvas[0] && y + h >= canvas[1];
   return { width: canvas[0], height: canvas[1], scale: factor, x, y, spriteWidth: w, spriteHeight: h, ...(cover && { fit: 'cover', cropped, covers }) };
 }
-// One canvas-sized RGBA frame: the sprite enlarged by whole pixels at its place, over transparency or a background.
+// Enlarge the sprite into the PNG scanlines, preserving the filter byte before each row.
 // Parts of the sprite that fall outside the canvas are left out.
-function compose(pixels, width, height, place, background) {
-  const out = new Uint8Array(place.width * place.height * 4), s = place.scale;
-  if (background) fillColor(out, background);
+function drawCanvas(pixels, width, place, background, out, stride) {
+  const s = place.scale;
+  if (background) {
+    // Repeat the complete first row, including the filter byte in front of its pixels.
+    fillColor(out.subarray(1, stride), background);
+    for (let filled = stride; filled < out.length; filled *= 2) out.copyWithin(filled, 0, Math.min(filled, out.length - filled));
+  }
   // The canvas columns and rows the sprite touches.
   const left = Math.max(0, place.x), right = Math.min(place.width, place.x + place.spriteWidth), top = Math.max(0, place.y), bottom = Math.min(place.height, place.y + place.spriteHeight);
   const row = new Uint8Array((right - left) * 4);
   for (let y = top; y < bottom;) {
-    const sourceY = Math.floor((y - place.y) / s), rows = Math.min(bottom, place.y + (sourceY + 1) * s) - y, first = (y * place.width + left) * 4;
+    const sourceY = Math.floor((y - place.y) / s), rows = Math.min(bottom, place.y + (sourceY + 1) * s) - y, first = y * stride + 1 + left * 4;
     if (background) row.set(out.subarray(first, first + row.length)); else row.fill(0);
     for (let x = left; x < right;) {
       const sourceX = Math.floor((x - place.x) / s), columns = Math.min(right, place.x + (sourceX + 1) * s) - x, at = (sourceY * width + sourceX) * 4, alpha = pixels[at + 3];
@@ -102,10 +106,9 @@ function compose(pixels, width, height, place, background) {
       }
       x += columns;
     }
-    for (let i = 0; i < rows; i++) out.set(row, first + i * place.width * 4);
+    for (let i = 0; i < rows; i++) out.set(row, first + i * stride);
     y += rows;
   }
-  return out;
 }
 
 // Builds the files of a sequence from `count` frames. `imageAt(frame)` returns { key, pixels } for a video frame;
@@ -123,9 +126,14 @@ function build(name, sourceWidth, sourceHeight, count, imageAt, options, describ
   const digits = Math.max(4, String(count).length), pattern = `${name}_%0${digits}d.png`, files = new Map(), encoded = new Map();
   const fileOf = frame => `${name}_${String(frame + 1).padStart(digits, '0')}.png`, made = { different: 0, last: null };
   const drawn = fine > 1 ? { ...place, scale: place.scale / fine } : place;
+  let canvas;
   const encode = fine > 1 && drawn.scale === 1 && !background
     ? pixels => encodePlacedPNG(pixels(), sourceWidth * fine, sourceHeight * fine, drawn)
-    : pixels => encodePNG(compose(pixels(), sourceWidth * fine, sourceHeight * fine, drawn, background), place.width, place.height);
+    : pixels => {
+      const source = pixels();
+      canvas ??= canvasPNGEncoder(place.width, place.height);
+      return canvas((lines, stride) => drawCanvas(source, sourceWidth * fine, drawn, background, lines, stride));
+    };
   for (let frame = 0; frame < count; frame++) {
     if (stream) {
       files.set(fileOf(frame), () => {
