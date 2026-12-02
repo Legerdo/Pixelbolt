@@ -400,7 +400,7 @@ export function paletteUse(project) {
 // to a common cap (a lower scale, then fewer cells), and a stack within both is left exactly as drawn. A refitted
 // stack is kept to the width at which STACK_SIDE tall is one PNG, or to the narrowest its widest sheet can be (one
 // cell). A scale asked for is drawn as asked, so only the one PNG bounds the stack.
-const REFIT = Symbol('refit');
+const REFIT = Symbol('refit'), DRAW_REFIT = Symbol('draw refit');
 const measureStack = views => {
   const sheets = views.map(view => view.sheet), t = Math.max(1, Math.min(2, Math.floor(sheets[0].scale / 2))), pad = 3 * t, band = (FONT_HEIGHT + 4) * t;
   const labels = views.map(view => layoutText(String(view.name).replace(/[^\x20-\x7e]/g, '?'))), labelWidth = Math.max(...labels.map(text => text.width * t + 2 * pad));
@@ -441,7 +441,13 @@ function refitStack(views, wide) {
     views = views.map((view, i) => {
       const to = held ? Math.max(cap, least[i]) : cap;
       if (view.sheet.height <= to && view.sheet.width <= wide) return view;
-      try { return { ...view[REFIT]({ maxHeight: to + STACK_BAND, maxWidth: wide, stack: most, why, others: lows.filter((_, j) => j !== i) }), name: view.name }; }
+      const share = { maxHeight: to + STACK_BAND, maxWidth: wide, stack: most, why, others: lows.filter((_, j) => j !== i) };
+      try {
+        // A large composite selection can refuse at any trial width, changing which width wins.
+        if (view[REFIT].checkComposites) return { ...view[REFIT](share), name: view.name };
+        // Only the winning stack needs pixels. Keep the same sampling and fitting decisions at every width.
+        return { ...view[REFIT](share, true), name: view.name, [DRAW_REFIT]: () => view[REFIT](share, false) };
+      }
       catch (error) {
         if (error.every === undefined) throw bySheet(error, view.name);
         if (!short || error.every > short.every) short = bySheet(error, view.name);
@@ -527,7 +533,7 @@ function fitStack(views) {
   }
 }
 export function stackViews(views) {
-  views = fitStack(views);
+  views = fitStack(views).map(view => view[DRAW_REFIT] ? { ...view[DRAW_REFIT](), name: view.name } : view);
   const { sheets, t, pad, band, labels, width, height } = measureStack(views), stack = [];
   if (width * height > PNG_PIXELS) fail('beside', `the ${views.length} sheets stacked would be ${width}×${height} pixels, past the ${grouped(PNG_PIXELS)} one PNG holds; compare fewer recipes, or show fewer cells (maxCells), a smaller region or a lower scale`);
   const data = new Uint8ClampedArray(width * height * 4);
@@ -799,12 +805,13 @@ export function inspectProject(project, options = {}, { sheets = 1, share, measu
     const one = { columns: 1, rows: 1, scale: 1, width: box.w + 4, height: box.h + 4 }, legend = room.legend ? room.legend(one) : { width: 0, height: 0 };
     // A refit redraws the sheet; what does not depend on it (diagnostics, timing) is kept rather than measured again.
     const redraw = { ...options, diagnostics: undefined };
-    view[REFIT] = Object.assign(share => {
-      const again = inspectProject(source, redraw, { sheets, share, measure });
+    view[REFIT] = Object.assign((share, layoutOnly = measure) => {
+      const again = inspectProject(source, redraw, { sheets, share, measure: layoutOnly });
       delete again.timing;
       return Object.assign(again, view.diagnostics && { diagnostics: view.diagnostics }, view.timing && { timing: view.timing });
     }, {
       narrow: one.width + legend.width, low: Math.max(one.height, legend.height), short,
+      checkComposites: (stacks || backdrop) && frames.length * width * height > PNG_PIXELS,
       // The sheet inspected afresh at another every, for stackEvery.
       ...(every !== undefined && { every: next => inspectProject(source, { ...redraw, every: next }, { sheets, measure: true }) })
     });
