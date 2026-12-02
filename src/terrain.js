@@ -147,6 +147,11 @@ const cut = (u, v, r) => u < r && v < r && (2 * r - 2 * u - 1) ** 2 + (2 * r - 2
 // on its own cell, the three neighbours beside its quarter of the tile and its position within the tile, which is what
 // lets the autotile compiler cut tiles into quarters and stitch them back together without a seam.
 export function drawTerrain(spec, map, mode = 'blob') {
+  return terrainRows(spec, map, mode, 0);
+}
+// Templates use just the centre of each map. Neighbour cells still choose corners.
+// A band stops before entering another filled cell, and a tuft stays within its own tile.
+function terrainRows(spec, map, mode, inset) {
   const { tile, fill, sides, round, inner } = spec, q = tile / 2, columns = map[0].length, width = columns * tile, height = map.length * tile;
   const filled = (cx, cy) => cy >= 0 && cy < map.length && cx >= 0 && cx < columns && map[cy][cx] === '#';
   // A pixel's place in its quarter of the tile: the sides beside it (across: w or e, upDown: n or s), its distance
@@ -157,8 +162,9 @@ export function drawTerrain(spec, map, mode = 'blob') {
     const openH = !filled(hx, cy), openV = !filled(cx, vy), corner = mode === 'blob' && !openH && !openV && !filled(hx, vy);
     return { across, upDown, ax: west ? lx : tile - 1 - lx, ay: north ? ly : tile - 1 - ly, openH, openV, corner, dH: sides[across].profile[ly], dV: sides[upDown].profile[lx] };
   };
+  const border = inset * tile;
   const member = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+  for (let y = border; y < height - border; y++) for (let x = border; x < width - border; x++) {
     if (!filled(Math.floor(x / tile), Math.floor(y / tile))) continue;
     const { ax, ay, openH, openV, corner, dH, dV } = place(x, y);
     let inside;
@@ -173,9 +179,9 @@ export function drawTerrain(spec, map, mode = 'blob') {
   }
   const inAt = (x, y) => x >= 0 && y >= 0 && x < width && y < height && member[y * width + x] === 1;
   const rows = [];
-  for (let y = 0; y < height; y++) {
+  for (let y = border; y < height - border; y++) {
     let row = '';
-    for (let x = 0; x < width; x++) {
+    for (let x = border; x < width - border; x++) {
       const cx = Math.floor(x / tile), cy = Math.floor(y / tile), lx = x - cx * tile, ly = y - cy * tile;
       let best = null;
       if (inAt(x, y)) {
@@ -232,11 +238,10 @@ export function drawTerrain(spec, map, mode = 'blob') {
 // quarters are exactly what those cells look like anywhere. A corner set turns inner corners as a blob set does.
 export function terrainTemplate(terrain, { tile, palette, mode: setMode = 'blob', path = 'terrain' }) {
   const spec = readTerrain(terrain, { tile, palette, path }), mode = setMode === 'cardinal' ? 'cardinal' : 'blob';
-  const crop = (rows, x, y) => rows.slice(y, y + tile).map(row => row.slice(x, x + tile));
-  const lone = drawTerrain(spec, ['...', '.#.', '...'], mode), cross = drawTerrain(spec, ['.#.', '###', '.#.'], mode);
-  const island = drawTerrain(spec, ['....', '.##.', '.##.', '....'], mode);
-  const top = crop(lone, tile, tile).map((row, y) => row + crop(cross, tile, tile)[y]);
-  return [...top, ...island.slice(tile, tile * 3).map(row => row.slice(tile, tile * 3))];
+  const lone = terrainRows(spec, ['...', '.#.', '...'], mode, 1);
+  const cross = terrainRows(spec, ['.#.', '###', '.#.'], mode, 1);
+  const island = terrainRows(spec, ['....', '.##.', '.##.', '....'], mode, 1);
+  return [...lone.map((row, y) => row + cross[y]), ...island];
 }
 
 // ---- Seams -------------------------------------------------------------------------------------------------------
