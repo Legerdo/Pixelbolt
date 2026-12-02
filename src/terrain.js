@@ -237,7 +237,12 @@ function terrainRows(spec, map, mode, inset) {
 // sides are terrain and four diagonals empty) and the 2×2 island. Each comes from drawing that little map, so its
 // quarters are exactly what those cells look like anywhere. A corner set turns inner corners as a blob set does.
 export function terrainTemplate(terrain, { tile, palette, mode: setMode = 'blob', path = 'terrain' }) {
-  const spec = readTerrain(terrain, { tile, palette, path }), mode = setMode === 'cardinal' ? 'cardinal' : 'blob';
+  return drawTerrainTemplate(readTerrain(terrain, { tile, palette, path }), setMode);
+}
+
+// The collision outlines and the drawn template use the same validated edge profiles.
+export function drawTerrainTemplate(spec, setMode) {
+  const mode = setMode === 'cardinal' ? 'cardinal' : 'blob';
   const lone = terrainRows(spec, ['...', '.#.', '...'], mode, 1);
   const cross = terrainRows(spec, ['.#.', '###', '.#.'], mode, 1);
   const island = terrainRows(spec, ['....', '.##.', '.##.', '....'], mode, 1);
