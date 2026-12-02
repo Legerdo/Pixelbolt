@@ -6,6 +6,7 @@
 // ordinary recipe. Browser-compatible and deterministic: + − × ÷ and sqrt, craft's polynomial trigonometry and seeded
 // hashing, so every engine draws the same pixels.
 import { fail, isObject } from './core.js';
+import { codeGrid } from './light.js';
 import { fields, number, integer, pair } from './authoring.js';
 import { patternProblem, ditherThreshold, cleanupIds, traceLine, hash, random, sinDeg, cosDeg, ease, EASINGS } from './craft.js';
 
@@ -1027,7 +1028,9 @@ export function renderShapes(shapes, f, width, height, blobs = [], work = { spen
   }
   // Each look's outline takes the empty pixels beside its own, in look order: only those still drawn after cleanup, so a
   // stray it removed leaves no outline behind.
-  const filled = owner.map((look, c) => (chars[c] ? look : 0)), haloed = shapes.looks.some(look => look.halo && look.front === front), rim = haloed ? new Uint8Array(N) : null;
+  const haloed = shapes.looks.some(look => look.halo && look.front === front), rim = haloed ? new Uint8Array(N) : null;
+  const bordered = haloed || shapes.looks.some(look => look.outline && look.front === front);
+  const filled = bordered ? owner.map((look, c) => (chars[c] ? look : 0)) : null;
   shapes.looks.forEach((look, lookIndex) => {
     if (!look.outline || look.front !== front) return;
     const mine = lookIndex + 1;
@@ -1056,18 +1059,10 @@ export function renderShapes(shapes, f, width, height, blobs = [], work = { spen
   });
   // The drawn pixels that pass `keep`, cropped to their bounds, or null.
   const grid = keep => {
-    let x0 = width, y0 = height, x1 = -1, y1 = -1;
-    for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) { const c = j * width + i; if (chars[c] && keep(c)) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; } }
-    if (x1 < 0) return null;
-    const rows = [];
-    for (let j = y0; j <= y1; j++) {
-      let row = '';
-      for (let i = x0; i <= x1; i++) { const c = j * width + i, code = chars[c]; row += code && keep(c) ? String.fromCharCode(code) : '.'; }
-      rows.push(row);
-    }
-    return { x: x0, y: y0, rows };
+    const op = codeGrid(chars, width, height, keep);
+    return op && { x: op.x, y: op.y, rows: op.rows };
   };
-  const whole = grid(() => true);
+  const whole = grid(null);
   if (!whole || !split) return whole;
   return { ...whole, parts: { back: grid(c => side[c] === 1), front: grid(c => side[c] !== 1) } };
 }
