@@ -300,12 +300,14 @@ export function project(g, active, iterations, target, coupling = null) {
   if (g.release) return projectLiquid(g, active, iterations, target, coupling);
   if (g.geo) return projectOpen(g, active, iterations, target);
   const { W, H, u, v, p, div, solid, walls, count } = g, omega = 1.6;
+  const regular = new Uint8Array(H).fill(1);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const c = j * W + i;
-    if (!active[c]) { p[c] = 0; count[c] = 0; continue; }
+    if (!active[c]) { p[c] = 0; count[c] = 0; regular[j] = 0; continue; }
     div[c] = u[j * (W + 1) + i + 1] - u[j * (W + 1) + i] + v[(j + 1) * W + i] - v[j * W + i] - target[c];
     count[c] = (i > 0 ? (solid[c - 1] ? 0 : 1) : (walls.left ? 0 : 1)) + (i < W - 1 ? (solid[c + 1] ? 0 : 1) : (walls.right ? 0 : 1))
       + (j > 0 ? (solid[c - W] ? 0 : 1) : (walls.top ? 0 : 1)) + (j < H - 1 ? (solid[c + W] ? 0 : 1) : (walls.bottom ? 0 : 1));
+    if (i > 0 && i + 1 < W && count[c] !== 4) regular[j] = 0;
   }
   // Inactive cells already hold zero pressure. Read the left neighbour immediately after its
   // update, retaining the same left, right, upper, lower visiting order for each active cell.
@@ -313,7 +315,21 @@ export function project(g, active, iterations, target, coupling = null) {
     for (let j = 0; j < H; j++) {
       const start = j * W, end = start + W;
       let left = 0;
+      const ordinaryInterior = j > 0 && j + 1 < H && regular[j];
       for (let c = start; c < end; c++) {
+        // The interior of this row has four neighbours throughout. The two end cells
+        // use the ordinary boundary rule. Keep the newly written left pressure in order.
+        if (c === start + 1 && ordinaryInterior) {
+          for (; c < end - 1; c++) {
+            let sum = 0;
+            sum += left;
+            sum += p[c + 1];
+            sum += p[c - W];
+            sum += p[c + W];
+            left = p[c] + omega * ((sum - div[c]) / 4 - p[c]);
+            p[c] = left;
+          }
+        }
         const n = count[c];
         if (n) {
           let sum = 0;

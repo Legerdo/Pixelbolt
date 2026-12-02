@@ -23,7 +23,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Stacked contact sheets measure candidate layouts before drawing the sheets that fit.
 - Showcase and fluid-body tests reuse the same compiled examples for GIF, pixel and motion checks. Fluid tests check palette membership directly from the RGB bytes. Bottle, honey and current tests reuse frames and measurements across their assertions.
 - Liquid pressure solves skip the empty ends of grid rows while preserving the order of every pressure update.
-- Gas pressure sweeps reuse the updated left cell and read zero pressure directly from inactive cells. Each row keeps the original arithmetic order.
+- Gas pressure sweeps reuse the updated left cell and read zero pressure directly from inactive cells. Rows with four neighbours throughout their interior skip repeated boundary checks. Each row keeps the original arithmetic order.
 - FX compiles up to 84,000 simulated particle drawing operations across its effects. A shared-limit refusal checks the suggested frame counts against the whole source.
 
 - Consecutive canvas patches reuse correction positions. Regional edits reuse the pixels they generate, reducing time and memory for large grids, moves and recolors.
