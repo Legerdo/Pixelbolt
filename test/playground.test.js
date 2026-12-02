@@ -100,6 +100,10 @@ test('worker preserves a new source compiler work-limit error and recovers after
     format: 'pixelforge-powder', version: 1, name: 'too-much-work', base: 'sandbox', width: 256, height: 256,
     clips: { long: { frames: 2, every: 60 }, longer: { start: 3000, frames: 2, every: 60 } }
   };
+  const preview = await handleRequest({ type: 'open', text: JSON.stringify(source), version: pin, override: engineURL.href });
+  assert.equal(preview.kind, 'powder');
+  // One more tick than the 210-million budget admits on a 256 by 256 grid.
+  source.clips.longer.start = 3145;
   let expected;
   assert.throws(() => COMPILERS[source.format](source), error => { expected = error; return /million cell steps/.test(error.message); });
   await assert.rejects(handleRequest({ type: 'open', text: JSON.stringify(source), version: pin, override: engineURL.href }), {

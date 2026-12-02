@@ -52,6 +52,22 @@ export function workCases() {
     }
   }));
   cases.push({
+    id: 'powder/work-210000000', area: 'powder', size: 'work limit', what: 'Powder at its 210-million-cell-step ceiling',
+    runs: 1, warmup: 0,
+    setup: async load => {
+      const source = workSource('powder');
+      // The last of the 100 frames at this start is tick 5,250 on the 200 × 200 grid.
+      source.clips.fall.start = 300;
+      return { source, compile: (await load('src/powder.js')).compilePowder };
+    },
+    run: ({ compile, source }) => {
+      const value = compile(source);
+      if (value.metadata.steps * source.width * source.height !== 210000000) throw new Error('the powder clip must run 210 million cell steps');
+      return { frames: value.recipe.frames.length, value };
+    },
+    previousLimit: error => error.name === 'PixelError' && error.path === 'powder.clips' && error.message === 'powder.clips: the clips need about 210 million cell steps, more than 200 million; fewer steps or a smaller grid'
+  });
+  cases.push({
     id: 'fx/work-84000', area: 'fx', size: 'work limit', what: 'FX at its 84,000 simulated drawing-operation ceiling',
     runs: 1, warmup: 0,
     setup: async load => {

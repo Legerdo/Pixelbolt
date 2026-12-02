@@ -278,6 +278,7 @@ const speedBudgets = {
   'crystal/size-double': [25, 29],
   'export/bundle-full-total': [2600, 3400],
   'fx/cropped-particles': [650, 750],
+  'powder/work-210000000': [800, 1100],
   'fx/work-84000': [200, 260],
   'live/powder-busy': [900, 1200],
   'live/steam': [480, 590],

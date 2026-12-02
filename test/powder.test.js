@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { renderProject } from '../src/core.js';
 import { startMCP } from '../src/mcp.js';
 import { helpText } from '../src/help.js';
-import { createLivePowder, compilePowder, packStrokes, unpackStrokes, replayStrokes, sandboxSource, SANDBOX, POWDER_INPUTS } from '../src/powder.js';
+import { createLivePowder, compilePowder, powderFrames, packStrokes, unpackStrokes, replayStrokes, sandboxSource, SANDBOX, POWDER_INPUTS } from '../src/powder.js';
 import { packageFiles } from '../scripts/build-studio.mjs';
 import { goldens } from '../scripts/goldens.mjs';
 import { powderPresets } from '../scripts/powder-presets.mjs';
@@ -483,7 +483,23 @@ test('compile mistakes are named by path', () => {
   bad({ inputs: [{ frames: [1], heat: { x: 1, y: 1 } }] }, 'powder.inputs[0].frames', /expected \[first, last\]/);
   bad({ inputs: [{ frame: 1, paint: { material: 'gold', x: 1, y: 1 } }] }, 'powder.inputs[0].paint.material', /no material named "gold"/);
   bad({ air: { flow: false }, inputs: [{ frame: 1, push: { x: 1, y: 1, vx: 1 } }] }, 'powder.inputs[0].push', /no moving air/);
-  assert.throws(() => compilePowder({ ...tiny(), width: 256, height: 256, clips: { long: { frames: 2, every: 60 }, longer: { start: 3000, frames: 2, every: 60 } } }), /million cell steps/);
+  const long = { ...tiny(), width: 256, height: 256, clips: { long: { frames: 2, every: 60 }, longer: { start: 3000, frames: 2, every: 60 } } };
+  assert.equal(compilePowder(long).recipe.frames.length, 4);
+  long.clips.longer.start = 3200;
+  assert.throws(() => compilePowder(long), error => error.path === 'powder.clips' && /million cell steps, more than 210 million/.test(error.message));
+});
+
+test('powder clips admit 210 million cell steps in recipes and video', () => {
+  const source = tiny({ width: 200, height: 200, clips: { boundary: { start: 5250, frames: 1 } } });
+  const compiled = compilePowder(source), video = powderFrames(source, 'boundary');
+  assert.equal(compiled.metadata.steps, 5250);
+  assert.equal(video.frames, 1);
+  assert.deepEqual(Buffer.from(video.image(0)), Buffer.from(renderProject(compiled.recipe).frames[0].data));
+  assert.equal(video.ended().step, compiled.metadata.steps);
+  source.clips.boundary.start++;
+  const tooLong = error => error.path === 'powder.clips' && /more than 210 million/.test(error.message);
+  assert.throws(() => compilePowder(source), tooLong);
+  assert.throws(() => powderFrames(source, 'boundary'), tooLong);
 });
 
 test('the work limit counts scripted inputs and tumbling pieces, refused up front by path', () => {
