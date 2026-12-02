@@ -277,7 +277,7 @@ jobs:
   budgets:
     name: Speed budgets (advisory)
     runs-on: ubuntu-latest
-    # Every budgeted case at its budget, 3 warm-ups and 15 runs each, is about 11 minutes; an overrun must report.
+    # Allow slow measurements to finish and report their medians for every area.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

@@ -11,7 +11,7 @@
 // per case and side (1, or 5 with --compare, the fewest that gives a verdict), --json <new file> to keep the report (an
 // existing file is never overwritten).
 //
-// Speed budgets are the figure workflow's targets (docs/reports/figures-in-motion.md) and a few loose limits. The test
+// Speed budgets cover every measured area, including the figure workflow in docs/reports/figures-in-motion.md. The test
 // suite once asserted them, and a busy CI runner failed it with nothing broken, so they live here: a median over its
 // budget is reported (a warning annotation on GitHub Actions) but never changes the exit code. Before acting on one,
 // re-run it with --only <case>, or against main with --compare.
@@ -63,10 +63,10 @@ let inputs = null;
 const prepared = name => JSON.parse(readFileSync(path.join(inputs, `${name}.json`), 'utf8'));
 
 // A compiled rig's recipe drawn, and its run reviewed with the motion images.
-const renderCase = (id, what, input, budget) => ({ id, what, inputs: [input], budget,
+const renderCase = (id, what, input) => ({ id, what, inputs: [input],
   setup: async load => ({ renderProject: (await load('src/core.js')).renderProject, recipe: prepared(input).recipe }),
   run: ({ renderProject, recipe }) => { const project = renderProject(recipe); return { frames: project.frames.length, value: project }; } });
-const motionCase = (id, what, input, options, budget) => ({ id, what, inputs: [input], budget,
+const motionCase = (id, what, input, options) => ({ id, what, inputs: [input],
   setup: async load => {
     const { recipe, metadata } = prepared(input);
     return { inspectMotion: (await load('src/motion.js')).inspectMotion, project: (await load('src/core.js')).renderProject(recipe), metadata };
@@ -107,10 +107,8 @@ const CASES = [
   ...operationCases(),
   ...interfaceCases(),
   ...workCases(),
-  // A listing takes 30 to 40 s on CI's runners, about twice its budget, and its runs agree within 3%. Three after one
-  // warm-up give the same verdict as fifteen after three, in under a quarter of the time, and stay well inside the
-  // hang guard; eighteen at twice the budget filled the whole guard and turned the advisory job red.
-  { id: 'presets/cold', what: 'listPresets without a cache', budget: 20000, runs: 3, warmup: 1,
+  // Keep the original listing counts so comparisons include the full rebuild on earlier releases.
+  { id: 'presets/cold', what: 'listPresets without a cache', runs: 3, warmup: 1,
     setup: async load => ({ listPresets: (await load('src/presets.js')).listPresets }),
     run: async ({ listPresets }) => {
       const listing = await listPresets({ budget: Infinity }), failed = listing.presets.filter(entry => entry.error || entry.unmeasured);
@@ -122,20 +120,20 @@ const CASES = [
   compiledCase('fx/effects', 'compileEffects', 'src/fx.js', 'compileEffects', () => example('effects.fx.json')),
   compiledCase('poses/skink', 'compilePoses', 'src/authoring.js', 'compilePoses', () => example('quality/skink.poses.json')),
   // The figure workflow's rigs: R1 the skink, R2 the hero, R3 the boss.
-  { ...compiledCase('poses/skink-rig', 'compilePoses (the R1 skink rig)', 'src/authoring.js', 'compilePoses', () => prepared('skink')), inputs: ['skink'], budget: 50 },
-  { ...compiledCase('poses/hero', 'compilePoses (the hero rig)', 'src/authoring.js', 'compilePoses', () => prepared('hero')), inputs: ['hero'], budget: 400 },
-  { id: 'poses/hero-expand', what: 'expandPoses (the hero rig)', inputs: ['hero'], budget: 50,
+  { ...compiledCase('poses/skink-rig', 'compilePoses (the R1 skink rig)', 'src/authoring.js', 'compilePoses', () => prepared('skink')), inputs: ['skink'] },
+  { ...compiledCase('poses/hero', 'compilePoses (the hero rig)', 'src/authoring.js', 'compilePoses', () => prepared('hero')), inputs: ['hero'] },
+  { id: 'poses/hero-expand', what: 'expandPoses (the hero rig)', inputs: ['hero'],
     setup: async load => ({ expandPoses: (await load('src/authoring.js')).expandPoses, source: prepared('hero') }),
     run: ({ expandPoses, source }) => { const expanded = expandPoses(source); return { frames: expanded.poses.length, value: expanded }; } },
-  { ...compiledCase('poses/boss', 'compilePoses (the boss rig)', 'src/authoring.js', 'compilePoses', () => prepared('boss')), inputs: ['boss'], budget: 2000 },
-  renderCase('render/hero', 'renderProject (compiled hero rig)', 'heroCompiled', 150),
-  renderCase('render/boss', 'renderProject (compiled boss rig)', 'bossCompiled', 600),
-  motionCase('motion/hero-run', 'inspectMotion with images (hero run)', 'heroCompiled', { scale: 1 }, 500),
-  motionCase('motion/skink-run', 'inspectMotion with images (R1 skink run)', 'skinkCompiled', { speed: 48 }, 500),
-  { id: 'raster/bone', what: 'rasterizeBone, the largest bone (64 × 16)', budget: 1,
+  { ...compiledCase('poses/boss', 'compilePoses (the boss rig)', 'src/authoring.js', 'compilePoses', () => prepared('boss')), inputs: ['boss'] },
+  renderCase('render/hero', 'renderProject (compiled hero rig)', 'heroCompiled'),
+  renderCase('render/boss', 'renderProject (compiled boss rig)', 'bossCompiled'),
+  motionCase('motion/hero-run', 'inspectMotion with images (hero run)', 'heroCompiled', { scale: 1 }),
+  motionCase('motion/skink-run', 'inspectMotion with images (R1 skink run)', 'skinkCompiled', { speed: 48 }),
+  { id: 'raster/bone', what: 'rasterizeBone, the largest bone (64 × 16)',
     setup: async load => ({ rasterizeBone: (await load('src/craft.js')).rasterizeBone, bone: { length: 64, width: [16, 16], base: 2, outline: 'k' }, options: { ramp: ['a', 'b', 'c', 'd'] } }),
     run: ({ rasterizeBone, bone, options }) => ({ frames: 1, value: rasterizeBone(bone, options) }) },
-  { id: 'reach/arm', what: 'solveReach, a 16 + 12 pixel arm', budget: 5,
+  { id: 'reach/arm', what: 'solveReach, a 16 + 12 pixel arm',
     setup: async load => ({ solveReach: (await load('src/pose-geometry.js')).solveReach, upper: { length: 16, width: [3, 3], ramp: 0, base: 1, outline: 'k' }, lower: { length: 12, width: [3, 3], ramp: 0, base: 1, outline: 'k' } }),
     run: ({ solveReach, upper, lower }) => ({ frames: 1, value: solveReach(upper, lower, [14, 16], { rest: [90, 40] }) }) },
   { id: 'render/forest-spirit', what: 'renderProject',
@@ -211,7 +209,7 @@ const CASES = [
     run: ({ compareProjects, before, after }) => { const report = compareProjects(before, after); return { frames: report.frames.changed.length, value: report }; } })),
   // A batch of small paints on a frame full of corrections. The first edit indexes the whole list;
   // the rest update its positions and their owners in order.
-  { id: 'patch/paint-many', what: 'patchRecipe: 128 one-pixel paints on a 256 × 256 still with 65,536 corrections', budget: 60,
+  { id: 'patch/paint-many', what: 'patchRecipe: 128 one-pixel paints on a 256 × 256 still with 65,536 corrections',
     setup: async load => {
       const pixels = [];
       for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) pixels.push({ x, y, color: 's' });
@@ -231,7 +229,7 @@ const CASES = [
     } },
   // What render --out does at the 4,194,304 pixels a recipe's frames may hold, with frames that barely compress: 16
   // frames of 1024 × 256 eight-colour noise. Most of it is deflating the sheet, the frames and the animated PNG.
-  { id: 'export/bundle-full-total', what: 'createBundle: 16 frames of 1024 × 256 noise, the whole frame total', budget: 6000,
+  { id: 'export/bundle-full-total', what: 'createBundle: 16 frames of 1024 × 256 noise, the whole frame total',
     setup: async load => {
       const keys = 'abcdefgh', palette = Object.fromEntries([...keys].map((key, i) => [key, `#${(0x203040 + i * 0x1c2a36).toString(16)}`]));
       let seed = 1;
@@ -254,15 +252,13 @@ const CASES = [
     run: (live, observe) => {
       for (let i = 0; i < 30; i++) { live.step(); observe(i, live.render()); }
       return { frames: 30, value: 30 }; } },
-  // A game's frame: 16 ms at most for a busy 320 × 180 sandbox, stepped and drawn.
-  { id: 'live/powder-busy', what: 'createLivePowder: step and render 120 frames of a busy 320 × 180 sandbox', budget: 120 * 16,
+  { id: 'live/powder-busy', what: 'createLivePowder: step and render 120 frames of a busy 320 × 180 sandbox',
     setup: async load => ({ powder: await load('src/powder.js') }),
     fresh: ({ powder }) => powder.createLivePowder(busySandbox(powder.sandboxSource, 320, 180)).step(30),
     run: (live, observe) => {
       for (let i = 0; i < 120; i++) { live.step(); observe(i, live.render()); }
       return { frames: 120, value: 120 }; } },
-  // 250 ms a frame at most, pushed every eighth frame.
-  { id: 'live/steam', what: 'createLiveFluid: step and render 48 pushed frames', budget: 48 * 250,
+  { id: 'live/steam', what: 'createLiveFluid: step and render 48 pushed frames',
     setup: async load => ({ createLiveFluid: (await load('src/fluid.js')).createLiveFluid }),
     fresh: ({ createLiveFluid }) => createLiveFluid(STEAM, { warmup: 24 }),
     run: (live, observe) => {
@@ -270,6 +266,41 @@ const CASES = [
       return { frames: 48, value: 48 };
     } }
 ];
+
+// Advisory milliseconds per complete call. Each area has a case near 1.5 times its measured median.
+// Extra figure and FX cases retain their own targets. Live cases step and draw every frame.
+const speedBudgets = {
+  'bodies/crate-smash': 375,
+  'cli/validate/size-shipped': 115,
+  'compile/shipped-serial': 43000,
+  'crystal/size-double': 25,
+  'export/bundle-full-total': 2600,
+  'fx/cropped-particles': 650,
+  'fx/work-84000': 200,
+  'live/powder-busy': 900,
+  'live/steam': 480,
+  'mcp/validate/size-shipped': 400,
+  'motion/hero-run': 2.4,
+  'motion/skink-run': 500,
+  'normals/size-limit': 22,
+  'patch/paint-many': 56,
+  'poses/boss': 2000,
+  'poses/hero': 400,
+  'poses/hero-expand': 38,
+  'poses/skink-rig': 50,
+  'presets/cold': 60,
+  'raster/bone': 0.0095,
+  'reach/arm': 0.17,
+  'render/boss': 41,
+  'render/hero': 150,
+  'resize/size-limit': 7.3,
+  'sequence/bodies-500000000': 8800,
+  'stack/copper-rally': 225,
+  'wave/interference': 12
+};
+for (const item of CASES) {
+  if (Object.hasOwn(speedBudgets, item.id)) item.budget = speedBudgets[item.id];
+}
 
 const args = process.argv.slice(2);
 const VALUED = ['--only', '--compare', '--json', '--runs', '--warmup', '--rounds', '--child', '--root', '--inputs', '--profiles'];

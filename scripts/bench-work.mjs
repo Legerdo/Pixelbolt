@@ -53,7 +53,7 @@ export function workCases() {
   }));
   cases.push({
     id: 'fx/work-84000', area: 'fx', size: 'work limit', what: 'FX at its 84,000 simulated drawing-operation ceiling',
-    runs: 1, warmup: 0, budget: 200,
+    runs: 1, warmup: 0,
     setup: async load => {
       const source = workSource('fx');
       source.effects.glow.emitters[0].burst = 420;
@@ -68,7 +68,7 @@ export function workCases() {
   });
   cases.push({
     id: 'fx/cropped-particles', area: 'fx', what: '80,000 spinning particle stamps clipped at the canvas edge',
-    runs: 1, warmup: 0, budget: 650,
+    runs: 1, warmup: 0,
     setup: async load => {
       const source = workSource('fx');
       source.palette.b = '#5278ad';
