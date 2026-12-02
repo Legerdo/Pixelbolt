@@ -487,6 +487,18 @@ test('with air on, a sealed bottle glugs as it pours; without, it empties in one
   assert.ok(glug[119] < glug[40] / 2, `${glug[119]} left at the end`);
 });
 
+// Both bottle regressions inspect the same density-only frames at each seed.
+const bottleGrids = new Map();
+async function glugGrids(seed) {
+  if (!bottleGrids.has(seed)) {
+    const source = await read('examples/glug.fluid.json'), effect = source.effects.glug;
+    const density = { ...effect, seed, look: effect.look.filter(layer => layer.field !== 'strand') };
+    const { recipe } = compileFluid({ ...source, effects: { glug: density } });
+    bottleGrids.set(seed, grids(recipe, 40, 56));
+  }
+  return bottleGrids.get(seed);
+}
+
 test('the last of a glugging bottle runs out: nothing draws it back up to the roof', async () => {
   // The glug preset's bottle (inside x 13–26, y 2–33) over three seeds, drawn by its density alone (its strand layer
   // would count a film one particle thick as a row of water; a bubble in the water is water). Its air went missing
@@ -495,10 +507,10 @@ test('the last of a glugging bottle runs out: nothing draws it back up to the ro
   // pocket's. Left at the hardest pull the gas law gives, the bottle drew its last plug of water up to its roof (seed 3:
   // ten pixels of water back in the dry upper part). And a film between two pockets at different pressures was shot up
   // the bottle (seeds 1 and 4: the level leapt 12 and 26 rows in a frame) until thin films let air through.
-  const source = await read('examples/glug.fluid.json'), wet = char => char === 'b' || char === 'c' || char === 'w';
+  const wet = char => char === 'b' || char === 'c' || char === 'w';
   const row = (grid, y) => { let n = 0; for (let x = 13; x <= 26; x++) if (wet(grid[y][x])) n++; return n; };
   for (const seed of [1, 3, 4]) {
-    const frames = grids(compileFluid({ ...source, effects: { glug: { ...source.effects.glug, seed, look: source.effects.glug.look.filter(layer => layer.field !== 'strand') } } }).recipe, 40, 56);
+    const frames = await glugGrids(seed);
     // The upper part, once dry, stays dry.
     const upper = frames.map(grid => { let n = 0; for (let y = 2; y <= 14; y++) n += row(grid, y); return n; }), dry = upper.findIndex((n, f) => f > 40 && n === 0);
     assert.ok(dry > 40 && Math.max(...upper.slice(dry)) === 0, `seed ${seed}: dry at frame ${dry}, then ${Math.max(...upper.slice(dry))} pixels of water`);
@@ -517,10 +529,10 @@ test('a bottle draws air up its neck as bubbles: its level only falls, and it ne
   // under a cap of water hanging from its stretched pocket (167–184 dry pixels under the level), and as the finger let
   // the pocket's pull go, the soft air threw the cap back up (the level climbed 11–13 rows in all). Now the pocket draws
   // air through the water as bubbles: the water stays at the bottom with the air over it.
-  const source = await read('examples/glug.fluid.json'), wet = char => char === 'b' || char === 'c' || char === 'w';
+  const wet = char => char === 'b' || char === 'c' || char === 'w';
   const row = (grid, y) => { let n = 0; for (let x = 13; x <= 26; x++) if (wet(grid[y][x])) n++; return n; };
   for (const seed of [1, 3, 4]) {
-    const frames = grids(compileFluid({ ...source, effects: { glug: { ...source.effects.glug, seed, look: source.effects.glug.look.filter(layer => layer.field !== 'strand') } } }).recipe, 40, 56);
+    const frames = await glugGrids(seed);
     const level = frames.map(grid => { for (let y = 2; y <= 33; y++) if (row(grid, y) >= 8) return y; return 34; });
     let climbs = 0, hollow = 0;
     frames.forEach((grid, f) => {
@@ -804,8 +816,9 @@ const goo = (settings, fill, extra = {}) => ({ ...gas(null), width: 48, height: 
 test('viscosity slows spreading but never falling, and walls hold a viscous liquid unless it slips', () => {
   // A drop falls as fast at any viscosity: viscosity resists shearing, not motion as a whole.
   const fall = settings => { const { recipe } = compileFluid(goo(settings, [{ at: [24, 5], radius: 3 }])); return recipe.frames.findIndex((_, f) => lowest(drawn(recipe, f)) >= 26); };
-  assert.equal(fall({ viscosity: 16 }), fall({}));
-  assert.ok(fall({ drag: 0.3 }) > fall({}) + 3, 'drag, by contrast, slows the fall');
+  const freeFall = fall({});
+  assert.equal(fall({ viscosity: 16 }), freeFall);
+  assert.ok(fall({ drag: 0.3 }) > freeFall + 3, 'drag, by contrast, slows the fall');
   // A column released against the left wall runs out along the floor more slowly the thicker it is.
   const front = settings => { const { recipe } = compileFluid(goo(settings, [{ x: 0, y: 14, w: 10, h: 18 }])); return Math.max(...drawn(recipe, 20).filter(([, y]) => y === 31).map(([x]) => x)); };
   const runs = [front({}), front({ viscosity: 2 }), front({ viscosity: 16 })];
@@ -835,7 +848,8 @@ test('adhesion keeps a film under a ledge, APIC keeps a thick liquid turning', (
   // Liquid under a slab: water falls away; with adhesion a film stays on the slab's underside.
   const film = settings => { const { recipe } = compileFluid(goo({ ...settings, obstacles: [{ symbol: 'slab', x: 14, y: 6 }] }, [{ x: 14, y: 7, w: 20, h: 3 }], { symbols: { slab: ['k'.repeat(20)] } })); return drawn(recipe, 30).filter(([, y]) => y === 7).length; };
   assert.equal(film({}), 0);
-  assert.ok(film({ adhesion: 4 }) >= 8, `film ${film({ adhesion: 4 })}`);
+  const held = film({ adhesion: 4 });
+  assert.ok(held >= 8, `film ${held}`);
   // A spinning blob of syrup in still air: the grid share (PIC) smears its spin away, APIC keeps it turning.
   const spin = apic => {
     const source = goo({ viscosity: 2, flip: 0, apic, gravity: [0, 0], tension: 0, walls: FLUID_WALLS, emitters: [{ at: [24, 16], radius: 9, burst: 1, density: 0, vortex: 1 }] }, [{ at: [24, 16], radius: 9 }]);
@@ -873,11 +887,18 @@ const dip = (settings, { strands = false, lift = [{ frame: 20, y: -14, over: 30 
   });
 };
 
+const spoonHoney = { viscosity: 12, apic: true, tension: 0.3, adhesion: 4 };
+const withStrands = new Map(), withoutStrands = new Map();
+function coldSpoon(seed, strands) {
+  const samples = strands ? withStrands : withoutStrands;
+  if (!samples.has(seed)) samples.set(seed, dip(spoonHoney, { seed, strands }));
+  return samples.get(seed);
+}
+
 test('liquid moves with an obstacle it touches: a lifted bar carries a coat and pulls up a string of honey', () => {
-  const honey = { viscosity: 12, apic: true, tension: 0.3, adhesion: 4 };
   // Honey clings to the bar as it rises: a coat stays on it long after it stops (before, adhesion held the honey where
   // the bar had been, and a pixel or two was left by frame 40), and a string joins its tip to the pool for a while.
-  const sticky = [1, 2, 3].map(seed => dip(honey, { seed, strands: true }));
+  const sticky = [1, 2, 3].map(seed => coldSpoon(seed, true));
   for (const frames of sticky) {
     assert.ok(frames[65].coat >= 10, `coat ${frames.map(f => f.coat).join(' ')}`);
     assert.ok(frames.filter(f => f.joined).length >= 4, `joined on ${frames.filter(f => f.joined).length} frames`);
@@ -886,7 +907,7 @@ test('liquid moves with an obstacle it touches: a lifted bar carries a coat and 
   const water = dip({});
   assert.ok(water.slice(55).every(f => f.above <= 3), `water above ${water.map(f => f.above).join(' ')}`);
   // A jump is a cut: the bar carries nothing up with it.
-  const cut = dip(honey, { lift: [{ frame: 20, y: -14 }] });
+  const cut = dip(spoonHoney, { lift: [{ frame: 20, y: -14 }] });
   assert.ok(cut.slice(22).every(f => f.coat <= 2), `cut coat ${cut.map(f => f.coat).join(' ')}`);
 });
 
@@ -922,7 +943,8 @@ test('an arc that strikes water lands on it, boils it where it lands and keeps t
   const { recipe, metadata } = strike(), effect = metadata.effects.e, f = effect.figures;
   assert.ok(effect.peak.current > 1 && effect.peak.ionization === 1, JSON.stringify(effect.peak));
   // The arc reaches the water: current runs in the air just over it.
-  const water = cellsOf(recipe, 'b'), current = recipe.frames.map((_, k) => [...cellsOf(recipe, 'W')[k], ...cellsOf(recipe, 'c')[k]]);
+  const water = cellsOf(recipe, 'b'), white = cellsOf(recipe, 'W'), cyan = cellsOf(recipe, 'c');
+  const current = white.map((cells, k) => [...cells, ...cyan[k]]);
   const landed = current.findIndex((cells, k) => cells.some(([x, y]) => water[k].some(([wx, wy]) => wx === x && wy === y + 1)));
   assert.ok(landed >= 0 && landed < 12, `the arc lands on frame ${landed}`);
   // No special case: the current through the water heats it, and it boils off as steam from where the arc landed.
@@ -957,12 +979,11 @@ test('heat flows through keyed and smooth solids: a hot piston boils what it pus
 });
 
 test('honey clings to a heated spoon as it is lifted, and the coat it carries is warm', () => {
-  const honey = { viscosity: 12, apic: true, tension: 0.3, adhesion: 4 };
-  const heated = [{ ...honey, heat: { contact: 0.2, conduct: 0.05, air: 0.01 } }, { bar: { temperature: 0.45 } }];
+  const heated = [{ ...spoonHoney, heat: { contact: 0.2, conduct: 0.05, air: 0.01 } }, { bar: { temperature: 0.45 } }];
   // Heat changes nothing about how it clings: the coat is lifted as from a cold spoon.
   const hot = dip(...heated);
   assert.ok(hot[65].coat >= 10, `coat ${hot.map(frame => frame.coat).join(' ')}`);
-  assert.deepEqual(hot, dip(honey));
+  assert.deepEqual(hot, coldSpoon(1, false));
   // The honey on the spoon is drawn warm, and none far from it is.
   dip(heated[0], { ...heated[1], warm: true });
   const warm = cellsOf(dip.recipe, 'r');
@@ -1059,9 +1080,8 @@ test('an ice cube floats in a sealed jar with an air pocket, keeps its matter, a
 
 test('strands draw liquid stretched thinner than the density can, and nothing else', () => {
   // Honey pulled up after the bar: the density alone loses the string long before it breaks; the strand field keeps it.
-  const honey = { viscosity: 12, apic: true, tension: 0.3, adhesion: 4 };
   for (const seed of [1, 2, 3]) {
-    const [plain, strands] = [dip(honey, { seed }), dip(honey, { seed, strands: true })];
+    const [plain, strands] = [coldSpoon(seed, false), coldSpoon(seed, true)];
     const joined = frames => frames.filter(f => f.joined).length;
     assert.ok(joined(strands) >= joined(plain) + 2, `seed ${seed}: joined on ${joined(plain)} frames by density, ${joined(strands)} with strands`);
   }
@@ -1182,7 +1202,8 @@ test('smooth obstacles let thick liquids slide down drawn slopes and fall away f
   const branch = art((x, y) => { const top = 12 - Math.floor((x - 9) / 3.5); return x >= 9 && x < 39 && (y === top || y === top + 1); });
   const below = art((x, y) => { const top = 12 - Math.floor((x - 9) / 3.5); return x >= 9 && x < 39 && (y === top + 2 || y === top + 3); });
   const hanging = surface => drawn(compileFluid(scene('branch', branch, { frames: 31, yield: 3, slip: true, walls: ['left', 'right', 'bottom'], obstacles: [{ symbol: 'branch', draw: 'none', surface }], fill: [{ at: [24, 12.6], radius: 6 }] })).recipe, 30).filter(([x, y]) => below[y][x] === 'k').length;
-  assert.ok(hanging('pixels') >= 10 && hanging('smooth') === 0, `${hanging('pixels')} pixels hang under the stepped branch, ${hanging('smooth')} under the smooth one`);
+  const steppedBranch = hanging('pixels'), smoothBranch = hanging('smooth');
+  assert.ok(steppedBranch >= 10 && smoothBranch === 0, `${steppedBranch} pixels hang under the stepped branch, ${smoothBranch} under the smooth one`);
   // Water poured into a smooth V-shaped bowl settles there, keeping its volume, as in a stepped one. (Its volume is the
   // water it holds; the pixels drawn rise and fall by a few with the last ripples on its surface.)
   const bowl = art((x, y) => y >= 55 - Math.abs(x - 36));
