@@ -1845,11 +1845,12 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
       // its last, which shapes draw through `wrap`.
       // Frames are drawn in order with one memory, so the looks' bands hold from frame to frame (shapes.js holdBands).
       const memory = shapes?.looks.some(look => look.margins) ? holdBands() : null;
+      const shapeCanvas = {};
       const opsAt = (i, drawn, work) => {
         const wrap = i === count ? count : 0;
-        const grid = shapes && renderShapes(shapes, i, width, height, drawn.blobs, work, false, split, wrap, memory);
+        const grid = shapes && renderShapes(shapes, i, width, height, drawn.blobs, work, false, split, wrap, memory, shapeCanvas);
         // Looks with front: true draw a second grid over the particles.
-        const over = shapes?.looks.some(look => look.front) ? renderShapes(shapes, i, width, height, drawn.blobs, work, true, split, wrap, memory) : null;
+        const over = shapes?.looks.some(look => look.front) ? renderShapes(shapes, i, width, height, drawn.blobs, work, true, split, wrap, memory, shapeCanvas) : null;
         if (!parts) return { ops: [...drawn.behind, ...gridOp(grid), ...drawn.output, ...gridOp(over)] };
         // Each side keeps the usual order (behind particles, shapes, particles, front looks), and the back side goes first.
         const back = [...drawn.back.behind, ...gridOp(grid?.parts.back), ...drawn.back.output, ...gridOp(over?.parts.back)];

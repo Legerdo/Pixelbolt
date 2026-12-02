@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderProject } from '../src/core.js';
 import { compileEffects } from '../src/fx.js';
-import { SHAPE_KINDS, atan2Deg } from '../src/shapes.js';
+import { SHAPE_KINDS, atan2Deg, readShapes, renderShapes } from '../src/shapes.js';
 import { spellPresets } from '../scripts/spell-presets.mjs';
 import { goldens } from '../scripts/goldens.mjs';
 
@@ -51,6 +51,25 @@ function enclosedPixels(frame, width, height) {
   }
   return unseen.size;
 }
+
+test('shape fields start clear across frames and front and back looks', () => {
+  const effect = {
+    looks: { low: { colors: ['a'], thresholds: [0.3] }, high: { colors: ['b'], thresholds: [0.4], front: true } },
+    layers: [
+      { kind: 'ring', look: 'low', at: [5, 4], radius: 3, frames: [0, 2] },
+      { kind: 'burst', look: 'high', at: [8, 14], radius: 4, frames: [2, 4] },
+    ],
+  };
+  const shapes = readShapes(effect, 'fx.effects.glow', { palette: { a: '#fc1', b: '#114' }, seed: 7, frames: 6, loop: false });
+  const canvas = {}, saved = [], expected = [];
+  for (let frame = 0; frame < 6; frame++) for (const front of [false, true]) {
+    const draw = scratch => renderShapes(shapes, frame, 18, 20, [], { spent: 0 }, front, true, 0, null, scratch);
+    saved.push(draw(canvas));
+    expected.push(draw());
+  }
+  assert.ok(expected.some(Boolean) && expected.some(grid => grid === null));
+  assert.deepEqual(saved, expected);
+});
 
 test('the documented two-layer slash keeps one contour as it fades', async () => {
   const guide = await readFile(path.join(root, 'docs/art-workflow.md'), 'utf8');
