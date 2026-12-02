@@ -307,16 +307,25 @@ export function project(g, active, iterations, target, coupling = null) {
     count[c] = (i > 0 ? (solid[c - 1] ? 0 : 1) : (walls.left ? 0 : 1)) + (i < W - 1 ? (solid[c + 1] ? 0 : 1) : (walls.right ? 0 : 1))
       + (j > 0 ? (solid[c - W] ? 0 : 1) : (walls.top ? 0 : 1)) + (j < H - 1 ? (solid[c + W] ? 0 : 1) : (walls.bottom ? 0 : 1));
   }
+  // Inactive cells already hold zero pressure. Read the left neighbour immediately after its
+  // update, retaining the same left, right, upper, lower visiting order for each active cell.
   for (let it = 0; it < iterations; it++) {
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-      const c = j * W + i, n = count[c];
-      if (!n) continue;
-      let sum = 0;
-      if (i > 0 && active[c - 1]) sum += p[c - 1];
-      if (i < W - 1 && active[c + 1]) sum += p[c + 1];
-      if (j > 0 && active[c - W]) sum += p[c - W];
-      if (j < H - 1 && active[c + W]) sum += p[c + W];
-      p[c] += omega * ((sum - div[c]) / n - p[c]);
+    for (let j = 0; j < H; j++) {
+      const start = j * W, end = start + W;
+      let left = 0;
+      for (let c = start; c < end; c++) {
+        const n = count[c];
+        if (n) {
+          let sum = 0;
+          sum += left;
+          if (c + 1 < end) sum += p[c + 1];
+          if (j > 0) sum += p[c - W];
+          if (j + 1 < H) sum += p[c + W];
+          const diff = sum - div[c];
+          p[c] += omega * ((n === 4 ? diff / 4 : diff / n) - p[c]);
+        }
+        left = p[c];
+      }
     }
   }
   for (let j = 0; j < H; j++) for (let i = 0; i <= W; i++) {
