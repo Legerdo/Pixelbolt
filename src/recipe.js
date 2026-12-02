@@ -172,10 +172,12 @@ export function parseColor(value, palette = {}, path = 'color') {
   if (own(palette, value)) value = palette[value];
   if (value === 'transparent') return [0, 0, 0, 0];
   if (typeof value !== 'string' || !/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(value)) fail(path, `unknown color ${JSON.stringify(value)}; use a palette name or #RGB, #RGBA, #RRGGBB, #RRGGBBAA`);
-  let hex = value.slice(1);
-  if (hex.length < 5) hex = [...hex].map(c => c + c).join('');
-  if (hex.length === 6) hex += 'ff';
-  return [0, 2, 4, 6].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const hex = parseInt(value.slice(1), 16);
+  // A short channel repeats its nibble. Both forms return fresh straight RGBA bytes.
+  if (value.length === 4) return [(hex >>> 8) * 17, (hex >>> 4 & 15) * 17, (hex & 15) * 17, 255];
+  if (value.length === 5) return [(hex >>> 12) * 17, (hex >>> 8 & 15) * 17, (hex >>> 4 & 15) * 17, (hex & 15) * 17];
+  if (value.length === 7) return [hex >>> 16, hex >>> 8 & 255, hex & 255, 255];
+  return [hex >>> 24, hex >>> 16 & 255, hex >>> 8 & 255, hex & 255];
 }
 
 // Moves an exact colour (a pixel id) along the ramp that lists it, clamped at the ramp's ends: shift(id, -1) is one
