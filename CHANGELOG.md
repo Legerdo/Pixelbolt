@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Contact sheets blend stacked frames into one buffer per composite and copy tiled backdrops by row.
 - Tidewatch's exported game uses the original offline player's craft and autotile modules.
 - Fluid, body and lighting effects build cropped palette rows in a reusable buffer, reducing peak memory for large animations.
 - Stacked contact sheets measure candidate layouts before drawing the sheets that fit.

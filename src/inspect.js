@@ -551,15 +551,16 @@ export function stackViews(views) {
   return { ...first, sheet: { ...sheets[0], data, width, height }, stack };
 }
 
-// One picture laid over another, pixel for pixel (`top` over `bottom`, both RGBA of one size): what a game draws when
-// it stacks frames.
-function laidOver(bottom, top, origins, topMask) {
-  const out = new Uint8ClampedArray(bottom);
+// Blend a frame over an owned RGBA destination, recording the origin before changing its pixel.
+function layOver(out, top, origins, topMask) {
   for (let i = 0; i < top.length; i += 4) {
     const a = top[i + 3];
     if (a && origins) origins.set(i / 4, topMask?.[i / 4] || (a < 255 && out[i + 3] > 0));
-    if (a === 255 || !out[i + 3]) { if (a) out.set(top.subarray(i, i + 4), i); continue; }
     if (!a) continue;
+    if (a === 255 || !out[i + 3]) {
+      out[i] = top[i]; out[i + 1] = top[i + 1]; out[i + 2] = top[i + 2]; out[i + 3] = a;
+      continue;
+    }
     const under = out[i + 3] * (255 - a) / 255, all = a + under;
     for (let c = 0; c < 3; c++) out[i + c] = Math.round((top[i + c] * a + out[i + c] * under) / all);
     out[i + 3] = Math.round(all);
@@ -579,9 +580,18 @@ function compositeSelection(frames, indices, stacks, under, width, height, diagn
   let ground;
   if (under) {
     ground = new Uint8ClampedArray(width * height * 4);
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const from = ((y % under.height) * under.width + x % under.width) * 4;
-      ground.set(under.data.subarray(from, from + 4), (y * width + x) * 4);
+    // Tile the visible part of the backdrop by row, then repeat the completed rows.
+    const rowBytes = width * 4, tileBytes = Math.min(width, under.width) * 4;
+    const tileHeight = Math.min(height, under.height);
+    for (let y = 0; y < tileHeight; y++) {
+      const target = y * rowBytes, source = y * under.width * 4;
+      ground.set(under.data.subarray(source, source + tileBytes), target);
+      for (let filled = tileBytes; filled < rowBytes; filled *= 2) {
+        ground.copyWithin(target + filled, target, target + Math.min(filled, rowBytes - filled));
+      }
+    }
+    for (let filled = tileHeight * rowBytes; filled < ground.length; filled *= 2) {
+      ground.copyWithin(filled, 0, Math.min(filled, ground.length - filled));
     }
   }
   const composed = new Map();
@@ -591,8 +601,12 @@ function compositeSelection(frames, indices, stacks, under, width, height, diagn
       const layers = stacks ? stacks[i] : [frames[i]];
       const origins = diagnostics && new BlendOrigins(width * height, layers[0].blendMask);
       let data = layers[0].data;
-      for (const layer of layers.slice(1)) data = laidOver(data, layer.data, origins, layer.blendMask);
-      if (ground) data = laidOver(ground, data);
+      // Each composite owns its destination. Layers blend into it in their original order.
+      if (layers.length > 1) {
+        data = new Uint8ClampedArray(data);
+        for (let j = 1; j < layers.length; j++) layOver(data, layers[j].data, origins, layers[j].blendMask);
+      }
+      if (ground) data = layOver(new Uint8ClampedArray(ground), data);
       composed.set(key, { ...frames[i], data, ...(origins && { blendMask: origins.mask, inherited: layers.flatMap(frameColours) }) });
     }
     frames[i] = composed.get(key);

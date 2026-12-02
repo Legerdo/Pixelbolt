@@ -176,6 +176,23 @@ const CASES = [
       return { project, onionPixels };
     },
     run: ({ project, onionPixels }) => ({ frames: 1, value: onionPixels(project, project.animations.default, 1) }) },
+  { id: 'inspect/stack-backdrop', what: 'inspectProject: four layered 256 × 256 sprites on a repeating backdrop',
+    setup: async load => {
+      const { renderProject, inspectProject } = await load('src/core.js');
+      const colors = ['body', 'plate', 'glass', 'shine'];
+      const project = renderProject({ version: 1, name: 'layers', width: 256, height: 256,
+        palette: { body: '#39495c', plate: '#acd', glass: '#9ce8', shine: '#fffa' },
+        frames: colors.map((color, i) => ({ name: color, ops: [
+          { op: 'rect', x: 5 * i, y: 12 * i, w: 256 - 10 * i, h: 256 - 24 * i, color }
+        ] })) });
+      const under = { width: 2, height: 1, data: Uint8Array.of(24, 28, 36, 255, 56, 68, 80, 255) };
+      const stack = [colors, ['body', 'glass'], ['plate', 'shine'], ['glass', 'plate', 'shine']];
+      return { project, inspectProject, options: { under, stack, scale: 1 } };
+    },
+    run: ({ project, inspectProject, options }) => {
+      const view = inspectProject(project, options);
+      return { frames: view.cells.length, value: view };
+    } },
   { id: 'inspect/tile', what: 'inspectProject: the tile view of a 1024 × 256 frame',
     setup: async load => {
       const { renderProject, inspectProject } = await load('src/core.js');
