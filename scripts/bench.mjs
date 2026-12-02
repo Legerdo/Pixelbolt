@@ -32,7 +32,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { compilerCases, example } from './bench-sources.mjs';
+import { compilerCases, example, prepareSourceFiles, resolvedExample } from './bench-sources.mjs';
 import { interfaceCases } from './bench-interfaces.mjs';
 import { operationCases } from './bench-operations.mjs';
 import { workCases } from './bench-work.mjs';
@@ -61,6 +61,7 @@ const PREPARED = {
   waterfall: async () => (await import(pathToFileURL(path.join(here, 'src/fluid.js')).href)).compileFluid(example('waterfall.fluid.json')).recipe
 };
 let inputs = null;
+const readSource = file => inputs ? JSON.parse(readFileSync(path.join(inputs, 'sources', file), 'utf8')) : resolvedExample(file);
 const prepared = name => JSON.parse(readFileSync(path.join(inputs, `${name}.json`), 'utf8'));
 
 // A compiled rig's recipe drawn, and its run reviewed with the motion images.
@@ -104,8 +105,8 @@ const busySandbox = (sandboxSource, width, height) => {
 // --warmup given on the command line).
 const shipped = suffix => readdirSync(path.join(here, 'examples')).filter(name => name.endsWith(suffix)).sort();
 const CASES = [
-  ...compilerCases(),
-  ...operationCases(),
+  ...compilerCases(readSource),
+  ...operationCases(readSource),
   ...interfaceCases(),
   ...workCases(),
   // Keep the original listing counts so comparisons include the full rebuild on earlier releases.
@@ -492,6 +493,7 @@ async function main() {
   if (!statSync(path.join(candidate, 'src/core.js'), { throwIfNoEntry: false })?.isFile()) stop(candidate + ' is not a Pixelbolt checkout (no src/core.js)');
   const sides = [...(base ? [{ label: 'A', ...describe(path.resolve(base)) }] : []), { label: 'B', ...describe(candidate) }];
   const needed = [...new Set(cases.flatMap(item => item.inputs ?? []))];
+  const sourceFiles = new Set(cases.flatMap(item => item.sourceFiles ?? []));
   const report = {
     ...(budgets && { budgetProfile: ciBudgets ? 'github-ubuntu-node24' : 'development' }),
     node: process.version, platform: `${os.platform()} ${os.release()} ${os.arch()}`, cpu: os.cpus()[0]?.model.trim(), cpus: os.cpus().length,
@@ -500,8 +502,9 @@ async function main() {
   let failed = false;
   const budgeted = [];
   try {
-    if (needed.length) {
+    if (needed.length || sourceFiles.size) {
       inputs = mkdtempSync(path.join(os.tmpdir(), 'pixelbolt-bench-'));
+      if (sourceFiles.size) await prepareSourceFiles(path.join(inputs, 'sources'), sourceFiles);
       for (const name of needed) writeFileSync(path.join(inputs, `${name}.json`), JSON.stringify(await PREPARED[name]()));
     }
     for (const side of sides) report.baseline[side.label] = spawnCase('baseline', side.root, 1, 0).peakRssMB ?? null;

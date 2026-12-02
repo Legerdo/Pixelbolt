@@ -1,11 +1,11 @@
 // Three sizes at each public delivery and editing operation. Untimed setup constructs the exact input for
 // that operation. The timed call returns the complete result, including metadata, diagnostics and file maps.
-import { coin, example, sizes, sourceAt } from './bench-sources.mjs';
+import { coin, example, sizes, sourceAt, sourceFile } from './bench-sources.mjs';
 
-function cases(id, area, what, setup, run) {
+function cases(id, area, what, setup, run, sourceFiles) {
   return sizes.map(size => ({
     id: id + '/size-' + size, area, size, what: what + ' (' + size + ')',
-    setup: (load, root) => setup(load, size, root), run
+    setup: (load, root) => setup(load, size, root), run, ...(sourceFiles && { sourceFiles })
   }));
 }
 
@@ -23,7 +23,7 @@ function singleFrame(size) {
 const project = async (load, size) => (await load('src/core.js')).renderProject(coin(size));
 const still = async (load, size) => (await load('src/core.js')).renderProject(singleFrame(size));
 
-export function operationCases() {
+export function operationCases(read) {
   const definitions = [
     ...cases('render', 'render', 'renderProject, including every frame and its metadata',
       async (load, size) => ({ render: (await load('src/core.js')).renderProject, recipe: singleFrame(size) }),
@@ -57,7 +57,7 @@ export function operationCases() {
       ({ godot, atlas }) => ({ frames: Object.keys(atlas.frames).length, value: godot(atlas) })),
     ...cases('export/tiled', 'exports', 'Tiled tileset with terrain and collision',
       async (load, size) => {
-        const recipe = (await load('src/authoring.js')).compileAutotile(await sourceAt('tiles', size)).recipe;
+        const recipe = (await load('src/authoring.js')).compileAutotile(await sourceAt('tiles', size, { read })).recipe;
         const { renderProject, buildAtlas } = await load('src/core.js'), tiles = renderProject(recipe);
         return { tiled: (await load('src/tiled.js')).tiledTileset, source: (await load('src/export.js')).tileSource(recipe, tiles, buildAtlas(tiles)) };
       },
@@ -65,7 +65,7 @@ export function operationCases() {
         const value = tiled(source);
         if (!value.text) throw new Error('the benchmark must export a usable Tiled tileset');
         return { frames: source.tiles.length, value };
-      }),
+      }, [sourceFile('tiles')]),
     ...cases('export/scene', 'exports', 'scene bundle including lighting, assets and engine resources',
       async (load, size) => {
         const source = example('forest-spirit-lit.scene.json');
@@ -97,9 +97,9 @@ export function operationCases() {
   ];
   for (const area of ['fluid', 'powder']) {
     for (const size of sizes) definitions.push({
-      id: 'live/' + area + '/size-' + size, area, size, what: 'step and draw eight live ' + area + ' frames (' + size + ')',
+      id: 'live/' + area + '/size-' + size, area, size, sourceFiles: [sourceFile(area)], what: 'step and draw eight live ' + area + ' frames (' + size + ')',
       setup: async load => {
-        const source = await sourceAt(area, size, { live: true });
+        const source = await sourceAt(area, size, { live: true, read });
         const module = await load('src/' + area + '.js');
         return { create: module[area === 'fluid' ? 'createLiveFluid' : 'createLivePowder'], source };
       },

@@ -1,12 +1,30 @@
 // Benchmark inputs come from the same shipped documents on both sides of a comparison. The three sizes
 // vary each format's native unit. Reference resolution happens outside the timed compiler invocation.
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { resolveReferences } from '../src/resolve.js';
 
 const directory = fileURLToPath(new URL('../examples/', import.meta.url));
 export const example = name => JSON.parse(readFileSync(path.join(directory, name), 'utf8'));
+// Only the parent resolves the source catalog. Importing its resolver in every timing worker
+// loads an extra copy of the current renderer when the measured checkout is elsewhere.
+export async function resolvedExample(file, raw = example(file)) {
+  const { resolveReferences } = await import('../src/resolve.js');
+  return (await resolveReferences(raw, { baseDir: directory })).document;
+}
+
+export async function prepareSourceFiles(folder, selected) {
+  const catalog = selected.has('*');
+  const compilers = catalog && (await import('../src/presets.js')).COMPILERS;
+  mkdirSync(folder);
+  for (const file of catalog ? readdirSync(directory).filter(name => name.endsWith('.json')) : selected) {
+    const raw = example(file);
+    if (!catalog || Object.hasOwn(compilers, raw.format)) {
+      writeFileSync(path.join(folder, file), JSON.stringify(await resolvedExample(file, raw)), { flag: 'wx' });
+    }
+  }
+}
+
 export const sizes = ['shipped', 'double', 'limit'];
 const frameArea = 4194304;
 
@@ -46,9 +64,11 @@ const sources = [
   ['crystal', 'snowflakes.crystal.json', 256]
 ];
 
-export async function sourceAt(area, size, { live = false } = {}) {
+export const sourceFile = area => sources.find(([id]) => id === area)[1];
+
+export async function sourceAt(area, size, { live = false, read = resolvedExample } = {}) {
   const [, file, maximum] = sources.find(([id]) => id === area);
-  const source = (await resolveReferences(example(file), { baseDir: directory })).document;
+  const source = await read(file);
   if (size === 'shipped') return source;
   if (area === 'tiles') {
     source.tile = size === 'double' ? source.tile * 2 : maximum;
@@ -76,11 +96,11 @@ export async function sourceAt(area, size, { live = false } = {}) {
   return source;
 }
 
-export function compilerCases() {
+export function compilerCases(read = resolvedExample) {
   const cases = sources.flatMap(([area, file]) => sizes.map(size => ({
-    id: area + '/size-' + size, area, size, what: 'compile ' + file + ' (' + size + ')',
+    id: area + '/size-' + size, area, size, what: 'compile ' + file + ' (' + size + ')', sourceFiles: [file],
     setup: async load => {
-      const source = await sourceAt(area, size);
+      const source = await sourceAt(area, size, { read });
       const { COMPILERS } = await load('src/presets.js');
       return { source, compile: COMPILERS[source.format] };
     },
@@ -96,9 +116,9 @@ export function compilerCases() {
     ['powder', 'stilt-hut.powder.json'], ['powder', 'quarry-blast.powder.json'],
     ['stack', 'copper-rally.stack.json'], ['fx', 'fire-spells.fx.json']
   ]) cases.push({
-    id: area + '/' + file.split('.')[0], area, size: 'shipped', what: 'compile ' + file,
+    id: area + '/' + file.split('.')[0], area, size: 'shipped', what: 'compile ' + file, sourceFiles: [file],
     setup: async load => {
-      const source = (await resolveReferences(example(file), { baseDir: directory })).document;
+      const source = await read(file);
       return { source, compile: (await load('src/presets.js')).COMPILERS[source.format] };
     },
     run: ({ source, compile }) => {
@@ -108,14 +128,13 @@ export function compilerCases() {
   });
   cases.push({
     id: 'compile/shipped-serial', area: 'serial compile', what: 'compile the entire top-level example source catalog in file order',
-    runs: 1, warmup: 0,
+    runs: 1, warmup: 0, sourceFiles: ['*'],
     setup: async load => {
       const { COMPILERS } = await load('src/presets.js'), entries = [];
       for (const file of readdirSync(directory).filter(name => name.endsWith('.json')).sort()) {
         const raw = example(file), compile = COMPILERS[raw.format];
         if (!compile) continue;
-        const { document } = await resolveReferences(raw, { baseDir: directory });
-        entries.push({ file, source: document, compile });
+        entries.push({ file, source: await read(file), compile });
       }
       const formats = new Set(entries.map(entry => entry.source.format));
       if (formats.size !== Object.keys(COMPILERS).length) throw new Error('the catalog must exercise every registered compiler');

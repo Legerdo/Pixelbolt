@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -11,6 +11,7 @@ import { compilerCases } from '../scripts/bench-sources.mjs';
 import { operationCases } from '../scripts/bench-operations.mjs';
 import { interfaceCases } from '../scripts/bench-interfaces.mjs';
 import { COMPILERS } from '../src/presets.js';
+import { resolveReferences } from '../src/resolve.js';
 
 const bench = fileURLToPath(new URL('../scripts/bench.mjs', import.meta.url));
 
@@ -160,4 +161,22 @@ test('every registered compiler and public benchmark operation has all three siz
   for (const operation of required) {
     for (const size of ['shipped', 'double', 'limit']) assert.ok(ids.has(operation + '/size-' + size), operation + ' ' + size);
   }
+});
+
+test('a comparison worker compiles prepared inputs with only the measured checkout available', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-fixture-worker-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const scripts = path.join(dir, 'scripts'), inputs = path.join(dir, 'inputs');
+  await Promise.all([mkdir(scripts), mkdir(path.join(dir, 'examples')), mkdir(path.join(inputs, 'sources'), { recursive: true })]);
+  const modules = ['bench', 'bench-hash', 'bench-interfaces', 'bench-operations', 'bench-sources', 'bench-work'];
+  await Promise.all(modules.map(name => copyFile(path.join(path.dirname(bench), name + '.mjs'), path.join(scripts, name + '.mjs'))));
+  // There is no renderer or resolver beside this copy of the driver. Only the measured checkout can supply them.
+  const root = path.resolve(path.dirname(bench), '..'), source = 'coin-sparkle.fx.json';
+  const { document } = await resolveReferences(JSON.parse(await readFile(path.join(root, 'examples', source), 'utf8')), { baseDir: path.join(root, 'examples') });
+  await writeFile(path.join(inputs, 'sources', source), JSON.stringify(document));
+  const args = ['--child', 'fx/size-shipped', '--root', root, '--inputs', inputs, '--runs', '1', '--warmup', '0'];
+  const run = async driver => JSON.parse((await promisify(execFile)(process.execPath, [driver, ...args])).stdout);
+  const isolated = await run(path.join(scripts, 'bench.mjs')), ordinary = await run(bench);
+  assert.equal(isolated.hash, ordinary.hash);
+  assert.ok(isolated.frames > 0 && isolated.ms.length === 1);
 });
