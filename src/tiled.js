@@ -47,6 +47,19 @@ const WANG_INDEX = {
   cardinal: [[1, 0], [2, 2], [4, 4], [8, 6]],
   corner: [[1, 7], [2, 1], [4, 5], [8, 3]]
 };
+// A single-terrain Wang id depends only on the mode and its eight or four membership bits.
+// The three tables hold at most 288 strings, independent of the tilesets exported.
+const wangIds = new Map(Object.keys(WANG_INDEX).map(mode => [mode, []]));
+function wangId(tile) {
+  const table = wangIds.get(tile.mode);
+  const index = table && typeof tile.mask === 'number' ? tile.mask & (tile.mode === 'blob' ? 255 : 15) : -1;
+  if (index >= 0 && table[index] !== undefined) return table[index];
+  const places = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (const [bit, at] of WANG_INDEX[tile.mode]) if (tile.mask & bit) places[at] = 1;
+  const text = places.join(',');
+  if (index >= 0) table[index] = text;
+  return text;
+}
 // A layered tile's corners (NW, NE, SW, SE) in a Wang id.
 const CORNER_PLACES = [7, 1, 5, 3];
 const WANG_TYPES = { blob: 'mixed', cardinal: 'edge', corner: 'corner' };
@@ -137,8 +150,7 @@ export function tiledTileset(source, { oneShots = true } = {}) {
     if (!sets.has(tile.terrain)) sets.set(tile.terrain, { name: tile.terrain, modes: new Set(), colors: [tile.terrain], tiles: [] });
     const set = sets.get(tile.terrain);
     set.modes.add(tile.mode);
-    let wang = [0, 0, 0, 0, 0, 0, 0, 0];
-    for (const [bit, at] of WANG_INDEX[tile.mode]) if (tile.mask & bit) wang[at] = 1;
+    const wang = wangId(tile);
     if (tile.mask) set.tiles.push({ frame, wang, mask: tile.mask });
   }
   // A warning names its terrain when the tileset has more than one, whether or not each of them gets a Wang set.
@@ -162,7 +174,7 @@ export function tiledTileset(source, { oneShots = true } = {}) {
     for (const frame of layered) for (const corner of cornered.get(frame)) if (!colors.includes(corner)) colors.push(corner);
     const combinations = colors.length * colors.length * colors.length * colors.length, missing = combinations - new Set(layered.map(frame => cornered.get(frame).join())).size;
     if (missing > 0) warnings.push(`${missing} of the ${combinations} combinations of ${colors.join(', ')} at a tile's corners have no tile, so Tiled draws its nearest match where one is needed`);
-    const tiles = layered.map(frame => { const wang = [0, 0, 0, 0, 0, 0, 0, 0]; cornered.get(frame).forEach((corner, k) => { wang[CORNER_PLACES[k]] = colors.indexOf(corner) + 1; }); return { frame, wang }; });
+    const tiles = layered.map(frame => { const wang = [0, 0, 0, 0, 0, 0, 0, 0]; cornered.get(frame).forEach((corner, k) => { wang[CORNER_PLACES[k]] = colors.indexOf(corner) + 1; }); return { frame, wang: wang.join(',') }; });
     // Each colour's icon is its plain tile, with it at every corner.
     const colorIcons = colors.map(color => { const tile = layered.find(frame => cornered.get(frame).every(corner => corner === color)); return tile === undefined ? -1 : id(tile); });
     sets.set(`\u0000layers`, { name: source.name, type: 'corner', colors, tiles, icon: -1, colorIcons });
@@ -199,7 +211,7 @@ export function tiledTileset(source, { oneShots = true } = {}) {
     for (const set of sets.values()) {
       lines.push(`  <wangset name="${xml(set.name)}" type="${set.type}" tile="${set.icon}">`);
       set.colors.forEach((color, k) => lines.push(`   <wangcolor name="${xml(color)}" color="${hex(source.colors?.[color] ?? [255, 255, 255])}" tile="${set.colorIcons[k] ?? -1}" probability="1"/>`));
-      for (const tile of [...set.tiles].sort((a, b) => id(a.frame) - id(b.frame))) lines.push(`   <wangtile tileid="${id(tile.frame)}" wangid="${tile.wang.join(',')}"/>`);
+      for (const tile of [...set.tiles].sort((a, b) => id(a.frame) - id(b.frame))) lines.push(`   <wangtile tileid="${id(tile.frame)}" wangid="${tile.wang}"/>`);
       lines.push('  </wangset>');
     }
     lines.push(' </wangsets>');
