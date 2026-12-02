@@ -7,6 +7,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 ### Performance
 
 - Consecutive canvas patches reuse correction positions. Regional edits reuse the pixels they generate, reducing time and memory for large grids, moves and recolors.
+- Offline scene exports read their original player engine from a single archive. Repeated exports spend less time loading the player.
 - Godot SpriteFrames exports write sanitized texture identifiers directly.
 - GIF export sizes its compression dictionary to the frame and palette. Small animations use less working memory.
 - Pixel cleanup skips cells whose neighbours already settle the result. Particle effects spend less time checking solid areas and outline corners.
