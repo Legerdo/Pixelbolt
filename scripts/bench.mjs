@@ -258,7 +258,7 @@ const args = process.argv.slice(2);
 const VALUED = ['--only', '--compare', '--json', '--runs', '--warmup', '--rounds', '--child', '--root', '--inputs', '--profiles'];
 const stop = message => { console.error(message); process.exit(2); };
 for (let i = 0; i < args.length; i++) {
-  if (args[i] === '--list' || args[i] === '--budgets') continue;
+  if (args[i] === '--list' || args[i] === '--budgets' || (args[0] === '--child' && args[i] === '--baseline-limit')) continue;
   if (!VALUED.includes(args[i])) stop(`unknown argument ${args[i]}; options: --list, --budgets, ${VALUED.slice(0, 6).join(', ')} (each followed by its value)`);
   if (args[i + 1] === undefined || args[i + 1].startsWith('--')) stop(`${args[i]} needs a value`);
   i++;
@@ -305,7 +305,17 @@ async function child(id, root, runs, warmup) {
       if (process.env.PIXELBOLT_BENCH_PROFILE_DIR) finishProfile = await profileOperations(process.env.PIXELBOLT_BENCH_PROFILE_DIR);
       for (let i = -warmup; i < runs; i++) {
         const input = spec.fresh ? await spec.fresh(state) : state;
-        const start = performance.now(), result = await spec.run(input, consume);
+        const start = performance.now();
+        let result;
+        try { result = await spec.run(input, consume); }
+        catch (error) {
+          // A raised ceiling can refuse the larger input on the reference side. Keep the full refusal
+          // and its hash separately from the admitted result. A candidate refusal is always a failed case.
+          if (!args.includes('--baseline-limit') || !spec.previousLimit?.(error)) throw error;
+          const refusal = { name: error.name, message: error.message, ...error };
+          result = { frames: 0, value: refusal };
+          report.refusal = refusal;
+        }
         const elapsed = performance.now() - start;
         if (i >= 0) times.push(elapsed);
         if (i === runs - 1) {
@@ -349,6 +359,8 @@ function areaOf(item) {
 function areaMedians(cases, sides) {
   const groups = new Map();
   for (const row of Object.values(cases)) {
+    // A refusal and a successful compile measure different work. The old admitted boundary remains in the area.
+    if (row.verdict === 'newly admitted') continue;
     if (!groups.has(row.area)) groups.set(row.area, []);
     groups.get(row.area).push(row);
   }
@@ -364,7 +376,7 @@ function areaMedians(cases, sides) {
   return areas;
 }
 
-function spawnCase(id, root, runs, warmup, profiles) {
+function spawnCase(id, root, runs, warmup, profiles, baselineLimit = false) {
   const directory = profiles && path.join(profiles, id.replaceAll('/', '-'));
   if (directory) mkdirSync(directory, { recursive: true });
   const flags = directory ? ['--cpu-prof', '--heap-prof', '--cpu-prof-dir=' + directory, '--heap-prof-dir=' + directory] : [];
@@ -372,7 +384,7 @@ function spawnCase(id, root, runs, warmup, profiles) {
   // runs too; the timeout is a hang guard, not an enforcement of the speed budget.
   const budget = CASES.find(item => item.id === id)?.budget ?? 0;
   const timeout = Math.max(300_000, 30_000 + 2 * budget * (runs + warmup));
-  const done = spawnSync(process.execPath, [...flags, fileURLToPath(import.meta.url), '--child', id, '--root', root, '--runs', String(runs), '--warmup', String(warmup), ...(inputs ? ['--inputs', inputs] : [])], { encoding: 'utf8', timeout, maxBuffer: 1 << 24, ...(directory && { env: { ...process.env, PIXELBOLT_BENCH_PROFILE_DIR: directory } }) });
+  const done = spawnSync(process.execPath, [...flags, fileURLToPath(import.meta.url), '--child', id, '--root', root, '--runs', String(runs), '--warmup', String(warmup), ...(baselineLimit ? ['--baseline-limit'] : []), ...(inputs ? ['--inputs', inputs] : [])], { encoding: 'utf8', timeout, maxBuffer: 1 << 24, ...(directory && { env: { ...process.env, PIXELBOLT_BENCH_PROFILE_DIR: directory } }) });
   const line = done.stdout?.trim().split('\n').at(-1);
   if (done.status === 0 && line) {
     try { return JSON.parse(line); } catch { /* Report the child output below. */ }
@@ -450,7 +462,7 @@ async function main() {
     for (const item of cases) {
       const results = Object.fromEntries(sides.map(side => [side.label, []])), { runs: n, warmup: w } = counts(item);
       // Alternate which side goes first in each round, so drift (heat, background work) falls on both alike.
-      for (let r = 0; r < rounds; r++) for (const side of (r % 2 ? [...sides].reverse() : sides)) results[side.label].push(spawnCase(item.id, side.root, n, w, profiles && path.resolve(profiles)));
+      for (let r = 0; r < rounds; r++) for (const side of (r % 2 ? [...sides].reverse() : sides)) results[side.label].push(spawnCase(item.id, side.root, n, w, profiles && path.resolve(profiles), side.label === 'A' && !!item.previousLimit));
       const summary = { runs: n, warmup: w, area: areaOf(item), ...(item.size && { size: item.size }) };
       for (const [label, list] of Object.entries(results)) {
         const error = list.find(entry => entry.error)?.error;
@@ -459,6 +471,7 @@ async function main() {
         // Keep the individual peaks alongside their median so a hard memory ceiling sees every process.
         const peaks = list.map(entry => entry.peakRssMB);
         summary[label] = { frames: list[0].frames, medianMs: round(median(medians), 6), minMs: round(Math.min(...medians), 6), maxMs: round(Math.max(...medians), 6), runMinMs: round(Math.min(...all), 6), runMaxMs: round(Math.max(...all), 6), peakRssMB: median(peaks), roundPeakRssMB: peaks, hash: hashes.length === 1 ? hashes[0] : hashes, runsMs: list.map(entry => entry.ms) };
+        if (list[0].refusal) summary[label].refusal = list[0].refusal;
         if (list[0].memoryTree) summary[label].roundProcessMemory = list.map(entry => entry.memoryTree);
         if (hashes.length > 1) failed = true;
       }
@@ -471,6 +484,11 @@ async function main() {
         continue;
       }
       if (a.error || b.error) { console.log(`${item.id.padEnd(26)} error: ${a.error ? `A: ${a.error}` : ''}${a.error && b.error ? '; ' : ''}${b.error ? `B: ${b.error}` : ''}`); continue; }
+      if (a.refusal && !Array.isArray(a.hash) && !Array.isArray(b.hash)) {
+        summary.verdict = 'newly admitted';
+        console.log(`${item.id.padEnd(26)} A refused this input, B admitted ${b.frames} frames in ${b.medianMs.toFixed(1)} ms at ${b.peakRssMB} MB`);
+        continue;
+      }
       const change = b.medianMs / a.medianMs - 1;
       // A side whose slowest process beat the other's fastest is a measured difference; anything else is within noise.
       // For identical code that happens by chance with probability 2 / C(2n, n) per case: 1 in 126 at 5 processes a

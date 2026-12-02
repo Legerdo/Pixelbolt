@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -53,6 +53,34 @@ syncBuiltinESMExports();`);
     assert.equal(result.withinBudget, ms <= 20000);
     if (ms > 20000) assert.match(stdout, new RegExp(`::warning title=Speed budget of presets/cold::.*\\(median of ${runs} runs\\), over its 20000 ms budget`));
   }
+});
+
+test('a raised boundary reports the exact previous refusal and requires an admitted candidate', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-bench-limit-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const src = path.join(root, 'src'), file = path.join(src, 'fx.js');
+  await mkdir(src);
+  await writeFile(path.join(src, 'core.js'), 'export {};');
+  await writeFile(path.join(root, 'package.json'), '{"type":"module"}');
+  const id = 'fx/work-84000', options = ['--only', id, '--runs', '1', '--warmup', '0', '--rounds', '1'];
+  const invoke = (...args) => promisify(execFile)(process.execPath, [bench, ...options, ...args]);
+  const previous = { name: 'PixelError', path: 'fx.effects.glow', message: "fx.effects.glow: the effect simulates all 200 of its frames, kept or not, and needs about 84,000 drawing operations (420 a frame) of the 80,000 a compile may simulate: lower burst, rate or trail, or the effect's frames (190 fit)" };
+  const moduleFor = error => `class PixelError extends Error {}
+export function compileEffects() { throw Object.assign(new PixelError(), ${JSON.stringify(error)}); }`;
+  await writeFile(file, moduleFor(previous));
+  const reportFile = path.join(root, 'result.json');
+  await invoke('--compare', root, '--json', reportFile);
+  const report = JSON.parse(await readFile(reportFile, 'utf8')), row = report.cases[id];
+  assert.equal(row.verdict, 'newly admitted');
+  assert.deepEqual(row.A.refusal, previous);
+  assert.match(row.A.hash, /^[a-f0-9]{64}$/);
+  assert.equal(row.B.frames, 200);
+  assert.ok(row.B.peakRssMB > 0 && row.B.medianMs >= 0);
+  assert.equal(row.B.refusal, undefined);
+  assert.equal(report.areas.fx, undefined);
+  await assert.rejects(invoke('--root', root), error => error.code === 1 && error.stdout.includes(previous.message));
+  await writeFile(file, moduleFor({ ...previous, message: previous.message + ' changed' }));
+  await assert.rejects(invoke('--compare', root), error => error.code === 1 && error.stdout.includes(previous.message + ' changed'));
 });
 
 test('MCP benchmark memory includes the stdio server and its tool process', async t => {

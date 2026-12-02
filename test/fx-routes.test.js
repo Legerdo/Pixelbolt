@@ -198,10 +198,17 @@ test('with frames given, the simulation, the particles spawned and the operation
     effects: { rain: { frames: 256, duration: 60, seed: 3, loop: true, edges: ['left', 'right', 'top'], emitters: [
       { name: 'drops', at: [170, -8], area: [400, 1], rate: 6, angle: [100, 104], speed: [9, 11], life: [20, 22], floor: 176, shapes: ['drop'], trail: { color: 'b', length: 2 } },
       { from: 'drops', when: 'floor', burst: 3, angle: [200, 340], speed: [0.6, 1.4], gravity: [0, 0.25], life: [3, 4], shapes: [['splash1', 'splash2', 'mist']] }] } } };
-  const route = refusal(() => compileEffects(rain256, { frames: 72 }), /^fx\.effects\.rain: the effect simulates all 256 of its frames, kept or not, and needs about [\d,]+ drawing operations \(\d+ a frame\) of the 80,000 a compile may simulate: lower burst, rate or trail, or the effect's frames: (\d+) fit, compiled with frames (\d+) \(pixelbolt compile --frames \2\)$/);
+  // At this density the 4096th spawn now arrives before the simulated-operation limit.
+  const spawned = refusal(() => compileEffects(rain256, { frames: 72 }), /^fx\.effects\.rain\.emitters: more than 4096 particles; lower burst or rate, or the effect's frames: (192) fit, compiled with frames (64) \(pixelbolt compile --frames \2\)$/);
+  const [spawnedMade, spawnedKept] = spawned.slice(1).map(Number);
+  assert.equal(spawnedMade % spawnedKept, 0, spawned[0]);
+  assert.deepEqual(follow(rain256, 'rain', spawnedMade, spawnedKept), { kept: { rain: '64 of 192' }, frames: 64, warnings: undefined });
+  const longerTrail = structuredClone(rain256);
+  longerTrail.effects.rain.emitters[0].trail.length = 3;
+  const route = refusal(() => compileEffects(longerTrail, { frames: 72 }), /^fx\.effects\.rain: the effect simulates all 256 of its frames, kept or not, and needs about [\d,]+ drawing operations \(\d+ a frame\) of the 84,000 a compile may simulate: lower burst, rate or trail, or the effect's frames: (\d+) fit, compiled with frames (\d+) \(pixelbolt compile --frames \2\)$/);
   const [made, frames] = [Number(route[1]), Number(route[2])];
   assert.equal(made % frames, 0, route[0]);
-  assert.deepEqual(follow(rain256, 'rain', made, frames), { kept: { rain: `${frames} of ${made}` }, frames, warnings: undefined });
+  assert.deepEqual(follow(longerTrail, 'rain', made, frames), { kept: { rain: `${frames} of ${made}` }, frames, warnings: undefined });
   // Particles that come early (bursts) are counted frame by frame, not as a straight line. Before: 81, then 71, 65
   // and 61, none of which compiled; 3,000 + 20 × 54 fit.
   const bursts = screen({ e: { frames: 100, residue: true, emitters: [

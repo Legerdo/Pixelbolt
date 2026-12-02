@@ -12,7 +12,8 @@
 // off (unless the effect says `residue: true`), and compile --frames thinning a loop unevenly. The whole effect is
 // reviewed even where a compile keeps only its back or front part (compile --animation): the parts are what a game
 // draws. A refusal names a route checked against the limit it reports: a release's share and an effect's frames are
-// confirmed by simulating them again (shareHolds, framesRoute), a count for compile --frames thins every loop evenly or
+// confirmed by simulating them again (shareHolds, framesRoute). Where effects share the simulation limit, the whole
+// source is checked at the suggested counts. A count for compile --frames thins every loop evenly or
 // names the loop frames that let it (evenFrames), and loop frames and counts past 256 frames are confirmed by
 // compiling them (trialCompile), ROUTE_TRIALS times at most.
 // Browser-compatible and deterministic: seeded hashing and polynomial trigonometry, no Math.random.
@@ -36,7 +37,7 @@ export const SPRITE_PIXELS = ['all', 'edge', 'outline'];
 const clear = char => char === '.' || char === ' ';
 // operations: what the recipe a compile delivers draws, every effect's frames it keeps (each turned copy's and part's)
 // together; simulated: what every effect may draw in all, kept or not, since every frame is simulated (simulate).
-const LIMITS = { effects: 64, emitters: 16, spawned: 4096, alive: 1024, operations: 20000, simulated: 80000 };
+const LIMITS = { effects: 64, emitters: 16, spawned: 4096, alive: 1024, operations: 20000, simulated: 84000 };
 // A particle's symbol stays at most 256 a side, whether written as rows or taken from a recipe: it is stamped for every
 // particle drawn, and one partly off the canvas is cropped into a grid of its own, so it is not the canvas. A sprite
 // taken from a recipe spans that recipe's canvas and follows the frame (frameFits), but as a `sprite` emitter or an
@@ -893,7 +894,7 @@ function simulate(effect, context) {
       // particles spawned and what the recipe delivers, all at once.
       // A trial (compileEffects `rerun`) is told no route: it only asks whether the effect holds.
       const drawn = Math.min(frames, Math.max(1, t - first + 1)), need = Math.ceil(operations * frames / drawn);
-      const plan = context.plan?.(), route = plan ? framesRoute(byFrame, drawn, loop, context.keep, plan) : null;
+      const plan = context.plan?.(true), route = plan ? framesRoute(byFrame, drawn, loop, context.keep, plan) : null;
       // The effects before it are named with their shares; when not one of this effect's frames fits beside them, the
       // route is the largest one's frames (compileEffects `earlier`), leaving this one what it needs to simulate and,
       // n of each animation's frames kept, about what it delivers.
@@ -1002,7 +1003,7 @@ function framesRoute(byFrame, known, loop, keep, plan) {
     if (tried.has(key)) { cap = route.made; continue; }
     tried.add(key);
     const trial = plan.rerun(route.made, route.keep);
-    if (trial.holds) return route;
+    if (trial.holds && (!plan.confirm || plan.confirm(route))) return route;
     if (trial.byFrame && trial.known) ({ byFrame, known } = trial);
     if (!trial.delivered) cap = route.made;
   }
@@ -1041,6 +1042,9 @@ function framesEstimate(byFrame, known, loop, keep, plan, cap) {
   return { ...free, change: evenLoops(free.keep, loops, change => plan.within?.(change, free.made) ?? true) };
 }
 
+// Whether the reply changes the compile's frame count as well as the source's.
+const namesKeep = ({ made, keep: n }, keep) => n < made && (!keep || n < keep);
+
 // A particle refusal's frames route (framesRoute) for an effect of `frames` compiled with `keep`: its frames (`name`'s,
 // when the route is another effect's), and the frames kept when fewer than keep (or than it makes) fit; '' when none
 // fits.
@@ -1048,7 +1052,7 @@ function routeText(route, frames, keep, name) {
   if (!route) return '';
   const { made, keep: n, change } = route, whose = name ? `${name}'s` : "the effect's";
   const kept = `frames ${n} (pixelbolt compile --frames ${n})${onceText(change, false)}`;
-  if (n < made && (!keep || n < keep)) return made < frames ? `, or ${whose} frames: ${made} fit, compiled with ${kept}` : `, or compile with ${kept}`;
+  if (namesKeep(route, keep)) return made < frames ? `, or ${whose} frames: ${made} fit, compiled with ${kept}` : `, or compile with ${kept}`;
   return made < frames ? `, or ${whose} frames (${made} fit)` : '';
 }
 
@@ -1482,6 +1486,8 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
   // simulated: the drawing operations every effect simulates (simulate, LIMITS.simulated), and by each effect (`by`).
   // records: what each effect simulated, by name, for a route a later effect's refusal points at it (`earlier`).
   let lightCacheBytes = 0;
+  // A shared simulation refusal can try this effect and then an earlier one. Both draw on the same trial allowance.
+  let particleRouteTrials = 0;
   const shapeWork = { spent: 0 }, probed = { spent: 0 }, simulated = { spent: 0, by: new Map() }, pointed = new Set(), touching = new Map(), ending = new Map(), records = new Map();
   // totalFrames: the frames the effects counted so far make (at most 256); keptFrames: those delivered with `frames`
   // (the pixels' total is on them); counted: each effect's own frames, how many of the recipe's each makes and whether
@@ -1626,12 +1632,24 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
     // 256 frames with this one making `made` and those loops changed (evenLoops). rerun: the trial a route is confirmed by.
     let shapes = null, shine = null, effectStart = 0, animationsBefore = 0;
     const extra = () => 2 * ((shapes ? 1 : 0) + (shapes?.looks.some(look => look.front) ? 1 : 0) + (shine ? 1 : 0));
-    const plan = () => {
+    const plan = (sharedLimit = false) => {
       const all = [...counted, ...aheadOf(base)];
       return {
         copies, weight: shares.reduce((total, [whole, parts]) => total + whole + parts / 2, 0), extra: extra(),
         simulated: LIMITS.simulated - effectStart, operations: n => LIMITS.operations - deliveredBy(animationsBefore, n),
         loops: loopsOf(all.filter(entry => entry[3] !== base)), rerun: trial ? null : rerun,
+        // A change to one effect also changes the room left for its siblings. Check the source with the
+        // exact changes the reply will name, including the original frame-count option when it stays implicit.
+        confirm: sharedLimit && !trial && all.some(entry => entry[3] !== base) ? route => {
+          if (particleRouteTrials >= ROUTE_TRIALS) return false;
+          const thins = namesKeep(route, keep);
+          const changes = [[base, effect.frames, route.made], ...(thins ? route.change : [])];
+          // Shortening a fixed duration list would require another edit that the reply never names.
+          if (changes.some(([name, from, to]) => from !== to && Array.isArray(source.effects[name].duration))) return false;
+          const result = trialCompile(source, changes, { frames: thins ? route.keep : keep, animation, animationPath });
+          if (result !== 'field') particleRouteTrials++;
+          return result === true;
+        } : null,
         within: (change, made) => all.reduce((total, [n, k, , name]) => total + (name === base ? made : change.find(([other]) => other === name)?.[2] ?? n) * k, 0) <= 256
       };
     };
@@ -1675,7 +1693,7 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
       const taken = by.slice(0, 4).map(([name, ops]) => `${name} ${ops.toLocaleString('en-US')}`).concat(by.length > 4 ? [`${by.length - 4} more`] : []).join(', ');
       const top = routed ? by.find(([name]) => name !== base && records.has(name)) : null;
       if (!top) return { taken };
-      const [name, ops] = top, record = records.get(name), other = record.plan(), room = LIMITS.simulated - need * copies - (effectStart - ops);
+      const [name, ops] = top, record = records.get(name), other = record.plan(true), room = LIMITS.simulated - need * copies - (effectStart - ops);
       const route = room > 0 ? framesRoute(record.byFrame, record.frames, record.loop, keep, { ...other, simulated: room, operations: n => other.operations(n) - delivers(n), rerun: (made, n) => record.rerun(made, n, other.simulated - room, delivers(n)) }) : null;
       return { taken, route: ` (here or in ${name})${routeText(route, record.frames, keep, name)}` };
     };
