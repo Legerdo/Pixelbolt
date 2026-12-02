@@ -32,6 +32,8 @@ const example = async name => {
 const sha = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const gas = (effect, extra = {}) => ({ format: 'pixelforge-fluid', version: 1, name: 'fluid', width: 16, height: 16, palette: { s: '#888', w: '#fff', r: '#c33', y: '#fd6', k: '#000' }, effects: { plume: effect }, ...extra });
 const smoke = [{ field: 'density', colors: ['s', 'w'], thresholds: [0.2, 0.6] }];
+// Palette membership is exact over the three byte channels of an opaque pixel.
+const rgb = (r, g, b) => r * 65536 + g * 256 + b;
 const pixelsOf = frame => { let n = 0; for (let i = 3; i < frame.data.length; i += 4) if (frame.data[i]) n++; return n; };
 const changed = (a, b) => { let n = 0; for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2] || a.data[i + 3] !== b.data[i + 3]) n++; return n; };
 
@@ -134,7 +136,7 @@ golden.test('every fluid example compiles to its golden recipe, using only its p
   for (const name of FLUID_SHOWCASE) {
     const { source, recipe, project } = await example(name);
     golden.equal(name, sha(recipe), { recipe, note: ART });
-    const keys = new Set(Object.keys(source.palette)), solid = new Set(Object.values(source.palette).map(value => parseColor(value)).filter(colour => colour[3] === 255).map(colour => colour.slice(0, 3).join()));
+    const keys = new Set(Object.keys(source.palette)), solid = new Set(Object.values(source.palette).map(value => parseColor(value)).filter(colour => colour[3] === 255).map(([r, g, b]) => rgb(r, g, b)));
     for (const frame of recipe.frames) for (const op of frame.ops ?? []) {
       // An obstacle partly off the canvas (dam-break's plank as it lifts away) is drawn as a copy of its visible part.
       assert.ok(['grid', 'stamp', 'copy'].includes(op.op), `${name} ${frame.name}: ${op.op}`);
@@ -144,9 +146,12 @@ golden.test('every fluid example compiles to its golden recipe, using only its p
     // palette every pixel is therefore one of its colours. A palette with see-through colours lays them over one
     // another and over what is drawn (smoke over a wall's light, the dark on an obstacle the light does not reach), so
     // its pixels are mixes, and only the operations can be held to it.
-    if (solid.size === keys.size) for (const frame of project.frames) for (let at = 0; at < frame.data.length; at += 4) {
-      const pixel = [...frame.data.subarray(at, at + 4)];
-      if (pixel[3]) assert.ok(pixel[3] === 255 && solid.has(pixel.slice(0, 3).join()), `${name} ${frame.name} has ${pixel.join()}`);
+    if (solid.size === keys.size) for (const { data, name: frameName } of project.frames) {
+      for (let at = 0; at < data.length; at += 4) {
+        if (!data[at + 3]) continue;
+        const matches = data[at + 3] === 255 && solid.has(rgb(data[at], data[at + 1], data[at + 2]));
+        assert.ok(matches, matches ? undefined : `${name} ${frameName} has ${data.subarray(at, at + 4).join()}`);
+      }
     }
     assert.deepEqual(project.warnings, [], name);
   }
