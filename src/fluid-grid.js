@@ -429,6 +429,8 @@ function projectLiquid(g, active, iterations, target, coupling) {
   const { W, H, N, u, v, p, div, geo, uFixed, vFixed, airP, pockets } = g, X = W + 1, steps = Math.ceil(iterations / 3), m = pockets ? pockets.Pn.length : 0;
   if (!g.cg) g.cg = { diag: new Float64Array(N), ax: new Float64Array(N), ay: new Float64Array(N), solve: new Uint8Array(N), prec: new Float64Array(N), r: new Float64Array(N), z: new Float64Array(N), s: new Float64Array(N), q: new Float64Array(N) };
   const { diag, ax, ay, solve, prec, r, z, s, q } = g.cg;
+  // Outside these row intervals every solve cell is inactive. Later contact passes can only remove cells.
+  const first = new Int32Array(H).fill(W), last = new Int32Array(H).fill(-1);
   // The bodies the solve moves (see couplingOf).
   const bodies = coupling && coupling.list.length ? coupling.list : null;
   // The open share of each face: pixel faces are open or shut, a smooth obstacle's may be half open.
@@ -438,6 +440,8 @@ function projectLiquid(g, active, iterations, target, coupling) {
     diag[c] = l + rr + t + b;
     solve[c] = active[c] && diag[c] > 0 ? 1 : 0;
     if (!solve[c]) { p[c] = airP ? airP[c] : 0; div[c] = 0; continue; }
+    if (i < first[j]) first[j] = i;
+    last[j] = i;
     if (geo) {
       div[c] = rr * u[j * X + i + 1] - l * u[j * X + i] + b * v[c + W] - t * v[c] - target[c];
       if (g.uWall) div[c] += (1 - rr) * g.uWall[j * X + i + 1] - (1 - l) * g.uWall[j * X + i] + (1 - b) * g.vWall[c + W] - (1 - t) * g.vWall[c];
@@ -488,8 +492,9 @@ function projectLiquid(g, active, iterations, target, coupling) {
   // changes by the push on its faces over its mass, and the flow out of the cells beside it with it (the term J·M⁻¹·Jᵀ,
   // which keeps the system symmetric and positive definite).
   const times = (x, out, xn, outn, moving = false) => {
-    for (let j = 0, c = 0; j < H; j++) for (let i = 0; i < W; i++, c++) {
-      if (!solve[c]) { out[c] = 0; continue; }
+    out.fill(0);
+    for (let j = 0; j < H; j++) for (let i = first[j], c = j * W + i; i <= last[j]; i++, c++) {
+      if (!solve[c]) continue;
       let t = diag[c] * x[c];
       if (ax[c]) t -= ax[c] * x[c + 1];
       if (ay[c]) t -= ay[c] * x[c + W];
@@ -507,14 +512,15 @@ function projectLiquid(g, active, iterations, target, coupling) {
     }
   };
   const precondition = (from, out) => {
-    for (let j = 0, c = 0; j < H; j++) for (let i = 0; i < W; i++, c++) {
-      if (!solve[c]) { out[c] = 0; continue; }
+    out.fill(0);
+    for (let j = 0; j < H; j++) for (let i = first[j], c = j * W + i; i <= last[j]; i++, c++) {
+      if (!solve[c]) continue;
       let t = from[c];
       if (i > 0 && ax[c - 1]) t += ax[c - 1] * prec[c - 1] * out[c - 1];
       if (j > 0 && ay[c - W]) t += ay[c - W] * prec[c - W] * out[c - W];
       out[c] = t * prec[c];
     }
-    for (let c = N - 1; c >= 0; c--) {
+    for (let j = H - 1; j >= 0; j--) for (let c = j * W + last[j], end = j * W + first[j]; c >= end; c--) {
       if (!solve[c]) continue;
       let t = out[c];
       if (ax[c]) t += ax[c] * prec[c] * out[c + 1];
