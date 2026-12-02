@@ -10,6 +10,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Powder compilation builds each palette row in one buffer, reducing memory use for long clips. Its air solver reuses the same neighbour counts across all fourteen pressure sweeps. Falling pieces skip blocks that have held no falling solid.
 - The preset catalog ships measured facts for the exact engine and example sources. Edited sources are measured on demand.
 - Preset catalog workers collect short-lived objects sooner to reduce peak memory during a listing.
+- The rigid-body solver uses the same contact fields for body pairs, walls and territory cells. Crowded crate collisions take less time to solve.
 - Body video sequences place fine-resolution frames directly into transparent PNG canvases. Scaled frames and opaque backgrounds share one scanline buffer per sequence.
 - Terrain templates draw only the centre tiles that appear in the finished template.
 - Masked waves skip phase and colour-band calculations outside the visible wave.
