@@ -84,7 +84,16 @@ export function tiledTileset(source, { oneShots = true } = {}) {
   // What a frame is as a tile: its terrain and mask, its corners, '' for a plain tile, or null for none.
   const byFrame = new Map(source.tiles.map(tile => [tile.frame, { ...tile, terrain: tile.terrain ?? source.terrain ?? source.name }]));
   const cornered = new Map((source.layered ?? []).map(tile => [tile.frame, tile.corners])), plain = new Set(source.plain ?? []);
-  const kind = frame => (byFrame.has(frame) ? `${byFrame.get(frame).terrain} ${byFrame.get(frame).mask}` : cornered.has(frame) ? `corners ${cornered.get(frame).join()}` : plain.has(frame) ? '' : null);
+  // Animation claims, probabilities and Wang sets all use the same tile kind for this sheet.
+  const kinds = new Map();
+  const kind = frame => {
+    const known = kinds.get(frame);
+    if (known !== undefined) return known;
+    const tile = byFrame.get(frame);
+    const key = tile ? `${tile.terrain} ${tile.mask}` : cornered.has(frame) ? `corners ${cornered.get(frame).join()}` : plain.has(frame) ? '' : null;
+    kinds.set(frame, key);
+    return key;
+  };
 
   // Animated tiles. In a sheet with terrain, which frames an animation takes is tileAnimations' rule, shared with the
   // Godot TileSet; which of them play is Tiled's own: a Tiled tile plays any list of frames, always looping, so every
@@ -162,15 +171,18 @@ export function tiledTileset(source, { oneShots = true } = {}) {
   // Probabilities: a tile's weight against the heaviest tile of its kind, which the Terrain Brush (and the stamp
   // brush's random mode) picks between.
   const weight = frame => frames[frame].tile?.weight ?? 1, heaviest = new Map();
-  for (const frame of tiled) heaviest.set(kind(frame), Math.max(heaviest.get(kind(frame)) ?? 1, weight(frame)));
+  for (const frame of tiled) {
+    const key = kind(frame);
+    heaviest.set(key, Math.max(heaviest.get(key) ?? 1, weight(frame)));
+  }
 
   const lines = ['<?xml version="1.0" encoding="UTF-8"?>',
     `<tileset version="${TILED_FORMAT}" name="${xml(source.title ?? source.name)}" tilewidth="${w}" tileheight="${h}"${separation ? ` spacing="${separation}"` : ''}${margin ? ` margin="${margin}"` : ''} tilecount="${columns * rows}" columns="${columns}">`,
     ` <image source="${xml(source.image ?? atlas.meta.image)}" width="${width}" height="${height}"/>`];
   const described = names.map(frame => [id(frame), frame]).sort((a, b) => a[0] - b[0]);
   for (const [tileId, frame] of described) {
-    const facts = frames[frame].tile ?? {}, isTile = kind(frame) !== null, inner = [];
-    const probability = isTile && !covered.has(frame) ? weight(frame) / heaviest.get(kind(frame)) : 1;
+    const facts = frames[frame].tile ?? {}, key = kind(frame), inner = [];
+    const probability = key !== null && !covered.has(frame) ? weight(frame) / heaviest.get(key) : 1;
     if (facts.oneWay) inner.push('  <properties>', '   <property name="oneWay" type="bool" value="true"/>', '  </properties>');
     if (facts.collision?.length) {
       inner.push('  <objectgroup draworder="index" id="2">');
