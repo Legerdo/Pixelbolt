@@ -1225,6 +1225,9 @@ const KEYPAD = { 7: [-1, -1], 8: [0, -1], 9: [1, -1], 4: [-1, 0], 6: [1, 0], 1: 
 const STEEP = { q: '7', w: '8', e: '9', a: '4', d: '6', z: '1', x: '2', c: '3' };
 const direction = ([x, y], lean) => { const across = x && y ? lean * Math.SQRT1_2 : lean; return Object.freeze([x * across, y * across, Math.sqrt(1 - lean * lean)]); };
 export const NORMAL_DIRECTIONS = Object.freeze({ 5: Object.freeze([0, 0, 1]), ...Object.fromEntries(Object.entries(KEYPAD).map(([key, way]) => [key, direction(way, 0.5)])), ...Object.fromEntries(Object.entries(STEEP).map(([key, digit]) => [key, direction(KEYPAD[digit], Math.sqrt(0.75))])) });
+// The first direction wins a tied score. Keep its three components together in palette order.
+const normalKeys = Object.keys(NORMAL_DIRECTIONS);
+const normalVectors = Float64Array.from(normalKeys.flatMap(key => NORMAL_DIRECTIONS[key]));
 const encodeNormal = vector => '#' + vector.map(v => Math.round((v + 1) * 127.5).toString(16).padStart(2, '0')).join('');
 
 // Derives a normal pass from a colour recipe's rendered frames: each separate shape is inflated from its silhouette
@@ -1306,7 +1309,7 @@ export function compileNormals(source) {
   const value = new Map();
   for (const ramp of project.ramps) ramp.forEach((key, i) => { const [r, g, b] = parseColor(key, project.palette); const id = `${r},${g},${b}`; if (!value.has(id)) value.set(id, i / (ramp.length - 1)); });
   const brightness = (data, at) => value.get(`${data[at]},${data[at + 1]},${data[at + 2]}`) ?? (0.2126 * data[at] + 0.7152 * data[at + 1] + 0.0722 * data[at + 2]) / 255;
-  const keys = Object.keys(NORMAL_DIRECTIONS), counts = Object.create(null);
+  const keys = normalKeys, counts = Object.create(null);
   const frames = project.frames.map((frame, index) => {
     const data = frame.data, solid = i => data[i * 4 + 3] > 0, wrap = spec.frames?.[index]?.wrap === true;
     // Chamfer distance to the nearest transparent pixel (3 per step, 4 per diagonal step), in two passes.
@@ -1403,7 +1406,10 @@ export function compileNormals(source) {
         // A cylinder never leans along its axis, at its cut ends least of all.
         const sx = source.axis === 'horizontal' ? 0 : gx, sy = source.axis === 'vertical' ? 0 : gy;
         let best = '5', score = -Infinity;
-        for (const key of keys) { const [nx, ny, nz] = NORMAL_DIRECTIONS[key], s = -sx * nx - sy * ny + nz; if (s > score) { score = s; best = key; } }
+        for (let k = 0, at = 0; k < keys.length; k++, at += 3) {
+          const s = -sx * normalVectors[at] - sy * normalVectors[at + 1] + normalVectors[at + 2];
+          if (s > score) { score = s; best = keys[k]; }
+        }
         row += best; counts[best] = (counts[best] ?? 0) + 1;
       }
       rows.push(row);

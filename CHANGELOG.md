@@ -14,6 +14,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - PNG and APNG encoders reuse the header for consecutive images of the same dimensions.
 - Body video sequences place fine-resolution frames directly into transparent PNG canvases. Scaled frames and opaque backgrounds share one scanline buffer per sequence.
 - Terrain templates draw only the centre tiles that appear in the finished template. Autotiles reuse the parsed terrain when calculating collision outlines.
+- Normal passes read direction vectors from one table when choosing the lighting direction of each pixel.
 - Masked waves skip phase and colour-band calculations outside the visible wave.
 - Autotile seam checks reuse template coordinates for cells with the same neighbour mask.
 - Contact sheets blend stacked frames into one buffer per composite and copy tiled backdrops by row. Revision comparisons count adjacent pixels with the same colour change together.
