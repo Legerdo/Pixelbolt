@@ -1118,6 +1118,11 @@ function nameIndex(namer) {
   };
 }
 
+// Word equality compares all four bytes independent of native byte order. An unaligned
+// view or an ordinary array keeps the byte-wise path.
+const pixelWords = data => (data instanceof Uint8Array || data instanceof Uint8ClampedArray) && data.byteOffset % 4 === 0 && data.byteLength % 4 === 0
+  ? new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4) : null;
+
 // Compares two rendered revisions, matching frames by name, so a patch can report every visible effect.
 export function compareProjects(before, after, { imageWhenUnchanged = false } = {}) {
   const { width, height } = after, resized = before.width !== width || before.height !== height;
@@ -1133,12 +1138,23 @@ export function compareProjects(before, after, { imageWhenUnchanged = false } = 
     // Each colour is named once and each pair of names counted under a number, in the order pairs first appear, so a
     // still whose every pixel changes costs a few array reads a pixel instead of two lookups, a string and a map entry.
     const changes = [], transitions = new Map(), { data } = frame, was = old.data;
-    for (let y = 0, at = 0; y < height; y++) for (let x = 0; x < width; x++, at += 4) {
+    const oldWords = pixelWords(was), newWords = pixelWords(data);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x, at = i * 4;
       if ((data[at] === was[at] && data[at + 1] === was[at + 1] && data[at + 2] === was[at + 2] && data[at + 3] === was[at + 3]) || (!data[at + 3] && !was[at + 3])) continue;
       const from = names.index(was, at), to = names.index(data, at), pair = from * NAME_PAIRS + to;
-      pixels++; if (x < left) left = x; if (y < top) top = y; if (x > right) right = x; bottom = y;
-      if (changes.length < 16) changes.push({ x, y, from: names.chars[from], to: names.chars[to] });
-      transitions.set(pair, (transitions.get(pair) ?? 0) + 1);
+      // A run of the same two RGBA values has one transition. Its reported coordinates
+      // and the first sixteen individual changes still follow the original row scan.
+      let end = x + 1;
+      if (oldWords && newWords) {
+        const fromWord = oldWords[i], toWord = newWords[i], row = y * width;
+        while (end < width && oldWords[row + end] === fromWord && newWords[row + end] === toWord) end++;
+      }
+      const count = end - x;
+      pixels += count; if (x < left) left = x; if (y < top) top = y; if (end - 1 > right) right = end - 1; bottom = y;
+      for (let column = x; column < end && changes.length < 16; column++) changes.push({ x: column, y, from: names.chars[from], to: names.chars[to] });
+      transitions.set(pair, (transitions.get(pair) ?? 0) + count);
+      x = end - 1;
     }
     if (!pixels) { unchanged.push(frame.name); continue; }
     const box = { x: left, y: top, w: right - left + 1, h: bottom - top + 1 };

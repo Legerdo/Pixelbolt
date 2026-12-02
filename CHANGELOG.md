@@ -14,7 +14,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Terrain templates draw only the centre tiles that appear in the finished template.
 - Masked waves skip phase and colour-band calculations outside the visible wave.
 - Autotile seam checks reuse template coordinates for cells with the same neighbour mask.
-- Contact sheets blend stacked frames into one buffer per composite and copy tiled backdrops by row.
+- Contact sheets blend stacked frames into one buffer per composite and copy tiled backdrops by row. Revision comparisons count adjacent pixels with the same colour change together.
 - Tidewatch's exported game uses the original offline player's craft and autotile modules.
 - Fluid, body and lighting effects build cropped palette rows in a reusable buffer, reducing peak memory for large animations.
 - Stacked contact sheets measure candidate layouts before drawing the sheets that fit.
