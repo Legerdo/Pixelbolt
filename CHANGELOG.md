@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Tidewatch's exported game uses the original offline player's craft and autotile modules.
 - Fluid, body and lighting effects build cropped palette rows in a reusable buffer, reducing peak memory for large animations.
 - Stacked contact sheets measure candidate layouts before drawing the sheets that fit.
 - Showcase and fluid-body tests reuse the same compiled examples for GIF, pixel and motion checks. Fluid tests check palette membership directly from the RGB bytes.

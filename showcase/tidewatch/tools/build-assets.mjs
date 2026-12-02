@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { renderProject, buildAtlas, encodePNG, encodeAPNG, inspectProject, scalePixels, decodePNG, resolveReferences } from '../../../src/index.js';
 import { root } from './common.mjs';
+import { readTar } from '../../../src/tar.js';
 
 const RECIPES = ['water', 'shore', 'grass', 'dock', 'props', 'flora', 'rocks', 'lighthouse', 'lighthouse-normal', 'lighthouse-emissive',
   'cottage', 'cottage-normal', 'cottage-emissive', 'lamp', 'lamp-normal', 'lamp-emissive', 'boat', 'keeper', 'crab', 'jelly', 'gull',
@@ -53,7 +54,11 @@ for (const name of RECIPES) {
 emit(path.join(out, 'font.map.json'), readFileSync(path.join(root, 'art/recipes/font.map.json')));
 // The game server only serves game/, so the Pixelbolt modules the game imports are copied beside its code
 // (autotile.js imports craft.js).
-for (const module of ['runtime.js', 'autotile.js', 'craft.js']) emit(path.join(root, 'game/src/pixelforge', module), readFileSync(new URL(`../../../src/${module}`, import.meta.url)));
+// The shipped game's helpers use the same pinned bytes as an exported offline scene.
+const player = readTar(readFileSync(new URL('../../../studio/scene-preview.tar', import.meta.url)));
+const modules = path.join(root, 'game/src/pixelforge');
+emit(path.join(modules, 'runtime.js'), readFileSync(new URL('../../../src/runtime.js', import.meta.url)));
+for (const name of ['autotile.js', 'craft.js']) emit(path.join(modules, name), player.get(`src/${name}`).read());
 emit(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 if (check) { console.log(differing.length ? `Out of date:\n${differing.join('\n')}` : 'All exported assets match their recipes.'); process.exitCode = differing.length ? 1 : 0; }
 else console.log(`Wrote ${written} files for ${RECIPES.length} recipes.`);

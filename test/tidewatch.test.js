@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { renderProject, compilePoses, compileAutotile, compileEffects, resolveReferences, neighbourMask, BLOB_MASKS } from '../src/index.js';
@@ -51,6 +52,15 @@ test('Tidewatch: particle effects keep the animations, anchor and hand-drawn fra
 test('Tidewatch: exported game atlases match the recipes byte for byte', () => {
   const output = execFileSync(process.execPath, ['showcase/tidewatch/tools/build-assets.mjs', '--check'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
   assert.match(output, /All exported assets match their recipes/);
+  const hashes = {
+    'runtime.js': 'a1068627b5dc6d7540e4d46a1547a6735da77b37df7db63202c23054a18e0132',
+    'craft.js': 'b58f0d7a1d41ddffdd954ff89ec3629f10ba462791330aab8a84f0030d206eab',
+    'autotile.js': '43f7fbd9195522d3e0a95abaa52c3a47dbbc5f3dd7c6c34d4624f09593029d38',
+  };
+  for (const [file, hash] of Object.entries(hashes)) {
+    const bytes = readFileSync(new URL(`../showcase/tidewatch/game/src/pixelforge/${file}`, import.meta.url));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), hash, file);
+  }
 });
 
 test('Tidewatch: material passes stay aligned with their colour recipes', async () => {
