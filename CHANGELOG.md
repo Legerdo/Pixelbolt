@@ -8,6 +8,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 - Particle effects reuse the colours for repeated whole-symbol tints while keeping each stamp independently editable.
 - Powder compilation builds each palette row in one buffer, reducing memory use for long clips.
+- The preset catalog ships measured facts for the exact engine and example sources. Edited sources are measured on demand.
 - Preset catalog workers collect short-lived objects sooner to reduce peak memory during a listing.
 - Body video sequences place fine-resolution frames directly into transparent PNG canvases.
 - Terrain templates draw only the centre tiles that appear in the finished template.

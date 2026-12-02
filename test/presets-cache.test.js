@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, readFile, writeFile, readdir, cp, utimes, appendFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -25,7 +26,10 @@ const SMALL = ['bouncing-pixel', 'coin', 'holy-spells', 'interference', 'smoke-p
 const smallPackage = async dir => {
   const pkg = path.join(dir, 'pkg'), entries = await presetEntries(), picked = entries.filter(entry => SMALL.includes(entry.name));
   for (const kind of new Set(entries.map(entry => entry.kind))) if (!picked.some(entry => entry.kind === kind)) picked.push(entries.find(entry => entry.kind === kind));
-  for (const part of ['src', 'package.json', 'studio/effects-controls.js', 'studio/fluid-controls.js', 'studio/powder-controls.js']) await cp(path.join(root, part), path.join(pkg, part), { recursive: true });
+  // Exercise real cache misses in the fixture; the shipped-facts test installs its own index.
+  for (const part of ['src', 'package.json', 'studio/effects-controls.js', 'studio/fluid-controls.js', 'studio/powder-controls.js']) {
+    await cp(path.join(root, part), path.join(pkg, part), { recursive: true, filter: file => path.basename(file) !== 'preset-facts.json' });
+  }
   for (const entry of picked) for (const file of [`examples/${entry.file}`, ...(await loadPreset(entry)).inlined]) await cp(path.join(root, file), path.join(pkg, file));
   return { pkg, ...await import(pathToFileURL(path.join(pkg, 'src', 'presets.js')).href) };
 };
@@ -179,4 +183,53 @@ test('a listing past its budget still measures one preset, with worker threads a
     assert.equal(measured(listing).length >= 1, true, `concurrency ${concurrency}`);
     assert.equal(Object.keys(JSON.parse(await readFile(await cacheFile(dir), 'utf8'))).length, measured(listing).length, `concurrency ${concurrency}: cached`);
   }
+});
+
+
+test('the first listing uses intact shipped facts only for the matching engine and resolved source', async t => {
+  const { pkg, listPresets } = await small(t);
+  const dir = await temp(t), file = path.join(pkg, 'src/preset-facts.json');
+  const coinFile = path.join(pkg, 'examples/coin.json'), source = JSON.parse(await readFile(coinFile, 'utf8'));
+  const list = options => listPresets({ budget: Infinity, only: entry => entry.name === 'coin', ...options });
+  const actual = (await list()).presets[0];
+  // A disk-cache miss and one actual compile give the engine and resolved-source identities.
+  await listPresets({ budget: Infinity, cache: dir, concurrency: 1 });
+  const cached = await cacheFile(dir), facts = JSON.parse(await readFile(cached, 'utf8'));
+  const coin = Object.values(facts).find(entry => JSON.stringify(entry) === JSON.stringify(factsOf(actual)));
+  assert.ok(coin);
+  coin.size = 'shipped measurement';
+  const index = { engine: path.basename(cached, '.json'), checksum: createHash('sha256').update(JSON.stringify(facts)).digest('hex'), facts };
+  await writeFile(file, JSON.stringify(index));
+  for (const concurrency of [1, 4]) {
+    let early;
+    const [entry] = (await list({ concurrency, onCatalog: listing => { early = listing; } })).presets;
+    assert.equal(entry.size, coin.size);
+    assert.equal(early.presets[0].unmeasured, true);
+    entry.animations.changed = 'local edit';
+    const [again] = (await list({ concurrency })).presets;
+    assert.equal(again.size, coin.size);
+    assert.deepEqual(again.animations, actual.animations);
+  }
+  const supervised = () => listPresets({
+    only: entry => entry.name === 'coin' || entry.name === 'interference',
+    budget: Infinity, concurrency: 4, onCatalog: listing => {
+      assert.equal(listing.presets.length, 2);
+      assert.ok(listing.presets.every(entry => entry.unmeasured));
+    }
+  });
+  assert.equal((await supervised()).presets.find(entry => entry.name === 'coin').size, coin.size);
+  assert.equal((await list({ budget: -1 })).presets[0].unmeasured, true);
+  await writeFile(file, JSON.stringify({ ...index, checksum: 'damaged' }));
+  assert.deepEqual((await list()).presets[0], actual);
+  await writeFile(file, JSON.stringify(index));
+  await writeFile(coinFile, JSON.stringify({ ...source, width: source.width + 1 }));
+  assert.equal((await list()).presets[0].size, `${source.width + 1}x${source.height}`);
+  assert.equal((await supervised()).presets.find(entry => entry.name === 'coin').size, `${source.width + 1}x${source.height}`);
+  await writeFile(coinFile, JSON.stringify(source));
+  const engineFile = path.join(pkg, 'src/craft.js');
+  const original = await readFile(engineFile, 'utf8');
+  await writeFile(engineFile, original.replace(/\r?\n/g, '\r\n'));
+  assert.equal((await list()).presets[0].size, coin.size, 'packaging normalizes line endings');
+  await appendFile(engineFile, '\n// changed under the running engine\n');
+  assert.deepEqual((await list()).presets[0], actual);
 });

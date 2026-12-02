@@ -3,7 +3,8 @@
 // top-level examples/*.fluid.json, *.fx.json, *.wave.json, *.crystal.json, *.powder.json, *.bodies.json or *.poses.json source, or a
 // plain recipe whose animations all loop (a coin spin, a flickering ember) and that no source there compiles to. Titles
 // and notes come from the Fluid, Effects and Powder labs' lists where those have one; anything else is described from its own
-// name and animations. A shipped scene's stills and normal maps also resolve by exact filename.
+// name and animations. A listing reuses shipped measurements only for the same engine and resolved source.
+// A shipped scene's stills and normal maps also resolve by exact filename.
 import { readdir, readFile, writeFile, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -232,24 +233,28 @@ function about(entry, source, animations) {
 
 // One line of facts per preset, from compiling it: what an agent compares with the request before picking one.
 // Everything but the name, kind and file depends only on the engine and the preset's resolved source, so a cache
-// (`store`, from openCache) keeps those facts under a key of both, and `fresh` says they were measured this time.
+// (`store`, from openCache) keeps those facts under a key of both, and `fresh` marks facts to add to the local cache.
 // With `measuring` false (past the listing's budget) only cached facts are used; `summary` is null without them.
 const FACTS = ['for', 'size', 'frames', 'plays', 'colors', 'animations', 'moreAnimations'];
 const isFacts = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => FACTS.includes(key))
   && typeof value.for === 'string' && typeof value.size === 'string' && Number.isInteger(value.frames) && typeof value.plays === 'string'
   && Number.isInteger(value.colors) && value.animations !== null && typeof value.animations === 'object' && !Array.isArray(value.animations);
-async function summarize(entry, store, measuring) {
-  const { source, id, known } = await prepare(entry, store), hit = known !== undefined;
+async function summarize(entry, store, measuring, shipped) {
+  const { source, id, known, included } = await prepare(entry, store, shipped), hit = known !== undefined;
   if (!hit && !measuring) return { summary: null };
-  const facts = hit ? known : measurePreset(entry, source);
+  const facts = known ?? included ?? measurePreset(entry, source);
   return { summary: { name: entry.name, kind: entry.kind, file: `examples/${entry.file}`, ...facts }, id, facts, fresh: !hit };
 }
-async function prepare(entry, store) {
-  const { source } = await loadPreset(entry), id = store?.key(entry, source), known = id === undefined ? undefined : store.cached[id];
-  return { source, id, known: isFacts(known) ? known : undefined };
+async function prepare(entry, store, shipped) {
+  const { source } = await loadPreset(entry);
+  const id = store || shipped ? factsKey(entry, source) : undefined;
+  const known = store?.cached[id], included = shipped?.[id];
+  return { source, id, known: isFacts(known) ? known : undefined, included: isFacts(included) ? included : undefined };
 }
 // Shared with the pool's worker entry point; it returns facts only, never rendered frames.
-export function measurePreset(entry, source) {
+export function measurePreset(entry, source, indexed) {
+  // The supervised worker verifies its own resolved input before returning packaged measurements.
+  if (indexed && indexed.id === factsKey(entry, source) && isFacts(indexed.facts)) return indexed.facts;
   const recipe = compilePreset(source).recipe, project = renderProject(recipe), colors = new Set();
   for (const frame of project.frames) for (let i = 0; i < frame.data.length; i += 4) if (frame.data[i + 3]) colors.add(((frame.data[i] << 24) | (frame.data[i + 1] << 16) | (frame.data[i + 2] << 8) | frame.data[i + 3]) >>> 0);
   const animations = Object.entries(project.animations), shown = animations.slice(0, 12);
@@ -262,20 +267,48 @@ export function measurePreset(entry, source) {
 }
 
 // The engine a listing is measured with: the package version and every file that can change a preset's facts (the
-// compilers and renderer in src/, and the labs' lists the titles come from), so a cache never outlives an engine
+// compilers and renderer in src/, excluding the Studio HTTP server that the MCP bundle omits, and the labs' lists the titles come from), so a cache never outlives an engine
 // change, released or not. It is hashed when this module loads, which is when the running code was read, and again for
 // each listing: if the files changed since (an update under a running server), this process runs the old code, so it
 // neither reads nor writes the cache. Null when the files can't be read, which turns the cache off.
 const ENGINE_FILES = [new URL('../package.json', import.meta.url), new URL('../studio/effects-controls.js', import.meta.url), new URL('../studio/fluid-controls.js', import.meta.url), new URL('../studio/powder-controls.js', import.meta.url)];
 async function engineFingerprint() {
   try {
-    const src = fileURLToPath(new URL('./', import.meta.url)), files = (await readdir(src)).filter(name => name.endsWith('.js')).sort().map(name => path.join(src, name));
+    const src = fileURLToPath(new URL('./', import.meta.url)), files = (await readdir(src)).filter(name => name.endsWith('.js') && name !== 'server.js').sort().map(name => path.join(src, name));
     const hash = createHash('sha256');
-    for (const file of [...ENGINE_FILES.map(url => fileURLToPath(url)), ...files]) hash.update(`${path.basename(file)}\0`).update(await readFile(file)).update('\0');
+    for (const file of [...ENGINE_FILES.map(url => fileURLToPath(url)), ...files]) {
+      // MCP bundles store LF text even when the source checkout uses CRLF.
+      const bytes = await readFile(file);
+      const content = bytes.includes(13) ? bytes.toString('utf8').replace(/\r\n/g, '\n') : bytes;
+      hash.update(`${path.basename(file)}\0`).update(content).update('\0');
+    }
     return hash.digest('hex');
   } catch { return null; }
 }
 const LOADED_ENGINE = engineFingerprint();
+const digest = text => createHash('sha256').update(text).digest('hex');
+const factsKey = (entry, source) => digest(JSON.stringify([entry.kind, entry.base, source]));
+
+// The generator always compiles and renders the actual files, even when a previous index is installed.
+export async function buildPresetFacts() {
+  const engine = await LOADED_ENGINE, facts = {};
+  for (const entry of await presetEntries()) {
+    const { source } = await loadPreset(entry);
+    facts[factsKey(entry, source)] = measurePreset(entry, source);
+  }
+  if (!engine || engine !== await engineFingerprint()) throw new Error('The preset engine changed or could not be read. Run the generator again.');
+  return { engine, checksum: digest(JSON.stringify(facts)), facts };
+}
+
+// Reuse the measurements shipped with this engine for exactly the resolved sources they describe.
+// An edited source or engine still takes the normal measurement path. Each listing owns its returned facts.
+async function shippedFacts(fingerprint) {
+  if (!fingerprint) return;
+  try {
+    const { engine, checksum, facts } = JSON.parse(await readFile(new URL('./preset-facts.json', import.meta.url), 'utf8'));
+    if (engine === fingerprint && isObject(facts) && checksum === digest(JSON.stringify(facts))) return facts;
+  } catch { /* An installation without shipped facts measures the sources itself. */ }
+}
 
 // The cache a listing reads and writes in `directory` (the MCP server's export directory gives `.presets` in it): one
 // JSON file per engine, mapping a hash of each preset's resolved source to its facts. A missing or damaged file is
@@ -283,13 +316,11 @@ const LOADED_ENGINE = engineFingerprint();
 // never read half a file, and the folder keeps the newest few engines' files (two versions sharing a directory both
 // stay warm). Undefined when the engine changed under this process or can't be read: the listing then measures.
 const KEEP_ENGINES = 3, STALE_TEMP_MS = 3600000;
-async function openCache(directory) {
-  const fingerprint = await LOADED_ENGINE;
-  if (fingerprint === null || fingerprint !== await engineFingerprint()) return undefined;
+async function openCache(directory, fingerprint) {
+  if (!fingerprint) return undefined;
   const file = path.join(directory, `${fingerprint}.json`);
   let cached = {};
   try { const read = JSON.parse(await readFile(file, 'utf8')); if (read && typeof read === 'object' && !Array.isArray(read)) cached = read; } catch { /* measured afresh */ }
-  const key = (entry, source) => createHash('sha256').update(JSON.stringify([entry.kind, entry.base, source])).digest('hex');
   async function save(entries) {
     // Only inside a folder that already exists (the server's export directory), so a listing alone, which pixel_help
     // gives, never creates the output folder in a user's project. It still writes there, so pixel_help isn't
@@ -306,7 +337,7 @@ async function openCache(directory) {
     }
     for (const { full } of engines.sort((a, b) => b.time - a.time).slice(KEEP_ENGINES - 1)) await rm(full, { force: true });
   }
-  return { key, cached, save };
+  return { cached, save };
 }
 
 const unmeasuredPreset = entry => ({ name: entry.name, kind: entry.kind, file: `examples/${entry.file}`, unmeasured: true });
@@ -317,7 +348,7 @@ function presetListing(presets) {
 }
 
 // The whole listing. A preset that fails to compile is listed with its error, so one broken file hides nothing else.
-// Measuring compiles every preset; past `budget` milliseconds (a slow machine, a growing folder) the rest are listed by
+// A preset whose engine and source match the shipped measurements needs no compilation. Past `budget` milliseconds (a slow machine, a growing folder) the rest are listed by
 // name, kind and file only, so the call stays well inside the MCP server's time limit. With `cache`, a folder, each
 // preset is measured once per engine and source, and later listings read its facts from there, past the budget too.
 // The cache only ever saves time: when it can't be read or written, the listing measures as it would without it.
@@ -327,7 +358,13 @@ function presetListing(presets) {
 export async function listPresets({ budget = 20000, cache, only, onCatalog, concurrency = Math.max(1, Math.min(8, availableParallelism() - 1)) } = {}) {
   if (!Number.isInteger(concurrency) || concurrency < 1) throw new RangeError('concurrency must be a positive integer');
   concurrency = Math.min(concurrency, Math.max(1, Math.min(8, availableParallelism() - 1)));
-  const presets = [], store = cache === undefined ? undefined : await openCache(cache).catch(() => undefined), kept = {};
+  const loaded = cache !== undefined || budget > 0 ? await LOADED_ENGINE : null;
+  const fingerprint = loaded && loaded === await engineFingerprint() ? loaded : null;
+  const [store, shipped] = await Promise.all([
+    cache === undefined ? undefined : openCache(cache, fingerprint).catch(() => undefined),
+    budget > 0 ? shippedFacts(fingerprint) : undefined
+  ]);
+  const presets = [], kept = {};
   // Start the budget after setup (hashing the engine, reading the folder); source resolution and worker startup
   // count toward it, and only work already in flight can finish past it.
   const entries = only ? (await presetEntries()).filter(only) : await presetEntries(), start = Date.now();
@@ -336,12 +373,12 @@ export async function listPresets({ budget = 20000, cache, only, onCatalog, conc
   // its inclusive clock check can admit the first preset before loading it. Pool preparation would lose that turn.
   // Both paths gather facts and save in preset order.
   // MCP records the names and cached facts before any compilation, including on a single-core host.
-  const parallel = budget > 0 && (concurrency > 1 || onCatalog) ? await parallelSummaries(entries, store, start + budget, concurrency, onCatalog) : null;
+  const parallel = budget > 0 && (concurrency > 1 || onCatalog) ? await parallelSummaries(entries, store, start + budget, concurrency, onCatalog, shipped) : null;
   let added = 0;
   for (const [index, entry] of entries.entries()) {
     const measuring = Date.now() - start <= budget;
     try {
-      const result = parallel ? parallel[index] : await summarize(entry, store, measuring);
+      const result = parallel ? parallel[index] : await summarize(entry, store, measuring, shipped);
       if (result.error !== undefined) { presets.push({ name: entry.name, kind: entry.kind, file: `examples/${entry.file}`, error: result.error }); continue; }
       const { summary, id, facts, fresh } = result;
       if (!summary) { presets.push(unmeasuredPreset(entry)); continue; }
@@ -423,22 +460,22 @@ export function findListing(listing, query, where = 'find', all = listing.preset
   return { guide: FIND_NOTE, presets: Object.fromEntries(found.map(entry => [entry.name, lines[entry.name]])), ...(also && { also: `Kinds of preset those words also name: ${also}.` }), ...(listing.note && { note: listing.note }) };
 }
 
-async function parallelSummaries(entries, store, deadline, concurrency, onCatalog) {
+async function parallelSummaries(entries, store, deadline, concurrency, onCatalog, shipped) {
   const results = new Array(entries.length), jobs = [];
   const summary = (entry, facts) => ({ name: entry.name, kind: entry.kind, file: `examples/${entry.file}`, ...facts });
   for (const [index, entry] of entries.entries()) {
     results[index] = { summary: null };
     try {
-      const { source, id, known } = await prepare(entry, store);
+      const { source, id, known, included } = await prepare(entry, store, shipped);
       if (known !== undefined) results[index] = { summary: summary(entry, known), id, facts: known, fresh: false };
-      else jobs.push({ index, entry, source, id });
+      else jobs.push({ index, entry, source, id, included });
     } catch (error) {
       // Defer read/resolve errors to their turn too: past the budget they are unmeasured, as in the serial path.
       jobs.push({ index, entry, error: error.message });
     }
   }
   onCatalog?.(presetListing(entries.map((entry, index) => results[index].summary ?? unmeasuredPreset(entry))));
-  const measured = await measurePresets(jobs, { concurrency, deadline }, measurePreset);
+  const measured = await measurePresets(jobs, { concurrency, deadline, supervised: Boolean(onCatalog) }, measurePreset);
   for (const [at, result] of measured.entries()) {
     const { index, entry, id } = jobs[at];
     if (result?.facts) results[index] = { summary: summary(entry, result.facts), id, facts: result.facts, fresh: true };

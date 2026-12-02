@@ -533,6 +533,7 @@ test('MCPB builds are byte-identical, including across CRLF and LF checkouts', a
   const files = readZip(build.bytes);
   assert.ok(files.has('bin/pixelbolt.js'));
   assert.ok(files.has('bin/pixelforge.js'));
+  assert.deepEqual(files.get('src/preset-facts.json').read(), await readFile(path.join(root, 'src/preset-facts.json')));
   assert.ok(files.has('studio/scene-player.js'));
   assert.deepEqual(files.get('studio/scene-preview.tar').read(), await readFile(path.join(root, 'studio/scene-preview.tar')));
   for (const file of ['src/mcp-app.js', 'src/mcp-app-model.js', 'src/mcp-preview.js']) assert.ok(files.has(file), file);
@@ -552,6 +553,14 @@ test('the bundle carries every preset, so its presets topics and pixel_compile p
   const bundled = await import(pathToFileURL(path.join(base, 'src/presets.js')).href);
   const shipped = await import('../src/presets.js');
   assert.deepEqual((await bundled.presetEntries()).map(entry => entry.file), (await shipped.presetEntries()).map(entry => entry.file));
+  // With no measurement budget, only the exact engine and resolved-source hashes can retrieve these facts.
+  const { engine, facts } = JSON.parse(await readFile(path.join(base, 'src/preset-facts.json'), 'utf8'));
+  const cache = path.join(temp, 'bundled-preset-cache');
+  await mkdir(cache);
+  await writeJSON(path.join(cache, `${engine}.json`), facts);
+  const listing = await bundled.listPresets({ cache, budget: -1 });
+  assert.equal(listing.presets.length, Object.keys(facts).length);
+  assert.ok(listing.presets.every(preset => preset.frames > 0 && !preset.error));
   // Every preset that names another file compiles from the bundle as it does here (the bundle ships only top-level
   // examples), and so does a self-contained one.
   for (const entry of await shipped.presetEntries()) {
