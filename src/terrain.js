@@ -248,27 +248,40 @@ export function terrainTemplate(terrain, { tile, palette, mode: setMode = 'blob'
 // Joins are found once on a 4-pixel template (2-pixel quarters) and scaled to the real tile.
 const SMALL = 4;
 function findJoins(mode) {
-  const found = new Map();
+  const found = new Map(), geometry = new Map();
+  // The windows repeat the same masks. Their four template quarters depend only on the mask.
+  const quarters = mask => {
+    if (!geometry.has(mask)) {
+      const pieces = Object.entries(tilePieces(mode, mask));
+      geometry.set(mask, Object.fromEntries(pieces.map(([position, piece]) =>
+        [position, piece && templatePiece(SMALL, piece.from, piece.piece)])));
+    }
+    return geometry.get(mask);
+  };
   const add = (axis, first, second, across, mask) => {
     if (!first || !second) return;
     const key = `${axis}:${first.join(',')}|${second.join(',')}|${across}`;
-    if (!found.has(key)) found.set(key, { axis, first, second, across, masks: new Set() });
+    if (!found.has(key)) found.set(key, { axis, first: [...first], second: [...second], across, masks: new Set() });
     found.get(key).masks.add(mask);
   };
   // A window of 4×3 cells (3×4 for joins down the page) holds every neighbour the examined joins depend on: those
   // inside cell (1, 1), and those between it and the cell after it. A corner tile depends on the four cells around
   // it, so 3×2 cells hold the tile on the top-left corner of cell (1, 1) and the one after it.
   const corner = mode === 'corner', [across, down] = corner ? [3, 2] : [4, 3];
-  for (const axis of ['x', 'y']) for (let bits = 0; bits < 1 << (across * down); bits++) {
-    const filled = (cx, cy) => { const [i, j] = axis === 'x' ? [cx, cy] : [cy, cx]; return i >= 0 && i < across && j >= 0 && j < down && ((bits >> (j * across + i)) & 1) === 1; };
-    if (!corner && !filled(1, 1)) continue;
-    const maskOf = (cx, cy) => neighbourMask(mode, (dx, dy) => filled(cx + dx, cy + dy));
-    // A quarter's template corner, or null for one that draws nothing.
-    const source = (cx, cy, quarter) => { const piece = tilePieces(mode, maskOf(cx, cy))[quarter]; return piece && templatePiece(SMALL, piece.from, piece.piece); };
-    const mask = maskOf(1, 1), next = axis === 'x' ? [2, 1] : [1, 2];
+  for (const axis of ['x', 'y']) {
+    const next = axis === 'x' ? [2, 1] : [1, 2];
     const pairs = axis === 'x' ? { within: [['tl', 'tr'], ['bl', 'br']], between: [['tr', 'tl'], ['br', 'bl']] } : { within: [['tl', 'bl'], ['tr', 'br']], between: [['bl', 'tl'], ['br', 'tr']] };
-    for (const [first, second] of pairs.within) add(axis, source(1, 1, first), source(1, 1, second), false, mask);
-    if (corner || filled(...next)) for (const [first, second] of pairs.between) add(axis, source(1, 1, first), source(...next, second), true, mask);
+    for (let bits = 0; bits < 1 << (across * down); bits++) {
+      const filled = (cx, cy) => { const [i, j] = axis === 'x' ? [cx, cy] : [cy, cx]; return i >= 0 && i < across && j >= 0 && j < down && ((bits >> (j * across + i)) & 1) === 1; };
+      if (!corner && !filled(1, 1)) continue;
+      const maskOf = (cx, cy) => neighbourMask(mode, (dx, dy) => filled(cx + dx, cy + dy));
+      const mask = maskOf(1, 1), here = quarters(mask);
+      for (const [first, second] of pairs.within) add(axis, here[first], here[second], false, mask);
+      if (corner || filled(...next)) {
+        const there = quarters(maskOf(...next));
+        for (const [first, second] of pairs.between) add(axis, here[first], there[second], true, mask);
+      }
+    }
   }
   return [...found.values()].map(join => ({ ...join, masks: [...join.masks].sort((a, b) => a - b) }));
 }
