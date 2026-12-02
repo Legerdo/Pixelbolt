@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Showcase and fluid-body tests reuse the same compiled examples for GIF, pixel and motion checks.
 - Gas pressure sweeps reuse the updated left cell and read zero pressure directly from inactive cells. Each row keeps the original arithmetic order.
 - FX compiles up to 84,000 simulated particle drawing operations across its effects. A shared-limit refusal checks the suggested frame counts against the whole source.
 

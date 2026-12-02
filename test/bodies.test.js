@@ -139,10 +139,10 @@ test('the work estimate counts the obstacle faces near each body and the pixels 
 // That every rigid-body preset says what it shows before what it is made of is held on the presets listing itself, in
 // presets.test.js, which measures every preset already.
 golden.test('every rigid-body example compiles to its golden recipe and draws only palette keys', async () => {
-  for (const name of BODIES_SHOWCASE) {
-    const source = await example(name);
+  const inspected = [];
+  const { files } = await buildBodiesGIFs({}, (name, source, { recipe }) => {
+    inspected.push(name);
     assert.deepEqual(source, JSON.parse(JSON.stringify(bodiesPresets[name])), `examples/${name}.bodies.json is stale; run node scripts/generate-examples.js`);
-    const { recipe } = compileBodies(source);
     golden.equal(name, sha(recipe), { recipe, note: 'Rebuild the GIFs too: npm run art:bodies -- --force.' });
     const keys = new Set(Object.keys(source.palette));
     for (const frame of recipe.frames) for (const op of frame.ops ?? []) {
@@ -151,8 +151,8 @@ golden.test('every rigid-body example compiles to its golden recipe and draws on
       if (op.op === 'grid') for (const row of op.rows) for (const char of row) assert.ok(char === '.' || keys.has(char), `${name} ${frame.name} draws ${char}`);
     }
     renderProject(recipe);
-  }
-  const { files } = await buildBodiesGIFs();
+  });
+  assert.deepEqual(inspected, BODIES_SHOWCASE);
   for (const [file, bytes] of files) assert.ok(bytes.equals(await readFile(path.join(root, file))), `${file} is stale; run node showcase/bodies/build.mjs --force`);
 });
 

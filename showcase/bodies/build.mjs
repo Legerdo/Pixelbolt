@@ -10,11 +10,18 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 export const BODIES_SHOWCASE = ['ring-escape', 'bouncing-pixel', 'spinning-hoop', 'crate-topple', 'territory', 'blade-bloom', 'crate-smash', 'rope-bridge', 'wrecking-ball', 'lantern', 'ragdoll', 'flag', 'banner', 'cape'];
 const BACKDROP = [38, 42, 61, 255], SCALE = 4, HOLD = 800;
 
-// One GIF per example: `recipes` may hand in recipes compiled elsewhere (the tests), keyed by example name.
-export async function buildBodiesGIFs(recipes = {}) {
+// Recipes supplied by name are ready to draw. For every example read from disk, onCompile receives
+// the source and its compiled result before the GIF is drawn.
+export async function buildBodiesGIFs(recipes = {}, onCompile) {
   const files = new Map(), report = [];
   for (const name of BODIES_SHOWCASE) {
-    const recipe = recipes[name] ?? compileBodies(JSON.parse(await readFile(path.join(root, 'examples', `${name}.bodies.json`), 'utf8'))).recipe;
+    let recipe = recipes[name];
+    if (recipe == null) {
+      const source = JSON.parse(await readFile(path.join(root, 'examples', `${name}.bodies.json`), 'utf8'));
+      const compiled = compileBodies(source);
+      onCompile?.(name, source, compiled);
+      recipe = compiled.recipe;
+    }
     const project = renderProject(recipe), [animation] = Object.values(project.animations);
     const frames = animation.frames.map((index, position) => ({ data: project.frames[index].data, duration: project.frames[index].duration + (position === animation.frames.length - 1 && !animation.loop ? HOLD : 0) }));
     // A source drawn finer than its pixels (subpixels) is enlarged less, so its world's pixels stay about SCALE across.

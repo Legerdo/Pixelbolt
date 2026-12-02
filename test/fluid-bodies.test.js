@@ -13,10 +13,17 @@ const pool = (bodies, extra = {}) => ({ format: 'pixelforge-fluid', version: 1, 
   effects: { pool: { kind: 'liquid', frames: 100, duration: 50, seed: 3, walls: ['left', 'right', 'bottom'], flip: 0.3, drag: 0.05, fill: [{ x: 0, y: 24, w: 48, h: 16 }], emitters: [],
     look: [{ field: 'density', colors: ['b'], thresholds: [0.5], dither: 0 }], bodies, ...extra } } });
 const refused = (source, where, pattern) => assert.throws(() => compileFluid(source), error => error instanceof PixelError && error.path === where && pattern.test(error.message), where);
+// Several assertions inspect different parts of the same shipped simulation. Keep its complete result
+// in this test process. Sources edited by a test and live runners still start from scratch.
+const compiledPresets = new Map();
+function compiledPreset(name) {
+  if (!compiledPresets.has(name)) compiledPresets.set(name, compileFluid(fluidBodyPresets[name]));
+  return compiledPresets.get(name);
+}
 const paths = source => Object.values(compileFluid(source).metadata.effects)[0].bodies.paths;
 // How many pixels of the given colours change from each frame to the next, from frame `from` on.
-const changes = (source, keys, from) => {
-  const project = renderProject(compileFluid(source).recipe), [animation] = Object.values(project.animations);
+const changes = (source, keys, from, recipe = compileFluid(source).recipe) => {
+  const project = renderProject(recipe), [animation] = Object.values(project.animations);
   const colours = keys.split('').map(key => parseColor(source.palette[key]).slice(0, 3).join());
   const mask = f => { const d = project.frames[animation.frames[f]].data, s = new Set(); for (let i = 0; i < d.length; i += 4) if (colours.includes(`${d[i]},${d[i + 1]},${d[i + 2]}`)) s.add(i); return s; };
   const out = [];
@@ -55,7 +62,7 @@ test('water floats a body by its density, a stone sinks to the bottom, and they 
   assert.ok(end('heavy') > 22 && end('heavy') < 32, `the heavy crate floats mostly under at ${end('heavy')}`);
   assert.equal(end('stone'), 38, 'the stone rests on the bottom');
   // A crate still creeping to rest steps on a fine pixel the way it creeps, once; nothing rocks back and forth.
-  const crate = fluidBodyPresets['crate-splash'], still = changes(crate, 'hosSkr', 104);
+  const crate = fluidBodyPresets['crate-splash'], still = changes(crate, 'hosSkr', 104, compiledPreset('crate-splash').recipe);
   assert.ok(still.filter(n => n).length <= 1, `the bodies on the settled pool hold still: ${still.join(' ')}`);
 });
 
@@ -151,7 +158,7 @@ test('a loop with bodies closes on its warm-up: the seam is no larger than one o
   // The closing frames draw the liquid against the bodies where they are drawn, blended back to the warm-up's places, so
   // the last frame is the warm-up's last and frame 0 follows it as it followed that. Drawn against the duck and crate
   // where the cycle left them, the water wheel's seam changed 82 cells of its liquid, against at most 56 a step.
-  const { recipe } = compileFluid(fluidBodyPresets['water-wheel']);
+  const { recipe } = compiledPreset('water-wheel');
   const fluid = renderProject({ ...recipe, frames: recipe.frames.map(frame => ({ ...frame, ops: (frame.ops ?? []).filter(op => op.scale) })) }).frames.map(frame => frame.data);
   const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) n++; return n; };
   // The seam is itself a step of the simulation (the warm-up's last frame to the cycle's first), so it may come out a
@@ -185,7 +192,7 @@ test('a loop reports its bodies over its cycle, and warns of a body that leaves 
 });
 
 test('in a loop, floating bodies come round to where they started', () => {
-  const { duck, crate } = paths(fluidBodyPresets['water-wheel']);
+  const { duck, crate } = compiledPreset('water-wheel').metadata.effects['water-wheel'].bodies.paths;
   for (const [name, p] of Object.entries({ duck, crate })) {
     const gap = Math.hypot(p.at(-1)[0] - p[0][0], p.at(-1)[1] - p[0][1]);
     assert.ok(gap < 2.5, `the ${name} ends within a frame's drift of where it starts: ${p.at(-1)} against ${p[0]}`);
@@ -212,7 +219,7 @@ test('bodies drawn finer than the liquid sit over it, and the water a turning pa
   assert.ok(water >= 0 && crate > water, 'the liquid is drawn in blocks of two, the crate after it at the finer pixels');
   // The water wheel's deep water (below row 30) is drawn only in the deepest colour in every frame: no cell a paddle has
   // just left starts a fresh, pale surface there.
-  const source = fluidBodyPresets['water-wheel'], n = source.subpixels, project = renderProject(compileFluid(source).recipe), [animation] = Object.values(project.animations);
+  const source = fluidBodyPresets['water-wheel'], n = source.subpixels, project = renderProject(compiledPreset('water-wheel').recipe), [animation] = Object.values(project.animations);
   const pale = ['w', 'c', 'b'].map(key => parseColor(source.palette[key]).slice(0, 3).join());
   for (const f of animation.frames) {
     const d = project.frames[f].data;
@@ -227,7 +234,7 @@ test('a body in the water leaves no hole in it: its cells under the surface are 
   // empty: a body's cells there show the water wherever the body's finer drawing doesn't cover them. Drawn empty, they
   // were holes under the floating ball that came and went as it bobbed, and round the water wheel's paddles.
   for (const [name, from, most] of [['crate-splash', 40, 0], ['water-wheel', 0, 16]]) {
-    const source = fluidBodyPresets[name], n = source.subpixels, project = renderProject(compileFluid(source).recipe), [animation] = Object.values(project.animations), W = project.width;
+    const source = fluidBodyPresets[name], n = source.subpixels, project = renderProject(compiledPreset(name).recipe), [animation] = Object.values(project.animations), W = project.width;
     const water = ['B', 'b', 'c', 'w'].map(key => parseColor(source.palette[key]).slice(0, 3).join());
     for (let f = from; f < animation.frames.length; f++) {
       const d = project.frames[animation.frames[f]].data, wet = i => water.includes(`${d[i * 4]},${d[i * 4 + 1]},${d[i * 4 + 2]}`);
@@ -246,7 +253,7 @@ test('the water a turning paddle stirs keeps a smooth surface: no notch opens ov
   // drawn as notches that opened and closed over it as it turned; drawn without those dents, the surface rolls in waves.
   // The columns are those over the paddle's reach (18 to 38) and two to either side: the crate floats from column 43,
   // and the water beside it a pixel below a wave over the paddle is a step, not a notch.
-  const source = fluidBodyPresets['water-wheel'], n = source.subpixels, project = renderProject(compileFluid(source).recipe), [animation] = Object.values(project.animations);
+  const source = fluidBodyPresets['water-wheel'], n = source.subpixels, project = renderProject(compiledPreset('water-wheel').recipe), [animation] = Object.values(project.animations);
   const columns = project.width / n, rows = project.height / n;
   for (const [f, index] of animation.frames.entries()) {
     const d = project.frames[index].data, drawn = (x, y) => d[((y * n + n / 2) * project.width + x * n + n / 2) * 4 + 3] > 0;

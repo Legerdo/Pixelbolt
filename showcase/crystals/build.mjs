@@ -10,11 +10,18 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 export const CRYSTAL_SHOWCASE = ['geode', 'quartz-cluster', 'pyrite', 'snowflakes'];
 const BACKDROP = [30, 33, 48, 255], SCALE = 4, HOLD = 1400;
 
-// One GIF per example: `recipes` may hand in recipes compiled elsewhere (the tests), keyed by example name.
-export async function buildCrystalGIFs(recipes = {}) {
+// Recipes supplied by name are ready to draw. For every example read from disk, onCompile receives
+// the source and its compiled result before the GIF is drawn.
+export async function buildCrystalGIFs(recipes = {}, onCompile) {
   const files = new Map(), report = [];
   for (const name of CRYSTAL_SHOWCASE) {
-    const recipe = recipes[name] ?? compileCrystals(JSON.parse(await readFile(path.join(root, 'examples', `${name}.crystal.json`), 'utf8'))).recipe;
+    let recipe = recipes[name];
+    if (recipe == null) {
+      const source = JSON.parse(await readFile(path.join(root, 'examples', `${name}.crystal.json`), 'utf8'));
+      const compiled = compileCrystals(source);
+      onCompile?.(name, source, compiled);
+      recipe = compiled.recipe;
+    }
     const project = renderProject(recipe), [animation] = Object.values(project.animations);
     const frames = animation.frames.map((index, position) => ({ data: project.frames[index].data, duration: project.frames[index].duration + (position === animation.frames.length - 1 ? HOLD : 0) }));
     const gif = encodeGIF(frames, project.width, project.height, { scale: SCALE, background: BACKDROP });

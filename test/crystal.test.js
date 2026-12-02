@@ -245,10 +245,10 @@ test('a snowflake grows six matching arms with branches that never touch, mirror
 });
 
 golden.test('every crystal example compiles to its golden recipe, draws only palette keys and comes to rest', async () => {
-  for (const name of CRYSTAL_SHOWCASE) {
-    const example = JSON.parse(await readFile(path.join(root, 'examples', `${name}.crystal.json`), 'utf8'));
+  const inspected = [];
+  const { files } = await buildCrystalGIFs({}, (name, example, { recipe, metadata, warnings }) => {
+    inspected.push(name);
     assert.deepEqual(example, JSON.parse(JSON.stringify(crystalPresets[name])), `examples/${name}.crystal.json is stale; run node scripts/generate-examples.js`);
-    const { recipe, metadata, warnings } = compileCrystals(example);
     golden.equal(name, sha(recipe), { recipe, note: 'Rebuild the GIFs too: node showcase/crystals/build.mjs --force.' });
     assert.deepEqual(warnings, [], name);
     const keys = new Set(Object.keys(example.palette));
@@ -259,9 +259,9 @@ golden.test('every crystal example compiles to its golden recipe, draws only pal
     // Its last crystal is full grown before that, and the frames between are its glint.
     assert.ok(effect.grown < effect.settled && effect.settled <= effect.grown + 7, `${name} is grown at ${effect.grown} and settles at ${effect.settled}`);
     renderProject(recipe);
-  }
+  });
+  assert.deepEqual(inspected, CRYSTAL_SHOWCASE);
   assert.deepEqual(Object.keys(crystalPresets).sort(), [...CRYSTAL_SHOWCASE].sort());
-  const { files } = await buildCrystalGIFs();
   for (const [file, bytes] of files) assert.ok(bytes.equals(await readFile(path.join(root, file))), `${file} is stale; run node showcase/crystals/build.mjs --force`);
 });
 
