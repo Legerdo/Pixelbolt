@@ -79,11 +79,19 @@ export function decodePNG(bytes) {
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)], from = y * (stride + 1) + 1, row = y * stride, up = row - stride;
     if (filter > 4) fail('invalid PNG filter');
+    // None copies the stored bytes. Up adds the previous row, which is zero above the image.
+    if (filter === 0 || (filter === 2 && y === 0)) {
+      pixels.set(raw.subarray(from, from + stride), row);
+      continue;
+    }
+    if (filter === 2) {
+      for (let x = 0; x < stride; x++) pixels[row + x] = (raw[from + x] + pixels[up + x]) & 255;
+      continue;
+    }
     for (let x = 0; x < stride; x++) {
       const a = x >= bpp ? pixels[row + x - bpp] : 0, b = y ? pixels[up + x] : 0;
       let predictor = 0;
       if (filter === 1) predictor = a;
-      else if (filter === 2) predictor = b;
       else if (filter === 3) predictor = (a + b) >> 1;
       else if (filter === 4) {
         const c = y && x >= bpp ? pixels[up + x - bpp] : 0, p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
@@ -92,9 +100,9 @@ export function decodePNG(bytes) {
       pixels[row + x] = (raw[from + x] + predictor) & 255;
     }
   }
-  const data = new Uint8ClampedArray(width * height * 4);
-  if (type === 6) data.set(pixels);
-  else {
+  // The unfiltered RGBA rows already own their complete output buffer.
+  const data = type === 6 ? new Uint8ClampedArray(pixels.buffer) : new Uint8ClampedArray(width * height * 4);
+  if (type !== 6) {
     // Below 8 bits, samples pack most significant bits first and each row starts on a whole byte.
     const mask = (1 << depth) - 1, scale = 255 / mask, entries = palette ? palette.length / 3 : 0;
     const key = trns && type !== 3 ? [...Array(trns.length / 2).keys()].map(i => trns.readUInt16BE(i * 2)) : null;
