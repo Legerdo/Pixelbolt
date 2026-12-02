@@ -8,7 +8,10 @@ function spawn() {
   // inherited flags (including preloads), and handle both --input-type=module and --input-type module.
   const hasInputType = process.execArgv.some(arg => arg === '--input-type' || arg.startsWith('--input-type='));
   const execArgv = hasInputType ? process.execArgv.filter((arg, index, args) => arg !== '--input-type' && !arg.startsWith('--input-type=') && args[index - 1] !== '--input-type') : undefined;
-  const thread = new Worker(new URL('./presets-worker.js', import.meta.url), { resourceLimits, execArgv });
+  // Each lane discards its rendered frames after measuring one preset. Collect those short-lived objects early.
+  const young = resourceLimits.maxYoungGenerationSizeMb;
+  const limits = { ...resourceLimits, maxYoungGenerationSizeMb: young > 0 ? Math.min(young, 8) : 8 };
+  const thread = new Worker(new URL('./presets-worker.js', import.meta.url), { resourceLimits: limits, execArgv });
   let pending, failure, resolveReady, started = false, closing;
   const ready = new Promise(resolve => { resolveReady = resolve; });
   const fail = error => { failure = error; resolveReady(); pending?.reject(error); pending = undefined; };

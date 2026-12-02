@@ -98,6 +98,7 @@ test('parallel and serial listings agree for every preset kind and a compile err
   assert.equal(state.attempts, 0);
   const parallel = await list({ concurrency: 99 });
   sameJSON(parallel, serial);
+  for (const worker of state.workers) assert.equal(worker.options.maxYoungGenerationSizeMb, 8);
   assert.ok(parallel.presets.find(entry => entry.name === 'zz-broken').error);
   assert.equal(state.workers.length, 6, 'no more workers than jobs, even when concurrency exceeds eight');
   stopped(state);
@@ -290,7 +291,7 @@ test('a replacement that fails before ready retires the pool and retries interru
   stopped(state);
 });
 
-async function limitedListing(t, dir) {
+async function limitedListing(t, dir, youngHeap = 8) {
   const parentFile = path.join(dir, 'limited-parent.mjs');
   await writeFile(parentFile, `
 import { parentPort, resourceLimits } from 'node:worker_threads';
@@ -299,7 +300,7 @@ import { listPresets } from './src/presets.js';
 const listing = await listPresets({ concurrency: 2, budget: Infinity });
 parentPort.postMessage({ listing, limits: resourceLimits, workers: state.workers });
 `);
-  const parent = new Worker(parentFile, { resourceLimits: { maxOldGenerationSizeMb: 64, maxYoungGenerationSizeMb: 8, codeRangeSizeMb: 16, stackSizeMb: 2 } });
+  const parent = new Worker(parentFile, { resourceLimits: { maxOldGenerationSizeMb: 64, maxYoungGenerationSizeMb: youngHeap, codeRangeSizeMb: 16, stackSizeMb: 2 } });
   t.after(() => parent.terminate());
   return new Promise((resolve, reject) => { parent.once('message', resolve).once('error', reject).once('exit', code => reject(new Error(`parent exited: ${code}`))); });
 }
@@ -311,6 +312,17 @@ test('pool workers inherit the actual resourceLimits of a limited parent worker'
   for (const worker of result.workers) {
     assert.deepEqual(worker.options, result.limits, 'constructor receives the calling thread limits');
     assert.deepEqual(worker.limits, result.limits, 'the nested thread actually has those limits');
+  }
+  stopped({ workers: result.workers });
+});
+
+test('a preset worker keeps a smaller young heap requested by its parent', async t => {
+  const { dir } = await fixture(t, { broken: false });
+  const result = await limitedListing(t, dir, 4);
+  assert.equal(result.workers.length, 2);
+  for (const worker of result.workers) {
+    assert.deepEqual(worker.options, result.limits);
+    assert.equal(worker.limits.maxYoungGenerationSizeMb, 4);
   }
   stopped({ workers: result.workers });
 });
