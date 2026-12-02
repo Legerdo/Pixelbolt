@@ -496,6 +496,25 @@ function sampleTrack({ keys, loop, easing }, time) {
 }
 
 export function renderProject(spec, options = {}) {
+  return renderFrames(spec, options, null);
+}
+
+// Large FX reviews consume independent drawing operations as they are painted. Each visit
+// borrows its canvas until the next frame. A trimmed sheet or a frame that might read another
+// needs the complete images for validation and uses the ordinary renderer.
+export function visitEffectFrames(spec, visit) {
+  const safe = Array.isArray(spec?.frames) && !spec.sheet?.trim && spec.frames.every(frame =>
+    isObject(frame) && frame.from === undefined && frame.layers === undefined &&
+    (frame.ops === undefined || (Array.isArray(frame.ops) && frame.ops.every(op =>
+      isObject(op) && ['stamp', 'grid', 'line', 'pixel'].includes(op.op)))));
+  if (!safe) {
+    renderProject(spec).frames.forEach((frame, i) => visit(frame.data, i));
+    return;
+  }
+  renderFrames(spec, {}, visit);
+}
+
+function renderFrames(spec, options, visit) {
   object(options, 'render', ['layers', 'stats', 'owners']);
   if (options.stats !== undefined) boolean(options.stats, 'render.stats');
   if (options.owners !== undefined) boolean(options.owners, 'render.owners');
@@ -1063,6 +1082,7 @@ export function renderProject(spec, options = {}) {
     }
   }
   let elapsed = 0;
+  let borrowed;
   const frames = checked(() => spec.frames.map((frame, index) => {
     const p = `project.frames[${index}]`;
     // A field a frame doesn't have is noted like a broken operation and the frame is read without it, so the same
@@ -1096,7 +1116,7 @@ export function renderProject(spec, options = {}) {
       points = Object.fromEntries(Object.entries(frame.points).map(([key, value]) => [name(key, `${p}.points.${key}`), point(value, `${p}.points.${key}`)]));
     }
     const tile = frame.tile === undefined ? null : tileFacts(frame.tile, `${p}.tile`, width, height);
-    let data = new Uint8ClampedArray(width * height * 4), owner = ownerNames && new Uint16Array(width * height);
+    let data = visit && borrowed ? borrowed.fill(0) : new Uint8ClampedArray(width * height * 4), owner = ownerNames && new Uint16Array(width * height);
     let origins = new BlendOrigins(width * height);
     taken = new Set();
     if (frame.from !== undefined) {
@@ -1225,6 +1245,10 @@ export function renderProject(spec, options = {}) {
     }
     activePalette = palette;
     const result = { name: frameName, duration, data, ...(owner && { owners: owner }), ...(frameAnchor && { anchor: frameAnchor }), ...(points && { points }), ...(tile && { tile }), ...(overrides && { palette: overrides }), ...(layerPalettes.length && { layerPalettes }), ...(taken.size && { inherited: [...taken] }) };
+    if (visit) {
+      visit(data, index);
+      borrowed = data;
+    }
     rendered.set(frameName, result);
     if (origins.mask?.includes(1)) result.blendMask = origins.mask;
     return result;

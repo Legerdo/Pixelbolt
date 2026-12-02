@@ -61,6 +61,15 @@ test('gravity, floors, trails, variants, remaps and dissolve bake into stamps, g
   assert.deepEqual(leaves.metadata.effects.burst.emitters, [{ spawned: 8, maxAlive: 8 }]);
 });
 
+test('reviewing large sparse effects checks the complete atlas at its requested scale', () => {
+  const effect = { frames: 14, emitters: [{ at: [3, 4], burst: 1, life: 1, shapes: ['dot'] }] };
+  const source = effects(effect, { width: 320, height: 320, effects: { first: effect, second: effect }, sheet: { scale: 3 } });
+  assert.throws(() => compileEffects(source), {
+    path: 'project.sheet.scale',
+    message: 'project.sheet.scale: at scale 3 the 28 frames of 320×320 make an atlas of 7680×3840, past the 16,777,216 pixels one PNG holds; scale 2 is the largest that fits',
+  });
+});
+
 test('editing a clipped particle changes only its own rows', () => {
   const source = effects({ frames: 3, emitters: [{ at: [0, 8], burst: 3, speed: 0, life: 3, shapes: ['chip'] }] });
   const { recipe } = compileEffects(source), grids = recipe.frames[0].ops;

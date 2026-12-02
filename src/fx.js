@@ -18,6 +18,7 @@
 // compiling them (trialCompile), ROUTE_TRIALS times at most.
 // Browser-compatible and deterministic: seeded hashing and polynomial trigonometry, no Math.random.
 import { PixelError, parseColor, renderProject, CANVAS_SIDE, FRAME_AREA, frameFits, frameAreaProblem, frameTotalProblem, joinErrors, fail, isObject, sameWidth, sourceVersion } from './core.js';
+import { visitEffectFrames } from './recipe.js';
 import { fields, point, compilePoses, number, integer, range, pair, pick, pickWhole } from './authoring.js';
 import { patternProblem, ditherThreshold, traceLine, random, hash, sinDeg, cosDeg, ease, EASINGS, rotateRows } from './craft.js';
 import { LAYER_DEPTHS, readShapes, renderShapes, holdBands, settleHolds, tween, sample, sequenceFrame, atan2Deg, pathWalker, paletteKey } from './shapes.js';
@@ -1972,13 +1973,39 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
     for (const part of frameParts(list, area)) renderProject({ ...recipe, frames: part, animations: { review: { frames: part.map(frame => frame.name) } } }).frames.forEach(frame => visit(frame.data, i++));
   };
   const at = new Map(), whole = frameParts(recipe.frames, area).length === 1;
-  if (whole) renderRuns(recipe.frames, (data, i) => at.set(recipe.frames[i].name, data));
+  // Keep every review render's original frame group, limits and error paths. On a large canvas,
+  // retain only the occupied span of sparse images between the render and the animation review.
+  const compact = whole && area * recipe.frames.length > 1048576, scratch = [];
+  const holdPixels = data => {
+    if (!compact) return data;
+    const words = new Uint32Array(data.buffer, data.byteOffset, data.length / 4);
+    let left = 0, right = words.length;
+    while (left < right && !words[left]) left++;
+    while (right > left && !words[right - 1]) right--;
+    if ((right - left) * 2 > words.length) return data.slice();
+    return { at: left * 4, bytes: data.slice(left * 4, right * 4) };
+  };
+  const unpack = (image, slot) => {
+    if (!compact || !image.bytes) return image;
+    // Slot zero holds a loop's first image; the next two alternate so the last image survives
+    // the current comparison. The extra probe uses its own slot after the animation ends.
+    const plane = scratch[slot] ??= { data: new Uint8ClampedArray(area * 4), from: 0, end: 0 };
+    plane.data.fill(0, plane.from, plane.end);
+    plane.data.set(image.bytes, image.at);
+    plane.from = image.at;
+    plane.end = image.at + image.bytes.length;
+    return plane.data;
+  };
+  if (compact) {
+    const names = recipe.frames.map(frame => frame.name);
+    visitEffectFrames({ ...recipe, animations: { review: { frames: names } } }, (data, i) => at.set(names[i], holdPixels(data)));
+  } else if (whole) renderRuns(recipe.frames, (data, i) => at.set(recipe.frames[i].name, data));
   const eachFrame = (names, visit) => {
-    if (whole && at.has(names[0])) names.forEach((name, k) => visit(at.get(name), k));
+    if (whole && at.has(names[0])) names.forEach((name, k) => visit(unpack(at.get(name), k ? 1 + k % 2 : 0), k));
     else renderRuns(names.map(name => frameOf.get(name)), visit);
   };
   // The frame each loop should go on to after its last, drawn with the same palette and symbols.
-  renderRuns(nextFrames, (data, i) => at.set(nextFrames[i].name, data));
+  renderRuns(nextFrames, (data, i) => at.set(nextFrames[i].name, holdPixels(data)));
   // Whether each frame of a one-shot draws, for the frames a compile keeps of it (keepFrames).
   const draws = new Map();
   const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) n++; return n; };
@@ -2055,7 +2082,7 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
     // A seamless loop's first frame is exactly the frame that follows its last: jump counts the pixels where they differ.
     // How much the last frame changes into the first (pixels) against the largest ordinary step is shown too, but a
     // seamless loop can have its largest change there by chance, so only a jump is warned about.
-    const seam = length > 1 ? differ(last, first) : 0, jump = differ(at.get(`${name}-next`), first);
+    const seam = length > 1 ? differ(last, first) : 0, jump = differ(unpack(at.get(`${name}-next`), 3), first);
     effect.seam = { pixels: seam, largestStep: largest, jump };
     if (jump) warnings.push(`fx.effects.${of}: ${name} jumps at its loop point: its first frame differs in ${jump} pixel${jump === 1 ? '' : 's'} from the frame that should follow its last, so end keys where they start, spin and sway by whole turns, close paths, and give flicker an even frame count`);
   }
