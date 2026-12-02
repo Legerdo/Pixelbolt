@@ -170,7 +170,11 @@ function writeFrames(indexed, width, height, { loops, scale = 1 }, all, shared, 
       const local = shared ? null : table(colors, offset, (keeping || naming) && !transparent ? 1 : 0), minimum = Math.max(2, (local ?? globalTable).bits), out = new Uint8Array(w * h);
       for (let y = top; y <= bottom; y++) {
         const row = (y - top) * scale * w;
-        for (let x = left, i = y * width + left; x <= right; x++, i++) out.fill(keeping && !changed[i] ? keep : lookup[indices[i]], row + (x - left) * scale, row + (x - left + 1) * scale);
+        for (let x = left, i = y * width + left, at = row; x <= right; x++, i++, at += scale) {
+          const value = keeping && !changed[i] ? keep : lookup[indices[i]];
+          if (scale === 1) out[at] = value;
+          else out.fill(value, at, at + scale);
+        }
         for (let copy = 1; copy < scale; copy++) out.copyWithin(row + copy * w, row, row + w);
       }
       const packed = compress(out, minimum, state);

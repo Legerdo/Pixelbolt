@@ -30,7 +30,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Offline scene exports read their original player engine from a single archive. Repeated exports spend less time loading the player.
 - Tiled exports reuse each frame's terrain classification for animation, tile weights and Wang sets. Repeated terrain masks reuse their Wang ID strings.
 - Godot SpriteFrames exports write sanitized texture identifiers directly. Whole-number durations use their integer digits followed by a decimal point and zero.
-- GIF export sizes its compression dictionary to the frame and palette. Small animations use less working memory.
+- GIF export sizes its compression dictionary to the frame and palette. Small animations use less working memory. At native scale the encoder writes each palette index directly, reducing time for large frames.
 - Particle effects clip undissolved symbols by row. Spinning particles at a canvas edge use less time to compile.
 - Pixel cleanup skips cells whose neighbours already settle the result. Particle effects spend less time checking solid areas and outline corners.
 - Shaded sprite stacks cache flat voxel faces in one bit each and store vectors for curved faces.
