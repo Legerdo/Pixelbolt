@@ -16,7 +16,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Terrain templates draw only the centre tiles that appear in the finished template. Autotiles reuse the parsed terrain when calculating collision outlines.
 - Normal passes read direction vectors from one table when choosing the lighting direction of each pixel.
 - Masked waves skip phase and colour-band calculations outside the visible wave.
-- Autotile seam checks reuse template coordinates for cells with the same neighbour mask.
+- Autotile seam checks reuse template coordinates for cells with the same neighbour mask. Untrimmed tile sets validate their generated frames without rasterizing them twice.
 - Contact sheets blend stacked frames into one buffer per composite and copy tiled backdrops by row. Revision comparisons count adjacent pixels with the same colour change together.
 - Tidewatch's exported game uses the original offline player's craft and autotile modules.
 - Fluid, body and lighting effects build cropped palette rows in a reusable buffer, reducing peak memory for large animations. Live fluid previews also form each palette and coverage row in a single string.

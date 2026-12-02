@@ -37,6 +37,18 @@ function maps(count, size, seed) {
 const steps = { seed: 4, fill: 'g', edges: { s: { bands: ['d', 'k'] }, w: { jitter: 1 } } };
 const uneven = { seed: 88, fill: 'g', edges: { n: { jitter: 1, size: 1, outside: ['s', 's'] }, e: { bands: ['k', 'k', 'd', 'k', 'L', 'k', 'k', 'k'], size: 2 }, s: { jitter: 6, size: 1, bands: ['k', 'L'], outside: ['s'] }, w: { jitter: 3, size: 4, bands: ['k'], outside: ['u', 'u'] } }, inner: 1 };
 
+test('tile compilation checks the requested atlas size and packs identical trimmed cells together', () => {
+  const source = { format: 'pixelforge-autotile', version: 1, name: 'tiles', mode: 'blob', tile: 64,
+    frame: 't-{mask}', palette: { g: '#4a6' }, template: Array(192).fill('g'.repeat(128)), sheet: { scale: 16 } };
+  assert.throws(() => compileAutotile(source), {
+    path: 'project.sheet.scale',
+    message: 'project.sheet.scale: at scale 16 the 47 frames of 64×64 make an atlas of 8192×6144, past the 16,777,216 pixels one PNG holds; scale 9 is the largest that fits',
+  });
+  source.sheet.trim = true;
+  const { sheet, frames } = renderProject(compileAutotile(source).recipe);
+  assert.deepEqual([frames.length, sheet.width, sheet.height, sheet.layout.length], [47, 1024, 1024, 47]);
+});
+
 test('a terrain draws a template whose tiles, stitched into any map, are the terrain drawn directly', () => {
   for (const [spec, tile, map] of [[turf, 16, maps(3, 12, 5)], [small, 8, [TEST_MAP, ...maps(2, 16, 9)]], [steps, 8, [['....', '..#.', '.##.', '....'], TEST_MAP, ...maps(2, 16, 13)]], [uneven, 16, maps(3, 10, 3)]]) {
     const rows = terrainTemplate(spec, { tile, palette }), drawn = readTerrain(spec, { tile, palette });
