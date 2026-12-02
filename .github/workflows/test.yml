@@ -344,7 +344,7 @@ jobs:
           package-manager-cache: false
       - name: Compare complete outputs and measure time and peak memory
         working-directory: candidate
-        run: node scripts/bench.mjs --compare ../baseline --only fluid/work-400000000,bodies/work-400000000,powder/work-200000000,fx/work-80000,fx/work-84000,sequence/bodies-500000000 --json ../limits.json
+        run: node scripts/bench.mjs --compare ../baseline --only fluid/work-,bodies/work-,powder/work-,fx/work-,sequence/bodies- --json ../limits.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
