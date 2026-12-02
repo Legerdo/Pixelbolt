@@ -27,11 +27,13 @@ function compress(data, width, height) {
   if (data.length !== width * height * 4) throw new Error('RGBA buffer does not match PNG dimensions');
   const scanlines = Buffer.alloc((width * 4 + 1) * height);
   for (let y = 0; y < height; y++) scanlines.set(data.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1);
+  return compressScanlines(scanlines, width * 4 + 1);
+}
+function compressScanlines(scanlines, stride) {
   // zlib's level 6, its default. Level 9 searched 32 times as far back for each match and spent most of an export in
   // deflate: over the shipped examples level 6 deflates 4.3 times faster for 8% more PNG bytes, and a full frame total
   // of noise (16 frames of 1024 × 256) 5 times faster for 15% more. Levels 5 and below grow the examples' PNGs by a
   // fifth or more. The level changes the bytes, never the pixels.
-  const stride = width * 4 + 1;
   const equalRows = at => scanlines.compare(scanlines, at - stride + 1, at, at + 1, at + stride) === 0;
   // The icon exports that grew at level 6 have runs of at least five identical rows (5x to 16x
   // magnification). A shorter run keeps the released encoding used by ordinary sprite sheets.
@@ -57,8 +59,25 @@ function compress(data, width, height) {
   const filtered = deflateSync(scanlines, { level: 6 });
   return plain && plain.length <= filtered.length ? plain : filtered;
 }
+function png(ihdr, compressed) {
+  return Buffer.concat([signature, ihdr, chunk('IDAT', compressed), chunk('IEND')]);
+}
 export function encodePNG(data, width, height) {
-  return Buffer.concat([signature, header(width, height), chunk('IDAT', compress(data, width, height)), chunk('IEND')]);
+  return png(header(width, height), compress(data, width, height));
+}
+// Place a fine body frame directly into the PNG scanlines. The body renderer leaves transparent pixels black.
+export function encodePlacedPNG(data, sourceWidth, sourceHeight, place) {
+  const { width, height, x, y } = place;
+  const ihdr = header(width, height);
+  if (data.length !== sourceWidth * sourceHeight * 4) throw new Error('RGBA buffer does not match PNG dimensions');
+  const stride = width * 4 + 1, lines = Buffer.alloc(stride * height);
+  const left = Math.max(0, x), right = Math.min(width, x + sourceWidth);
+  const top = Math.max(0, y), bottom = Math.min(height, y + sourceHeight);
+  for (let row = top; row < bottom; row++) {
+    const from = ((row - y) * sourceWidth + left - x) * 4;
+    lines.set(data.subarray(from, from + (right - left) * 4), row * stride + 1 + left * 4);
+  }
+  return png(ihdr, compressScanlines(lines, stride));
 }
 export function encodeAPNG(frames, width, height, loop = true) {
   if (!frames.length) throw new Error('APNG requires at least one frame');

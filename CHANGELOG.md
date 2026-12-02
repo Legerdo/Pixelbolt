@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Body video sequences place fine-resolution frames directly into transparent PNG canvases.
 - Terrain templates draw only the centre tiles that appear in the finished template.
 - Masked waves skip phase and colour-band calculations outside the visible wave.
 - Autotile seam checks reuse template coordinates for cells with the same neighbour mask.

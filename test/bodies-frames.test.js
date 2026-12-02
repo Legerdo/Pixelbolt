@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderProject, createSequence, createBodiesSequence, figuresSummary } from '../src/index.js';
 import { rollRows } from '../src/craft.js';
+import { encodePNG } from '../src/png.js';
 import { compileBodies, bodiesFrames } from '../src/bodies.js';
 
 // bodiesFrames steps a match frame after frame for video frames (src/sequence.js); every frame it shows must be the
@@ -125,6 +126,25 @@ test('a sequence draws a match at the size it enlarges it to, and carries each n
   assert.deepEqual(figures.paths.tile[0].slice(0, 2), [12.3, 11.6]);
   assert.deepEqual(figuresSummary(figures).ended, { tile: figures.paths.tile.at(-1) });
   assert.equal('paths' in figuresSummary(figures), false, 'a reply names where each body ended, not every frame');
+});
+
+test('fine body PNGs preserve transparent margins, crops and partial alpha byte for byte', () => {
+  const source = { format: 'pixelforge-bodies', version: 1, name: 'placed', width: 16, height: 16,
+    palette: { s: '#aa449900', i: '#9167d180' },
+    effects: { box: { frames: 2, duration: 40, background: 's', bodies: [{ shape: 'box', size: [9, 7], at: [6, 11], fill: 'i', fixed: true }] } } };
+  const match = bodiesFrames(source, 'box', { scale: 2 }), fine = match.image(0);
+  assert.ok(fine.some((value, i) => i % 4 === 3 && value === 128));
+  const placements = [{ size: [43, 39], fit: 'contain', offset: [3, 2] }, { size: [27, 25], fit: 'cover', offset: [-3, -4] }];
+  for (const { size, fit, offset } of placements) {
+    const [left, top] = offset;
+    const [width, height] = size, canvas = Buffer.alloc(4 * width * height);
+    for (let y = 0; y < match.height; y++) for (let x = 0; x < match.width; x++) {
+      const at = 4 * (y * match.width + x), dx = x + left, dy = y + top;
+      if (fine[at + 3] && dx >= 0 && dx < width && dy >= 0 && dy < height) canvas.set(fine.subarray(at, at + 4), 4 * (dy * width + dx));
+    }
+    const result = createBodiesSequence(source, { fps: 25, size, scale: 2, fit, align: 'top-left', offset });
+    assert.deepEqual(result.files.get('placed-box_0001.png'), encodePNG(canvas, width, height));
+  }
 });
 
 test('a circle\'s symbol stays upright unless it rolls, and a rolled disc keeps its outline', () => {

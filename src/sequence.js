@@ -5,7 +5,7 @@ import { parseColor, fillColor, fail, stillsHaveNoAnimation } from './core.js';
 import { renderScene, SCENE_SIDE, SCENE_AREA } from './scene.js';
 import { bodiesFrames } from './bodies.js';
 import { powderFrames } from './powder.js';
-import { encodePNG } from './png.js';
+import { encodePNG, encodePlacedPNG } from './png.js';
 import { parseFrameRate } from './frame-rate.js';
 export { parseFrameRate, frameGrid } from './frame-rate.js';
 
@@ -123,7 +123,9 @@ function build(name, sourceWidth, sourceHeight, count, imageAt, options, describ
   const digits = Math.max(4, String(count).length), pattern = `${name}_%0${digits}d.png`, files = new Map(), encoded = new Map();
   const fileOf = frame => `${name}_${String(frame + 1).padStart(digits, '0')}.png`, made = { different: 0, last: null };
   const drawn = fine > 1 ? { ...place, scale: place.scale / fine } : place;
-  const encode = pixels => encodePNG(compose(pixels(), sourceWidth * fine, sourceHeight * fine, drawn, background), place.width, place.height);
+  const encode = fine > 1 && drawn.scale === 1 && !background
+    ? pixels => encodePlacedPNG(pixels(), sourceWidth * fine, sourceHeight * fine, drawn)
+    : pixels => encodePNG(compose(pixels(), sourceWidth * fine, sourceHeight * fine, drawn, background), place.width, place.height);
   for (let frame = 0; frame < count; frame++) {
     if (stream) {
       files.set(fileOf(frame), () => {
