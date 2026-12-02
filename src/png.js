@@ -17,11 +17,17 @@ function chunk(type, data = Buffer.alloc(0)) {
   bytes.writeUInt32BE(crc32(bytes.subarray(4, bytes.length - 4)), bytes.length - 4);
   return bytes;
 }
+// PNGs of one sequence share their dimensions. These private chunks are copied into every returned file.
+const endChunk = chunk('IEND');
+let previousHeader;
 function header(width, height) {
+  if (previousHeader && previousHeader.width === width && previousHeader.height === height) return previousHeader.bytes;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width * height > 16777216) throw new Error('Invalid PNG dimensions');
   const data = Buffer.alloc(13);
   data.writeUInt32BE(width, 0); data.writeUInt32BE(height, 4); data[8] = 8; data[9] = 6;
-  return chunk('IHDR', data);
+  const bytes = chunk('IHDR', data);
+  previousHeader = { width, height, bytes };
+  return bytes;
 }
 function compress(data, width, height) {
   if (data.length !== width * height * 4) throw new Error('RGBA buffer does not match PNG dimensions');
@@ -60,7 +66,7 @@ function compressScanlines(scanlines, stride) {
   return plain && plain.length <= filtered.length ? plain : filtered;
 }
 function png(ihdr, compressed) {
-  return Buffer.concat([signature, ihdr, chunk('IDAT', compressed), chunk('IEND')]);
+  return Buffer.concat([signature, ihdr, chunk('IDAT', compressed), endChunk]);
 }
 export function encodePNG(data, width, height) {
   return png(header(width, height), compress(data, width, height));
@@ -110,6 +116,6 @@ export function encodeAPNG(frames, width, height, loop = true) {
       fdat.writeUInt32BE(sequence++, 0); fdat.set(compressed, 4); chunks.push(chunk('fdAT', fdat));
     }
   }
-  chunks.push(chunk('IEND'));
+  chunks.push(endChunk);
   return Buffer.concat(chunks);
 }
