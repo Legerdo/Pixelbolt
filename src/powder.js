@@ -67,6 +67,7 @@ const PLANS = new WeakMap();
 const MOST_PIECES = 128, SEARCH = 4096, SIDE = 4, REACH = 10, PARTED = 8, RESTED = 2, LIQUID_DRAG = 0.6, QUADRATIC = 1, SPLASH_UP = 0.9, SPLASH_OUT = 0.35, HOLD = 0.3, TURN_HOLD = 0.2;
 const NUDGES = [[0, 0], [0, -1], [-1, 0], [1, 0], [0, 1]];
 // Single-character palette keys. '.' marks an empty pixel.
+const EMPTY_KEY_CODE = '.'.charCodeAt(0);
 const KEY_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#$%&*+-=?@^~!<>/|:;,_()[]{}';
 // Salts that keep the random streams apart.
 const SALT = { step: 1, input: 2, scene: 3, script: 5, way: 6 };
@@ -2028,7 +2029,10 @@ export function createLivePowder(source, options = {}) {
       get keys() {
         if (!keys) {
           keys = [];
-          for (let j = 0; j < H; j++) { let row = ''; for (let x = 0; x < W; x++) { const i = index[j * W + x]; row += i === 255 ? '.' : KEY_CHARS[i]; } keys.push(row); }
+          // Once the image is drawn only this getter reads its colour indices. Turn
+          // them into the grid's character codes and form one flat string per row.
+          for (let c = 0; c < N; c++) index[c] = index[c] === 255 ? EMPTY_KEY_CODE : KEY_CHARS.charCodeAt(index[c]);
+          for (let j = 0; j < H; j++) keys.push(String.fromCharCode.apply(null, index.subarray(j * W, (j + 1) * W)));
         }
         return keys;
       }
@@ -2175,9 +2179,17 @@ export function compilePowder(source) {
   // The still layer: pixels the same in every sampled frame.
   const first = keys.get(times[0]), moving = new Uint8Array(W * H);
   for (const time of times) { const k = keys.get(time); for (let c = 0; c < W * H; c++) if (k[c] !== first[c]) moving[c] = 1; }
-  const still = [];
+  // The palette's keys are ASCII. Each finished row owns its string, so the next row can reuse this buffer.
+  const still = [], row = new Uint8Array(W), used = new Uint8Array(128);
   let anyStill = false;
-  for (let y = 0; y < H; y++) { let row = ''; for (let x = 0; x < W; x++) { const c = y * W + x, key = moving[c] ? '.' : first[c]; if (key !== '.') anyStill = true; row += key; } still.push(row); }
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const c = y * W + x, code = moving[c] ? EMPTY_KEY_CODE : first.charCodeAt(c);
+      row[x] = code;
+      if (code !== EMPTY_KEY_CODE) { anyStill = true; used[code] = 1; }
+    }
+    still.push(String.fromCharCode.apply(null, row));
+  }
   // Each band's box round its changing pixels.
   const boxes = [];
   for (let y0 = 0; y0 < H; y0 += 16) {
@@ -2185,12 +2197,18 @@ export function compilePowder(source) {
     for (let y = y0; y < Math.min(H, y0 + 16); y++) for (let x = 0; x < W; x++) if (moving[y * W + x]) { if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; if (y > bottom) bottom = y; }
     if (right >= 0) boxes.push({ x: left, y: top, w: right - left + 1, h: bottom - top + 1 });
   }
-  const used = new Set();
   const frameOps = time => {
     const k = keys.get(time), ops = anyStill ? [{ op: 'stamp', symbol: 'still', x: 0, y: 0 }] : [];
     for (const box of boxes) {
-      const rows = [];
-      for (let y = box.y; y < box.y + box.h; y++) { let row = ''; for (let x = box.x; x < box.x + box.w; x++) { const c = y * W + x, key = moving[c] ? k[c] : '.'; if (key !== '.') used.add(key); row += key; } rows.push(row); }
+      const rows = [], band = row.subarray(0, box.w);
+      for (let y = box.y; y < box.y + box.h; y++) {
+        for (let x = 0; x < box.w; x++) {
+          const c = y * W + box.x + x, code = moving[c] ? k.charCodeAt(c) : EMPTY_KEY_CODE;
+          band[x] = code;
+          used[code] = 1;
+        }
+        rows.push(String.fromCharCode.apply(null, band));
+      }
       ops.push({ op: 'grid', x: box.x, y: box.y, rows });
     }
     return ops;
@@ -2201,8 +2219,7 @@ export function compilePowder(source) {
     for (let n = 0; n < c.frames; n++) { const frameName = `${c.clip}-${n}`; names.push(frameName); frames.push({ name: frameName, duration: c.duration, ops: frameOps(c.start + n * c.every) }); }
     animations[c.clip] = { frames: names, loop: false };
   }
-  for (const row of still) for (const key of row) if (key !== '.') used.add(key);
-  const palette = Object.fromEntries(Object.entries(live.palette).filter(([key]) => used.has(key)));
+  const palette = Object.fromEntries(Object.entries(live.palette).filter(([key]) => used[key.charCodeAt(0)]));
   const background = live.backgroundColor;
   const recipe = { version: 1, name, width: W, height: H, ...(background && { background }), palette, ...(anyStill && { symbols: { still } }), frames, animations };
   renderProject(recipe);
