@@ -17,6 +17,7 @@
 import { renderProject, parseColor, blend, fail, isObject, sameWidth, STILL_SIDE, sourceVersion } from './core.js';
 import { fields, number, integer, boolean, pair } from './authoring.js';
 import { sinDeg, cosDeg, traceLine, turnRows, rollRows, random } from './craft.js';
+import { croppedGrid } from './light.js';
 import { atan2Deg } from './shapes.js';
 import { readTerritory, readPickups, readEvents, readStrikes, readHud, createTerritory } from './territory.js';
 import { readJoints, ropeJoint, jointPairs, pairKey, resetJoints, wakeJoints, solveJoints, correctJoints, breakJoints, paintRopes } from './constraints.js';
@@ -1698,7 +1699,7 @@ function draw(bodies, width, height, context) {
   const n = context.subpixels ?? 1, grid = new Uint16Array(width * n * height * n);
   if (n > 1) paintBodiesFine(bodies, grid, width, height, context.symbols, n);
   else paintBodies(bodies, grid, width, height, context.symbols);
-  return crop(grid, width * n, height * n);
+  return croppedGrid(grid, width * n, height * n);
 }
 
 // A body's own picture: its symbol, or its fill and outline drawn at angle 0 as the bodies are drawn at whole pixels,
@@ -1915,7 +1916,7 @@ function drawFrame(world, width, height, context, f, hud) {
   paintCloths(world, 'under', grid, width, height, f, n);
   paintMoving(world, grid, width, height, context.symbols, n);
   paintCloths(world, 'over', grid, width, height, f, n);
-  return { ...crop(grid, W, H), hud: world.turf && hud.length ? world.turf.hud(f, hud, n) : [] };
+  return { ...croppedGrid(grid, W, H), hud: world.turf && hud.length ? world.turf.hud(f, hud, n) : [] };
 }
 // The obstacles drawn under the bodies, or over them, as stamps on a canvas n times finer.
 const obstacleStamps = (effect, where, n) => effect.obstacles.filter(o => o.draw === where).map(o => ({ op: 'stamp', symbol: o.symbol, x: o.x * n, y: o.y * n, ...(n > 1 && { scale: n }) }));
@@ -1933,7 +1934,7 @@ function fineImage(world, effect, shell, width, height, context, f, k, grid) {
   if (world.turf) world.turf.draw(beneath, width, height, f, context.symbols, n);
   paintCloths(world, 'under', beneath, width, height, f, n);
   paintCloths(world, 'over', cloth, width, height, f, n);
-  const cells = crop(beneath, w, h).op, draped = crop(cloth, w, h).op, hud = world.turf && effect.hud.length ? world.turf.hud(f, effect.hud, n) : [];
+  const cells = croppedGrid(beneath, w, h).op, draped = croppedGrid(cloth, w, h).op, hud = world.turf && effect.hud.length ? world.turf.hud(f, effect.hud, n) : [];
   const ground = [...(effect.background ? [{ op: 'rect', x: 0, y: 0, w, h, color: effect.background }] : []), ...stamps('under')];
   const under = layer([...ground, ...(cells ? [cells] : [])]);
   const above = [...(draped ? [draped] : []), ...stamps('over'), ...hud], over = above.length ? layer(above) : null, out = new Uint8Array(W * H * 4), colours = new Map();
@@ -2023,15 +2024,6 @@ export function paintBodies(bodies, grid, width, height, symbols) {
       put(x, y, edge ? line : fill);
     }
   }
-}
-
-function crop(grid, width, height) {
-  let x0 = width, y0 = height, x1 = -1, y1 = -1, pixels = 0;
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (grid[y * width + x]) { pixels++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  if (x1 < 0) return { op: null, pixels: 0 };
-  const rows = [];
-  for (let y = y0; y <= y1; y++) { let row = ''; for (let x = x0; x <= x1; x++) row += grid[y * width + x] ? String.fromCharCode(grid[y * width + x]) : '.'; rows.push(row); }
-  return { op: { op: 'grid', x: x0, y: y0, rows }, pixels };
 }
 
 // ---- Compiling --------------------------------------------------------------------------------------------------------

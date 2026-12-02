@@ -11,7 +11,7 @@ import { random } from './craft.js';
 import { atan2Deg } from './shapes.js';
 import { electricWork } from './electric.js';
 import { createBodyWorld, drawBodies, readSubpixels, framesFit, scaleAnchor } from './bodies.js';
-import { createLight, codeGrid } from './light.js';
+import { createLight, codeGrid, croppedGrid } from './light.js';
 import { FLUID_KINDS, FLUID_FIELDS, FLUID_WALLS, OBSTACLE_SURFACES, LIMITS, PER_CELL, SALT, WAKE, REFILL, smooth, gridFor, enforce, energyOf } from './fluid-grid.js';
 import { identifier, onCanvas, placementsAt, layoutKey, buildLayout, solidLayer, readEffect, active, laidSteps, coverage } from './fluid-source.js';
 import { couplingOf, NEAR_BODY, placeBodies, stepBodies, posesOf, sceneOf, blendPoses, closingView, bodiesFigures } from './fluid-bodies.js';
@@ -518,15 +518,9 @@ function simulate(effect, context) {
   const output = chars.map((grid, i) => {
     const list = drawn[i];
     for (let k = 0; k < list.length; k += 2) grid[list[k]] = list[k + 1];
-    let left = width, top = height, right = -1, bottom = -1;
-    for (let c = 0; c < N; c++) if (grid[c]) { const x = c % width, y = Math.floor(c / width); if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; if (y > bottom) bottom = y; }
-    const ops = stampsOf(effect, layouts[i], 'under', width, height);
-    let pixels = 0;
-    if (right >= 0) {
-      const rows = [];
-      for (let y = top; y <= bottom; y++) { let row = ''; for (let x = left; x <= right; x++) { const ch = grid[y * width + x]; row += ch ? String.fromCharCode(ch) : '.'; if (ch) pixels++; } rows.push(row); }
-      ops.push({ op: 'grid', x: left, y: top, rows });
-    }
+    const cropped = croppedGrid(grid, width, height), ops = stampsOf(effect, layouts[i], 'under', width, height);
+    let pixels = cropped.pixels;
+    if (cropped.op) ops.push(cropped.op);
     // What is drawn at the bodies' own pixels when they are finer than the fluid's: the bodies, and their light.
     const sharp = [];
     if (fine[i]?.op) { ops.push(fine[i].op); sharp.push(fine[i].op); pixels += Math.round(fine[i].pixels / (n * n)); }
