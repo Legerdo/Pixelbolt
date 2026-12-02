@@ -833,9 +833,21 @@ export function createLiveFluid(source, options = {}) {
         const light = shineCodes(run.effect, run.layout, frameLight(run), chars, sparks, frame.bodies, width, height);
         if (light) for (let c = 0; c < N; c++) if (light[c]) { composite(rgba, c * 4, colours.get(light[c])); codes[c] = light[c]; }
       }
-      const keys = [], fluid = [];
-      for (let j = 0; j < height; j++) { let row = ''; for (let i = 0; i < width; i++) { const code = codes[j * width + i]; row += code ? String.fromCharCode(code) : '.'; } keys.push(row); }
-      for (let j = 0; j < height; j++) { let row = ''; for (let i = 0; i < width; i++) row += drawn[j * width + i] ? '#' : '.'; fluid.push(row); }
+      // The key codes belong to this image. Fill their empty cells before forming each row.
+      // The coverage plane belongs to the current simulation frame, so read it into a separate row.
+      const keys = [], fluid = [], mask = new Uint8Array(width), empty = '.'.repeat(width);
+      for (let start = 0; start < N; start += width) {
+        let hasKey = false, hasFluid = false;
+        for (let x = 0; x < width; x++) {
+          const c = start + x;
+          if (codes[c]) hasKey = true;
+          else codes[c] = 46;
+          if (drawn[c]) { mask[x] = 35; hasFluid = true; }
+          else mask[x] = 46;
+        }
+        keys.push(hasKey ? String.fromCharCode.apply(null, codes.subarray(start, start + width)) : empty);
+        fluid.push(hasFluid ? String.fromCharCode.apply(null, mask) : empty);
+      }
       return { rgba, keys, fluid };
     }
   };
