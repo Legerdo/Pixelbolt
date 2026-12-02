@@ -429,6 +429,22 @@ function lowering(emitters, indexes, who, alive) {
 // Simulates one effect and returns its frames' operations plus counts for the metadata.
 function simulate(effect, context) {
   const { frames, loop, seed, emitters, view, solid } = effect, { width, height, symbols } = context;
+  // A whole-symbol tint sets the same keys each time the same view and stage are stamped.
+  // The operation still gets its own remap, layered over the particle's original one.
+  let tints;
+  const tintOf = (rows, stage) => {
+    tints ??= new Map();
+    let stages = tints.get(rows);
+    if (!stages) { stages = new Map(); tints.set(rows, stages); }
+    let tint = stages.get(stage);
+    if (!tint) {
+      const keys = [...new Set(rows.join(''))].filter(char => !clear(char));
+      tint = Object.fromEntries(keys.map(key => [key, stage]));
+      stages.set(stage, tint);
+    }
+    return tint;
+  };
+
   // A symbol turned k × 45°, made once per compile and added to the recipe's symbols after every effect is read, so no
   // effect can name one another effect happened to make.
   const spun = (name, k) => {
@@ -805,7 +821,7 @@ function simulate(effect, context) {
       // row under the floor it lands on, and a spinning one came to rest a row lower upright than lying on its side.
       const left = X - (turned ? turned.pivot[0] : Math.floor(w / 2)), middle = Y - (turned ? turned.pivot[1] : Math.floor(h / 2)), top = p.floor === null ? middle : Math.min(middle, Math.floor(p.floor + 0.5) - h + 1);
       if (left >= width || top >= height || left + w <= 0 || top + h <= 0) { culled++; return; }
-      const recolour = whole ? { ...p.remap, ...Object.fromEntries([...new Set(rows.join(''))].filter(char => !clear(char)).map(char => [char, stage])) } : colours;
+      const recolour = whole ? { ...p.remap, ...tintOf(rows, stage) } : colours;
       const remap = recolour && Object.keys(recolour).length ? { remap: recolour } : {};
       const x0 = Math.max(0, -left), y0 = Math.max(0, -top), x1 = Math.min(w, width - left), y1 = Math.min(h, height - top);
       if (!progress && x0 === 0 && y0 === 0 && x1 === w && y1 === h) { ops.push({ op: 'stamp', symbol, x: left, y: top, ...remap }); operations++; return; }
