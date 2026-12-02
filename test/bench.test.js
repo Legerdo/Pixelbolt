@@ -41,6 +41,7 @@ syncBuiltinESMExports();`);
       env: { ...process.env, PRESET_BENCH_TEST_MS: String(ms), GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: '' }
     });
     const report = JSON.parse(await readFile(reportFile, 'utf8')), result = report.cases['presets/cold'].B;
+    assert.equal(report.budgetProfile, 'development');
     assert.equal(report.runs, counts.length ? runs : 15);
     assert.equal(report.warmup, counts.length ? warmup : 3);
     assert.equal(report.cases['presets/cold'].runs, runs);
@@ -54,6 +55,33 @@ syncBuiltinESMExports();`);
     if (ms > 60) assert.match(stdout, new RegExp(`::warning title=Speed budget of presets/cold::.*\\(median of ${runs} runs\\), over its 60 ms budget`));
     else assert.doesNotMatch(stdout, /::warning title=Speed budget of presets\/cold::/);
   }
+});
+
+test('the hosted advisory and development advisory measure the same workloads', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-budget-profiles-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const invoke = (...args) => promisify(execFile)(process.execPath, [bench, ...args]);
+  const budgets = async flag => {
+    const { stdout } = await invoke('--list', flag);
+    const rows = new Map();
+    for (const line of stdout.split(/\r?\n/)) {
+      const match = /^(\S+)\s+.*; budget ([\d.]+) ms$/.exec(line);
+      if (match) rows.set(match[1], Number(match[2]));
+    }
+    return rows;
+  };
+  const local = await budgets('--budgets'), hosted = await budgets('--ci-budgets');
+  assert.deepEqual([...local.keys()], [...hosted.keys()]);
+  assert.notEqual(local.get('compile/shipped-serial'), hosted.get('compile/shipped-serial'));
+
+  const id = 'reach/arm', out = path.join(dir, 'hosted.json');
+  await invoke('--ci-budgets', '--only', id, '--runs', '2', '--warmup', '0', '--json', out);
+  const report = JSON.parse(await readFile(out, 'utf8'));
+  assert.equal(report.budgetProfile, 'github-ubuntu-node24');
+  assert.deepEqual(Object.keys(report.cases), [id]);
+  assert.equal(report.cases[id].B.budgetMs, hosted.get(id));
+  assert.equal(report.cases[id].runs, 2);
+  assert.equal(report.cases[id].warmup, 0);
 });
 
 test('a raised boundary reports the exact previous refusal and requires an admitted candidate', async t => {

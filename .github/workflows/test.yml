@@ -287,7 +287,13 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm run bench -- --budgets
+      - run: npm run bench -- --ci-budgets --json "$RUNNER_TEMP/speed-budgets.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: speed-budgets
+          path: ${{ runner.temp }}/speed-budgets.json
+          if-no-files-found: error
+          retention-days: 14
 
   mcpb:
     name: MCPB bundle

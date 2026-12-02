@@ -5,7 +5,8 @@
 //   node scripts/bench.mjs --only fluid/,live  cases whose id starts with any of these
 //   node scripts/bench.mjs --compare <root>    interleaved A/B: <root> (A, the base) against this checkout (B)
 //   node scripts/bench.mjs --list              list the cases
-//   node scripts/bench.mjs --budgets           only the cases with a speed budget, each median against its budget
+//   node scripts/bench.mjs --budgets           compare each advisory case with the development machine's budget
+//   node scripts/bench.mjs --ci-budgets        use the GitHub-hosted Ubuntu Node 24 budgets for the same cases
 // Options: --runs <n> timed runs per process (5, or 15 with --budgets; a slow case may name fewer), --warmup <n> untimed
 // runs first (2, or 3 with --budgets; 0 also times cold caches such as craft.js's drawing cache), --rounds <n> processes
 // per case and side (1, or 5 with --compare, the fewest that gives a verdict), --json <new file> to keep the report (an
@@ -267,47 +268,48 @@ const CASES = [
     } }
 ];
 
-// Advisory milliseconds per complete call. Each area has a case near 1.5 times its measured median.
-// Extra figure and FX cases retain their own targets. Live cases step and draw every frame.
+// Milliseconds per complete call on [the development machine, GitHub-hosted Ubuntu with Node 24].
+// For each area one case is near 1.5 times its measured median on each host. Extra figure cases retain their targets.
 const speedBudgets = {
-  'bodies/crate-smash': 375,
-  'cli/validate/size-shipped': 115,
-  'compile/shipped-serial': 43000,
-  'crystal/size-double': 25,
-  'export/bundle-full-total': 2600,
-  'fx/cropped-particles': 650,
-  'fx/work-84000': 200,
-  'live/powder-busy': 900,
-  'live/steam': 480,
-  'mcp/validate/size-shipped': 400,
-  'motion/hero-run': 2.4,
-  'motion/skink-run': 500,
-  'normals/size-limit': 22,
-  'patch/paint-many': 56,
-  'poses/boss': 2000,
-  'poses/hero': 400,
-  'poses/hero-expand': 38,
-  'poses/skink-rig': 50,
-  'presets/cold': 60,
-  'raster/bone': 0.0095,
-  'reach/arm': 0.17,
-  'render/boss': 41,
-  'render/hero': 150,
-  'resize/size-limit': 7.3,
-  'sequence/bodies-500000000': 8800,
-  'stack/copper-rally': 225,
-  'wave/interference': 12
+  'bodies/crate-smash': [375, 460],
+  'cli/validate/size-shipped': [115, 87],
+  'compile/shipped-serial': [43000, 60000],
+  'crystal/size-double': [25, 29],
+  'export/bundle-full-total': [2600, 3400],
+  'fx/cropped-particles': [650, 750],
+  'fx/work-84000': [200, 260],
+  'live/powder-busy': [900, 1200],
+  'live/steam': [480, 590],
+  'mcp/validate/size-shipped': [400, 350],
+  'motion/hero-run': [2.4, 3.7],
+  'motion/skink-run': [500, 500],
+  'normals/size-limit': [22, 28],
+  'patch/paint-many': [56, 72],
+  'poses/boss': [2000, 2000],
+  'poses/hero': [400, 400],
+  'poses/hero-expand': [38, 51],
+  'poses/skink-rig': [50, 50],
+  'presets/cold': [60, 70],
+  'raster/bone': [0.0095, 0.017],
+  'reach/arm': [0.17, 0.15],
+  'render/boss': [41, 45],
+  'render/hero': [150, 150],
+  'resize/size-limit': [7.3, 13],
+  'sequence/bodies-500000000': [8800, 9200],
+  'stack/copper-rally': [225, 330],
+  'wave/interference': [12, 24]
 };
+const args = process.argv.slice(2);
+const ciBudgets = args.includes('--ci-budgets');
 for (const item of CASES) {
-  if (Object.hasOwn(speedBudgets, item.id)) item.budget = speedBudgets[item.id];
+  if (Object.hasOwn(speedBudgets, item.id)) item.budget = speedBudgets[item.id][ciBudgets ? 1 : 0];
 }
 
-const args = process.argv.slice(2);
 const VALUED = ['--only', '--compare', '--json', '--runs', '--warmup', '--rounds', '--child', '--root', '--inputs', '--profiles'];
 const stop = message => { console.error(message); process.exit(2); };
 for (let i = 0; i < args.length; i++) {
-  if (args[i] === '--list' || args[i] === '--budgets' || (args[0] === '--child' && args[i] === '--baseline-limit')) continue;
-  if (!VALUED.includes(args[i])) stop(`unknown argument ${args[i]}; options: --list, --budgets, ${VALUED.slice(0, 6).join(', ')} (each followed by its value)`);
+  if (args[i] === '--list' || args[i] === '--budgets' || args[i] === '--ci-budgets' || (args[0] === '--child' && args[i] === '--baseline-limit')) continue;
+  if (!VALUED.includes(args[i])) stop(`unknown argument ${args[i]}; options: --list, --budgets, --ci-budgets, ${VALUED.slice(0, 6).join(', ')} (each followed by its value)`);
   if (args[i + 1] === undefined || args[i + 1].startsWith('--')) stop(`${args[i]} needs a value`);
   i++;
 }
@@ -468,9 +470,9 @@ function reportBudgets(budgeted, runs) {
 
 async function main() {
   if (args[0] === '--child') { inputs = option('--inputs', null); return child(option('--child'), option('--root'), count('--runs', 5), count('--warmup', 2, 0)); }
-  const only = option('--only', null)?.split(',').filter(Boolean), base = option('--compare', null), out = option('--json', null), budgets = args.includes('--budgets');
+  const only = option('--only', null)?.split(',').filter(Boolean), base = option('--compare', null), out = option('--json', null), budgets = ciBudgets || args.includes('--budgets');
   if (args.includes('--list')) { for (const item of CASES) console.log(`${item.id.padEnd(26)} ${item.what}${item.budget === undefined ? '' : `; budget ${item.budget} ms`}`); return; }
-  if (budgets && base) stop('--budgets times this checkout on its own; leave out --compare');
+  if (budgets && base) stop('budget measurements time this checkout on its own; leave out --compare');
   const profiles = option('--profiles', null);
   if (profiles && (base || budgets)) stop('Collect profiles in a separate run from comparisons and budgets');
   if (profiles && existsSync(profiles)) stop(profiles + ' already exists; name a new profile directory');
@@ -491,6 +493,7 @@ async function main() {
   const sides = [...(base ? [{ label: 'A', ...describe(path.resolve(base)) }] : []), { label: 'B', ...describe(candidate) }];
   const needed = [...new Set(cases.flatMap(item => item.inputs ?? []))];
   const report = {
+    ...(budgets && { budgetProfile: ciBudgets ? 'github-ubuntu-node24' : 'development' }),
     node: process.version, platform: `${os.platform()} ${os.release()} ${os.arch()}`, cpu: os.cpus()[0]?.model.trim(), cpus: os.cpus().length,
     memoryGB: Math.round(os.totalmem() / 1024 ** 3), runs, warmup, rounds, sides, baseline: {}, cases: {}
   };
