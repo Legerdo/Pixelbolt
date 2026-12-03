@@ -182,7 +182,18 @@ function writeFrames(indexed, width, height, { loops, scale = 1 }, all, shared, 
       return { local, minimum, packed, size: packed.length + (local ? local.bytes.length : 0), transparent: keeping || transparent };
     };
     let best = encode(false);
-    if (position && keep >= 0 && count < (right - left + 1) * (bottom - top + 1)) { const kept = encode(true); if (kept.size < best.size) best = kept; }
+    if (position && keep >= 0 && count < (right - left + 1) * (bottom - top + 1)) {
+      // A transparent frame already writes unchanged transparent pixels as its keep index.
+      // The second encoding differs only if it can replace a previously drawn colour.
+      let canReplace = !transparent;
+      for (let y = top; !canReplace && y <= bottom; y++) {
+        const end = y * width + right + 1;
+        for (let i = y * width + left; i < end; i++) {
+          if (indices[i] && !changed[i]) { canReplace = true; break; }
+        }
+      }
+      if (canReplace) { const kept = encode(true); if (kept.size < best.size) best = kept; }
+    }
     const named = best.transparent || naming;
     if (clears && !named) backgroundClears++;
     push(0x21, 0xf9, 4, (clears ? 2 : 1) << 2 | (named ? 1 : 0), ...word(frame.delay), named ? keep : 0, 0);
