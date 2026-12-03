@@ -672,12 +672,29 @@ export function renderScene(scene, { time = 0, lit = true, density = false, dept
   // Haze comes after lighting (see sceneHaze).
   const hazed = sceneHaze(scene);
   // Shadows (below): per light, the rank of the last-drawn caster shadowing each pixel, or nothing when none does.
-  let shadowMasks = [];
+  let shadowMasks = [], colorWords;
   const drawFrame = (id, index, left, top, s, label, shade = null, unlit, entry, fade = 0, rank, within = null, only = null, moved = [0, 0]) => {
     const asset = assets[id], shift = shifts[id], project = asset.recipe, frame = project.frames[index];
     const normal = asset.normal?.frames[index].data, emission = asset.emissive?.frames[index].data;
     const light = !shade && !unlit && lit && lighting && (normal || emission || lighting.scope === 'all') && (lighting.mode === 'multiply' || shift);
     const rgba = new Uint8ClampedArray(4);
+    // A contained picture at native size needs no clipping, scaling or depth bookkeeping.
+    // Read all four channels in order into our own clamped word, even for a caller-supplied frame.
+    if (s === 1 && !light && !shade && !fade && !owner && !only && left >= 0 && top >= 0 &&
+        Number.isInteger(left) && Number.isInteger(top) && left + project.width <= width && top + project.height <= height) {
+      const pixelWord = new Uint32Array(rgba.buffer);
+      colorWords ??= new Uint32Array(data.buffer);
+      for (let y = 0; y < project.height; y++) {
+        let to = (top + y) * width + left;
+        for (let x = 0; x < project.width; x++, to++) {
+          const at = (y * project.width + x) * 4;
+          for (let c = 0; c < 4; c++) rgba[c] = frame.data[at + c];
+          if (rgba[3] === 255) colorWords[to] = pixelWord[0];
+          else if (rgba[3]) alphaOver(data, to * 4, rgba);
+        }
+      }
+      return;
+    }
     for (let y = 0; y < project.height; y++) for (let x = 0; x < project.width; x++) {
       const at = (y * project.width + x) * 4;
       for (let c = 0; c < 4; c++) rgba[c] = frame.data[at + c];

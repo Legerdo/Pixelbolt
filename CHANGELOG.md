@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Fully visible native-size placements copy opaque colours directly while rendering scene frames.
 - Fluid, rigid-body and powder compilation validates generated grid operations without painting a temporary image when the atlas uses whole frames. Trimmed sheets use their painted bounds.
 
 - Particle effects reuse the colours for repeated whole-symbol tints while keeping each stamp independently editable. Particles clipped to the same rectangle share the crop during simulation. Each exported grid owns its rows. Spell shapes use the shared grid cropper and allocate outline masks only for looks with borders. Large particle effects keep fewer full-size images in memory during the animation review. Spell shapes now reuse working rows and skip rows their fields never reach.

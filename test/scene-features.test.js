@@ -20,6 +20,10 @@ test('tilemap placements expand a character map into frames, variants and animat
   assert.equal(variants.size, 2); // Deterministic, position-based variants mix both frames.
   assert.deepEqual(renderScene(prepared, { time: 0 }).data, first.data);
   assert.deepEqual(first.placements, [{ name: 'ground', tilemap: true, x: 0, y: 0, w: 8, h: 4, tiles: 7, scale: 1 }]);
+  // A prepared frame can supply individual channels through an indexed view.
+  const red = prepared.assets.tiles.recipe.frames[0];
+  red.data = new Proxy(red.data, { get(bytes, key) { return key === '0' ? 117 : Reflect.get(bytes, key, bytes); } });
+  assert.deepEqual(at(renderScene(prepared), 0, 0), [117, 0, 0, 255]);
   assert.throws(() => prepareScene(scene([{ asset: 'tiles', at: [0, 0], tilemap: { rows: ['rx'], legend: { r: 'red' } } }])), /tilemap\.rows\[0\]\[1\]: character "x" is not in the legend/);
   assert.throws(() => prepareScene(scene([{ asset: 'tiles', at: [0, 0], frame: 'red', tilemap: { rows: ['r'], legend: { r: 'red' } } }])), /choose frames through their legend/);
   assert.throws(() => prepareScene(scene([{ asset: 'tiles', at: [0, 0], tilemap: { rows: ['r'], legend: { r: 'missing' } } }])), /frame "missing" does not exist/);
