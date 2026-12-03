@@ -23,7 +23,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Tidewatch's exported game uses the original offline player's craft and autotile modules.
 - Fluid, body and lighting effects build cropped palette rows in a reusable buffer, reducing peak memory for large animations. Live fluid previews also form each palette and coverage row in a single string.
 - Stacked contact sheets measure candidate layouts before drawing the sheets that fit.
-- Showcase and fluid-body tests reuse the same compiled examples for GIF, pixel and motion checks. Fluid tests check palette membership directly from the RGB bytes. Bottle, honey and current tests reuse frames and measurements across their assertions.
+- Showcase and fluid-body tests reuse the same compiled examples for GIF, pixel and motion checks. Fluid tests check palette membership directly from the RGB bytes. Bottle, honey and current tests reuse frames and measurements across their assertions. Preset catalog tests reuse each independently matched fluid recipe and its rendered frames.
 - Liquid pressure solves skip the empty ends of grid rows while preserving the order of every pressure update.
 - Gas pressure sweeps reuse the updated left cell and read zero pressure directly from inactive cells. Rows with four neighbours throughout their interior skip repeated boundary checks. Each row keeps the original arithmetic order. Liquids scan for air exchange only where two regions can trade air.
 - FX compiles up to 84,000 simulated particle drawing operations across its effects. A shared-limit refusal checks the suggested frame counts against the whole source.

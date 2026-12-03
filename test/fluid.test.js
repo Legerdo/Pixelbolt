@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { checkCompiledPresets } from '../scripts/compiled-preset-tests.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -2090,3 +2091,6 @@ test('emitter repeat schedules periodic windows and bursts identically to separa
   bad({ ...puff, start: 0, end: 8, repeat: 8 }, 'fluid.effects.plume.emitters[0].repeat', /never turns off/);
   bad({ ...puff, start: 0, end: 1, repeat: 1 }, 'fluid.effects.plume.emitters[0].repeat', /2 to 24/);
 });
+
+// The catalog checks can read the default fluid recipes already compiled above.
+checkCompiledPresets(examples);
