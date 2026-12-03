@@ -55,10 +55,17 @@ const loops = recipe => {
   return animations.length > 0 && animations.every(item => item && item.loop !== false && Array.isArray(item.frames) && item.frames.length > 1);
 };
 
+async function presetFiles() {
+  return (await readdir(PRESET_FOLDER, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith('.json')).map(entry => entry.name).sort();
+}
+
 // Every preset file with its name: the file name without .json and the format word, or `<name>.<kind>` when two
 // presets would share a name.
 export async function presetEntries() {
-  const files = (await readdir(PRESET_FOLDER, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith('.json')).map(entry => entry.name).sort();
+  return entriesFrom(await presetFiles());
+}
+
+async function entriesFrom(files) {
   const sources = files.flatMap(file => { const match = SOURCE.exec(file); return match ? [{ file, base: match[1], kind: match[2] }] : []; });
   const compiledTo = new Set(sources.map(entry => entry.base)), recipes = [];
   // Plain recipes are independent. Keep their sorted order and limit the number of open files.
@@ -100,7 +107,13 @@ async function sceneRecipe(wanted) {
 // ignoring case. Names are matched against the folder's own listing, never used as a path.
 export async function findPreset(name, where = 'preset', scenes = false) {
   if (typeof name !== 'string' || !name.trim()) throw new PixelError(where, 'expected a preset name such as "smoke-puff"; pixel_help {"topic": "presets"} lists them');
-  const wanted = name.trim().toLowerCase().replace(/^examples\//, ''), entries = await presetEntries();
+  const wanted = name.trim().toLowerCase().replace(/^examples\//, ''), files = await presetFiles();
+  // A name can be the base, the base with its kind, or the whole filename. Check every
+  // possible base together so case collisions keep their qualified names.
+  const stem = wanted.replace(/\.json$/, ''), bases = new Set([wanted, stem, stem.replace(/\.[^.]+$/, '')]);
+  const candidates = files.filter(file => bases.has((SOURCE.exec(file)?.[1] ?? file.slice(0, -5)).toLowerCase()));
+  const sourcesOnly = candidates.length > 0 && candidates.every(file => SOURCE.test(file));
+  let entries = await entriesFrom(sourcesOnly ? candidates : files);
   // Where a source is read, not compiled, a shipped scene answers to its name as well.
   if (scenes) for (const file of await readdir(PRESET_FOLDER)) { const match = SCENE.exec(file); if (match && [match[1], file].some(alias => alias.toLowerCase() === wanted)) return { file, base: match[1], name: match[1], kind: 'scene' }; }
   const found = entries.filter(entry => [entry.name, `${entry.base}.${entry.kind}`, entry.file].some(alias => alias.toLowerCase() === wanted));
@@ -109,6 +122,8 @@ export async function findPreset(name, where = 'preset', scenes = false) {
     const asset = await sceneRecipe(wanted);
     if (asset) return asset;
   }
+  // A failed lookup suggests names from the complete catalog.
+  if (sourcesOnly) entries = await entriesFrom(files);
   const shared = entries.filter(entry => entry.base.toLowerCase() === wanted);
   if (shared.length > 1) throw new PixelError(where, `"${name}" names ${shared.length} presets: use ${shared.map(entry => `"${entry.name}"`).join(' or ')}`);
   const near = entries.filter(entry => entry.name.toLowerCase().includes(wanted) || wanted.includes(entry.base.toLowerCase())).slice(0, 6);
