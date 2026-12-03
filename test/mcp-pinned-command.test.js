@@ -42,8 +42,8 @@ test('pixel_help\'s description names every topic it serves', async t => {
 
 test('a match too long for one call names the command line it was given, and MCP gives its own version', async t => {
   const guide = await helpText('workflow', 'Territory matches');
-  const budget = 500_000_000, framesAt = (w, h) => Math.floor(budget / (w * h));
-  assert.match(guide, /500,000,000 pixels of different frames/);
+  const budget = 550_000_000, framesAt = (w, h) => Math.floor(budget / (w * h));
+  assert.match(guide, /550,000,000 pixels of different frames/);
   assert.ok(guide.includes(`${framesAt(1920, 1080)} different frames at 1080p`));
   assert.ok(guide.includes(`${framesAt(1280, 720)} at 720p`));
   assert.match(guide, /4,294,967,296 pixels/);

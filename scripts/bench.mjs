@@ -363,7 +363,7 @@ async function child(id, root, runs, warmup) {
         catch (error) {
           // A raised ceiling can refuse the larger input on the reference side. Keep the full refusal
           // and its hash separately from the admitted result. A candidate refusal is always a failed case.
-          if (!args.includes('--baseline-limit') || !spec.previousLimit?.(error)) throw error;
+          if (!args.includes('--baseline-limit') || !spec.previousLimit?.(error, input)) throw error;
           const refusal = { name: error.name, message: error.message, ...error };
           result = { frames: 0, value: refusal };
           report.refusal = refusal;

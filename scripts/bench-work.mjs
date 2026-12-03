@@ -1,5 +1,8 @@
 // Exercise the published work ceilings with actual admitted inputs. Keep these fixtures pinned when a
 // ceiling rises so old and new implementations can still be compared on exactly the same work.
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { example } from './bench-sources.mjs';
 
 export function workSource(area) {
@@ -112,5 +115,51 @@ export function workCases() {
       return { frames: value.info.differentFrames, value };
     }
   });
+  cases.push(largerBodySequence());
   return cases;
+}
+
+// The MCP worker owns this limit. Run its public tool with the same folder callback its coordinator supplies.
+// Every call gets a fresh working directory so the complete reply, including its export path, can be hashed.
+function largerBodySequence() {
+  return {
+    id: 'sequence/bodies-550000000', area: 'bodies at video resolution', size: 'work limit',
+    what: 'MCP tool worker writes and reads all 250 body frames at 2200 × 1000', runs: 1, warmup: 0,
+    setup: async (load, root) => {
+      const { createToolRunner } = await load('src/mcp.js');
+      const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+      const source = example('bouncing-pixel.bodies.json');
+      Object.values(source.effects)[0].frames = 250;
+      const directory = mkdtempSync(path.join(tmpdir(), 'pixelbolt-bench-sequence-'));
+      const openExport = async () => {
+        mkdirSync('delivery');
+        return 'delivery';
+      };
+      return { directory, originalCwd: process.cwd(), source, version,
+        runTool: createToolRunner({ directory, root: directory, version, openExport }) };
+    },
+    fresh: state => {
+      process.chdir(mkdtempSync(path.join(state.directory, 'run-')));
+      return state;
+    },
+    run: async ({ runTool, source }) => {
+      const reply = await runTool('pixel_compile', { source, sequence: { fps: 25, size: '2200x1000' } });
+      const result = JSON.parse(reply.content[0].text);
+      if (reply.isError) throw Object.assign(new Error(result.error), { path: result.path, reply });
+      const info = result.sequence;
+      if (!result.ok || result.directory !== 'delivery' || info.directory !== 'sequence' ||
+          info.frames !== 250 || info.width !== 2200 || info.height !== 1000) throw new Error('unexpected body sequence reply');
+      const folder = path.join(result.directory, info.directory);
+      const names = readdirSync(folder).sort();
+      if (names.length !== 252 || names.filter(name => name.endsWith('.png')).length !== info.frames) throw new Error('incomplete body sequence');
+      const files = new Map(names.map(name => [name, readFileSync(path.join(folder, name))]));
+      return { frames: info.frames, value: { reply, files } };
+    },
+    previousLimit: (error, { version }) => error.path === 'sequence' && error.reply?.isError === true &&
+      error.message === `sequence: the match shows 250 different frames at 2200×1000, more than one call draws in its time (about 227 at that size). Run it on the command line, which has no time limit: npx -y pixelbolt@${version} sequence <source.json> --out <new folder> --fps 25 --size 2200x1000; or use a smaller size, a lower frame rate or fewer frames`,
+    cleanup: ({ directory, originalCwd }) => {
+      process.chdir(originalCwd);
+      rmSync(directory, { recursive: true, force: true });
+    }
+  };
 }
