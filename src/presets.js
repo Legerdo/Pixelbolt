@@ -61,10 +61,14 @@ export async function presetEntries() {
   const files = (await readdir(PRESET_FOLDER, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith('.json')).map(entry => entry.name).sort();
   const sources = files.flatMap(file => { const match = SOURCE.exec(file); return match ? [{ file, base: match[1], kind: match[2] }] : []; });
   const compiledTo = new Set(sources.map(entry => entry.base)), recipes = [];
-  for (const file of files) {
-    if (SOURCE.test(file) || compiledTo.has(file.slice(0, -5))) continue;
-    const document = await readJSON(file);
-    if (loops(document)) recipes.push({ file, base: file.slice(0, -5), kind: 'recipe', document });
+  // Plain recipes are independent. Keep their sorted order and limit the number of open files.
+  const plain = files.filter(file => !SOURCE.test(file) && !compiledTo.has(file.slice(0, -5)));
+  for (let first = 0; first < plain.length; first += 8) {
+    const batch = plain.slice(first, first + 8), documents = await Promise.all(batch.map(readJSON));
+    for (const [i, file] of batch.entries()) {
+      const document = documents[i];
+      if (loops(document)) recipes.push({ file, base: file.slice(0, -5), kind: 'recipe', document });
+    }
   }
   const entries = [...sources, ...recipes].sort((a, b) => (a.base < b.base ? -1 : a.base > b.base ? 1 : a.kind < b.kind ? -1 : 1));
   // Names are matched ignoring case, so two bases that differ only in case share a name too.
