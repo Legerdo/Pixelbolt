@@ -1714,7 +1714,9 @@ export function buildAtlas(project, { trim } = {}) {
     ...(frame.tile && { tile: { ...frame.tile, ...(frame.tile.collision && { collision: frame.tile.collision.map(polygon => polygon.map(([x, y]) => ({ x: x * s, y: y * s }))) }) } })
   });
   frames.forEach((frame, i) => {
-    const pixels = scalePixels(frame.data, width, height, s), rowBytes = width * s * 4;
+    // The atlas owns its destination. An already-sized RGBA frame can be read directly.
+    const exact = s === 1 && frame.data instanceof Uint8ClampedArray && frame.data.length === width * height * 4;
+    const pixels = exact ? frame.data : scalePixels(frame.data, width, height, s), rowBytes = width * s * 4;
     if (trimmed) {
       const cell = sheet.layout[i], w = cell.w * s, h = cell.h * s;
       if (!cell.empty) for (let row = 0; row < h; row++) {
