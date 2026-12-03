@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderProject, PixelError } from '../src/core.js';
-import { compileBodies, createBodyWorld, readBodies, drawBodies, bodiesFrames } from '../src/bodies.js';
+import { compileBodies, createBodyWorld, readBodies, drawBodies, paintBodies, bodiesFrames } from '../src/bodies.js';
 import { cosDeg, sinDeg } from '../src/craft.js';
 import { startMCP } from '../src/mcp.js';
 import { packageFiles } from '../scripts/build-studio.mjs';
@@ -382,7 +382,8 @@ test('pivots, strikes, fills that step with time, vanishing and smears are read 
 
 test('a fixed body turns about its pivot, and a smear sweeps behind it', () => {
   // A 20-pixel blade turning 6 degrees a frame about its left end at [32, 24]: its far end is 20 pixels out at its angle.
-  const { recipe } = run(scene({ frames: 30, gravity: [0, 0], bodies: [{ name: 'blade', shape: 'box', size: [20, 2], pivot: [-10, 0], at: [32, 24], fixed: true, spin: 6, fill: 'w', smear: { colors: ['r', 's'], frames: 2 } }] }, { width: 64, height: 48 }));
+  const blade = { name: 'blade', shape: 'box', size: [20, 2], pivot: [-10, 0], at: [32, 24], fixed: true, spin: 6, fill: 'w', smear: { colors: ['r', 's'], frames: 2 } };
+  const { recipe } = run(scene({ frames: 30, gravity: [0, 0], bodies: [blade] }, { width: 64, height: 48 }));
   recipe.frames.forEach((frame, f) => {
     const cells = keyCells(frame, 'w'), far = cells.reduce((best, [x, y]) => (Math.hypot(x + 0.5 - 32, y + 0.5 - 24) > Math.hypot(best[0] + 0.5 - 32, best[1] + 0.5 - 24) ? [x, y] : best), cells[0]);
     assert.ok(cells.some(([x, y]) => Math.abs(x + 0.5 - 32) <= 1.5 && Math.abs(y + 0.5 - 24) <= 1.5), `${frame.name}: the blade stays on its pivot`);
@@ -400,6 +401,13 @@ test('a fixed body turns about its pivot, and a smear sweeps behind it', () => {
       }
     }
   });
+  // The public painter writes palette codes by index on the caller's grid.
+  const [body] = placed([blade], 64, 48);
+  body.poses = [[body.x - 4, body.y, body.c, body.s], [body.x, body.y, body.c, body.s]];
+  const grid = new Uint16Array(64 * 48);
+  Object.defineProperty(grid, 'fill', { value: undefined });
+  paintBodies([body], grid, 64, 48, {});
+  assert.ok(grid.includes('r'.charCodeAt(0)));
 });
 
 test('a strike splits what its body pushes, up to most, and copies take the fill of their frame', () => {

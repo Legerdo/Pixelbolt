@@ -12,7 +12,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Powder compilation builds each palette row in one buffer, reducing memory use for long clips. Its air solver reuses the same neighbour counts across all fourteen pressure sweeps. Sleeping regions retain their air blockers and warmth between steps. Falling pieces skip blocks that have held no falling solid. Recipes and video clips now allow 210 million cell steps, up from 200 million.
 - The preset catalog ships measured facts for the exact engine and example sources. Edited sources are measured on demand.
 - Preset catalog workers collect short-lived objects sooner to reduce peak memory during a listing.
-- The rigid-body solver uses the same contact fields for body pairs, walls and territory cells. Crowded crate collisions take less time to solve.
+- The rigid-body solver uses the same contact fields for body pairs, walls and territory cells. Crowded crate collisions take less time to solve. Rigid-body motion smears paint visible pixels directly. Long polygon sweeps fill each covered span on video frames.
 - PNG and APNG encoders reuse the header for consecutive images of the same dimensions. Standalone APNG export reuses shared frame-control fields and can reuse the compressed bytes of a recent identical small frame. Bundles compress each frame once and use the same stream in every animation that plays it.
 - Body video sequences place fine-resolution frames directly into transparent PNG canvases. Scaled frames and opaque backgrounds share one scanline buffer per sequence.
 - Terrain templates draw only the centre tiles that appear in the finished template. Autotiles reuse the parsed terrain when calculating collision outlines.
