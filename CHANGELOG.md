@@ -6,6 +6,8 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Live territory hit callbacks again receive the clipped polygon’s reference face and edge.
+
 - Rendering a frame or layer reuses the list of allowed fields across its drawing operations.
 
 - Posed figures reuse the per-frame buffers that shade outlines where parts overlap.

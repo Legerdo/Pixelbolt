@@ -935,13 +935,13 @@ export function createBodyWorld(effect, context) {
   // took as long again: two thirds of a frame at 800 balls.)
   const speed = b => b.fixed ? Math.sqrt(b.vx * b.vx + b.vy * b.vy) + Math.abs(b.w) * b.extent : b.asleep ? 0 : Math.sqrt(b.vx * b.vx + b.vy * b.vy) + Math.abs(b.w) * b.extent;
   let nearby = new Uint32Array(0), cellStart = new Int32Array(0), cellItems = new Int32Array(0);
-  const contactOf = (a, b, key, manifold, face, cell) => {
-    const material = b ?? face ?? cell;
+  const contactOf = (a, b, key, manifold, face) => {
+    const material = b ?? face;
     // Collision clipping has finished. Keep the axes and points the solver uses in the same
-    // fields for body pairs, moving obstacle faces and territory cells.
+    // fields for body pairs and moving obstacle faces.
     return { a, b, key, nx: manifold.nx, ny: manifold.ny, points: manifold.points,
       bounce: Math.max(a.bounce, material.bounce), friction: Math.sqrt(a.friction * material.friction),
-      face, soft: face?.soft, move: face?.move, cell, ma: 0, ia: 0, mb: 0, ib: 0 };
+      face, soft: face?.soft, move: face?.move, ma: 0, ia: 0, mb: 0, ib: 0 };
   };
   // A pair's contacts, a before b in index order: an awake body meets anything; a moving fixed body meets sleeping ones,
   // to wake them; two fixed bodies never meet.
@@ -1025,7 +1025,8 @@ export function createBodyWorld(effect, context) {
       if (turf) for (const { s, key } of turf.near(a, x0 - margin, y0 - margin, x1 + margin, y1 + margin)) {
         a.world.forEach((pa, ia) => {
           const m = partSegment(pa, s, margin);
-          if (m) contacts.push(contactOf(a, null, `${a.index}:${key}:${ia}`, m, undefined, s));
+          // The territory hit callback receives this manifold, including a polygon's reference face and edge.
+          if (m) contacts.push({ a, b: null, key: `${a.index}:${key}:${ia}`, ...m, bounce: Math.max(a.bounce, s.bounce), friction: Math.sqrt(a.friction * s.friction), cell: s });
         });
       }
     }

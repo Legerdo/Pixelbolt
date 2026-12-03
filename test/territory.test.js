@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderProject, PixelError, createSequence, createBodiesSequence } from '../src/index.js';
-import { compileBodies, bodiesFrames } from '../src/bodies.js';
+import { compileBodies, bodiesFrames, createBodyWorld, readBodies } from '../src/bodies.js';
+import { readTerritory } from '../src/territory.js';
 import { startMCP } from '../src/mcp.js';
 
 // Territory, held speed and powers for pixelforge-bodies (docs/physics-model.md, section 13a).
@@ -20,6 +21,34 @@ const ball = (name, at, velocity, extra = {}) => ({ name, shape: 'circle', radiu
 const figures = source => Object.values(compileBodies(source).metadata.effects)[0];
 const refused = (source, where, pattern) => assert.throws(() => compileBodies(source), error => error instanceof PixelError && error.path === where && pattern.test(error.message), where);
 const step = (p, k) => Math.hypot(p[k + 1][0] - p[k][0], p[k + 1][1] - p[k][1]);
+
+test('a live territory hit exposes the contact manifold that selected its face', () => {
+  const context = { width: 32, height: 32, palette, symbols: {}, subpixels: 1 };
+  for (const shape of ['circle', 'box']) {
+    const territory = readTerritory(board, 'territory', context);
+    const body = { name: 'probe', shape, ...(shape === 'box' ? { size: [3, 3], angle: 17 } : { radius: 1.5 }),
+      fill: 'w', at: [8.25, 11.25], velocity: [1.5, 0.25], bounce: 1, team: 'tide' };
+    const bodies = readBodies([body], 'bodies', { ...context, teams: territory.teams, breakable: true });
+    const world = createBodyWorld({ frames: 28, substeps: 4, iterations: 4, walls: { left: true, right: true, top: true, bottom: true },
+      gravity: [0, 0], bodies, territory, obstacles: [], pickups: [], events: [], strikes: [], hud: [] }, context);
+    const hit = world.turf.hit, keys = ['a', 'b', 'key', 'nx', 'ny', 'points', ...(shape === 'box' ? ['reference', 'edge'] : []),
+      'bounce', 'friction', 'cell', 'ma', 'ia', 'mb', 'ib'];
+    let visits = 0;
+    world.turf.hit = (contact, cell) => {
+      visits++;
+      assert.deepEqual(Object.keys(contact), keys);
+      assert.equal(contact.cell, cell);
+      if (contact.reference !== undefined) {
+        assert.ok(['a', 'b'].includes(contact.reference));
+        assert.ok(Number.isInteger(contact.edge));
+        hit(contact, cell);
+      }
+    };
+    for (let frame = 0; frame < 28; frame++) world.advance(frame);
+    assert.equal(visits, 6);
+    assert.equal(world.turf.stats.flips, shape === 'box' ? 3 : 0);
+  }
+});
 
 test('compiled and streamed matches identify events beyond their last frame', () => {
   const source = (frames, at) => match({ frames, bodies: [ball('ball', [4, 4], [0.2, 0])], events: [{ frame: at, body: 'ball', power: 'vanish' }] });
