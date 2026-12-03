@@ -73,7 +73,7 @@ export function asGIFShows(data, background = null) {
 // instead. A transparent frame keeps index 0 for transparency. `describe` names the frame in the error raised when it
 // needs more than 256 entries.
 function indexFrame(data, area, background, describe) {
-  const colors = new Map(), wide = new Uint16Array(area);
+  const colors = new Map(), indices = new Uint8Array(area);
   let transparent = false, partialAlpha = 0, last = -1, lastIndex = 0;
   for (let i = 0, at = 0; i < area; i++, at += 4) {
     const alpha = data[at + 3];
@@ -91,11 +91,12 @@ function indexFrame(data, area, background, describe) {
       last = color; lastIndex = colors.get(color);
       if (lastIndex === undefined) colors.set(color, lastIndex = colors.size + 1);
     }
-    if (lastIndex <= 256) wide[i] = lastIndex;
+    indices[i] = lastIndex;
   }
   if (colors.size + (transparent ? 1 : 0) > 256) throw new PixelError('gif', `${describe()} uses ${colors.size} colours${transparent ? ' beside transparency' : ''}; a GIF frame holds 256 and Pixelbolt does not quantize. Reduce the colours${background ? '' : ', or blend onto a background if partial alpha causes them'}.`);
-  const indices = new Uint8Array(area), shift = transparent ? 0 : 1;
-  for (let i = 0; i < area; i++) indices[i] = wide[i] - shift;
+  // Transparent frames already have their final indices. In an opaque frame the 256th colour
+  // fits at byte 0 until subtracting one moves it to its final index, 255.
+  if (!transparent) for (let i = 0; i < area; i++) indices[i]--;
   return { colors: [...colors.keys()], indices, transparent, partialAlpha };
 }
 
