@@ -1309,7 +1309,13 @@ export function compileNormals(source) {
   // Brightness from 0 to 1 per colour: its step along the first ramp that holds it, otherwise its luma.
   const value = new Map();
   for (const ramp of project.ramps) ramp.forEach((key, i) => { const [r, g, b] = parseColor(key, project.palette); const id = `${r},${g},${b}`; if (!value.has(id)) value.set(id, i / (ramp.length - 1)); });
-  const brightness = (data, at) => value.get(`${data[at]},${data[at + 1]},${data[at + 2]}`) ?? (0.2126 * data[at] + 0.7152 * data[at + 1] + 0.0722 * data[at + 2]) / 255;
+  const brightness = (data, at) => {
+    if (value.size) {
+      const step = value.get(`${data[at]},${data[at + 1]},${data[at + 2]}`);
+      if (step !== undefined) return step;
+    }
+    return (0.2126 * data[at] + 0.7152 * data[at + 1] + 0.0722 * data[at + 2]) / 255;
+  };
   const keys = normalKeys, counts = Object.create(null);
   const frames = project.frames.map((frame, index) => {
     const data = frame.data, solid = i => data[i * 4 + 3] > 0, wrap = spec.frames?.[index]?.wrap === true;
