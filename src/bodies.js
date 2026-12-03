@@ -990,9 +990,8 @@ export function createBodyWorld(effect, context) {
       for (const a of bodies) {
         if (a.gone) continue;
         let first = words, last = -1;
-        const left = column(a.box[0] - reach), right = column(a.box[2] + reach);
-        const top = row(a.box[1] - reach), bottom = row(a.box[3] + reach);
-        for (let j = top; j <= bottom; j++) for (let i = left; i <= right; i++) {
+        // The live world exposes each body’s box. Read its limits as each row and column are visited.
+        for (let j = row(a.box[1] - reach); j <= row(a.box[3] + reach); j++) for (let i = column(a.box[0] - reach); i <= column(a.box[2] + reach); i++) {
           for (let k = cellStart[j * columns + i], end = cellStart[j * columns + i + 1]; k < end; k++) {
             const other = cellItems[k];
             if (other <= a.index) continue;

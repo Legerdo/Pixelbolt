@@ -280,6 +280,27 @@ test('bodies drawn finer than the world hold still while they bob or rock, keep 
   for (let f = 0; f < 8; f++) assert.equal(turned[f], JSON.stringify(crate(3, 4.5).draw(16, 12, 4.5 * f)), `frame ${f} is drawn at exactly its angle, as a body first drawn there is`);
 });
 
+test('a live body reads a changing box edge as each collision bin is visited', () => {
+  const context = { width: 48, height: 36, palette, symbols: {} };
+  const definitions = [
+    { name: 'ball', shape: 'circle', radius: 2, at: [6, 12], velocity: [0.25, -0.125], fill: 'w' },
+    { name: 'box', shape: 'box', size: [4, 5], at: [9, 13], velocity: [0.25, -0.125], fill: 'w' }
+  ];
+  function positions(changing) {
+    const bodies = readBodies(definitions, 'bodies', context);
+    const world = createBodyWorld({ frames: 8, substeps: 2, iterations: 3, gravity: [0, 0.25], walls: {}, obstacles: [], bodies }, context);
+    world.advance(0);
+    if (changing) {
+      const box = world.bodies[0].box, right = box[2];
+      let reads = 0;
+      Object.defineProperty(box, 2, { get: () => ++reads % 2 ? right : right - 3 });
+    }
+    world.advance(1);
+    return world.bodies.map(b => [b.x, b.y, b.vx, b.vy, b.w]);
+  }
+  assert.deepEqual(positions(true), positions(false));
+});
+
 // One body, or several, read and placed as a world places them, for drawing by hand.
 const placed = (entries, width = 64, height = 48, symbols = {}) => createBodyWorld({ substeps: 8, iterations: 6, gravity: [0, 0], walls: {}, obstacles: [],
   bodies: readBodies(entries, 'bodies', { palette, symbols, width, height }) }, { width, height }).bodies;
