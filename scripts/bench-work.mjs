@@ -70,21 +70,27 @@ export function workCases() {
     },
     previousLimit: error => error.name === 'PixelError' && error.path === 'powder.clips' && error.message === 'powder.clips: the clips need about 210 million cell steps, more than 200 million; fewer steps or a smaller grid'
   });
-  cases.push({
-    id: 'fx/work-84000', area: 'fx', size: 'work limit', what: 'FX at its 84,000 simulated drawing-operation ceiling',
-    runs: 1, warmup: 0,
-    setup: async load => {
-      const source = workSource('fx');
-      source.effects.glow.emitters[0].burst = 420;
-      return { source, compile: (await load('src/fx.js')).compileEffects };
-    },
-    run: ({ compile, source }) => {
-      const value = compile(source, { frames: 8 });
-      if (value.metadata.effects.glow.operations !== 84000) throw new Error('the burst must simulate 84,000 operations');
-      return { frames: value.recipe.frames.length, value };
-    },
-    previousLimit: error => error.name === 'PixelError' && error.path === 'fx.effects.glow' && error.message === "fx.effects.glow: the effect simulates all 200 of its frames, kept or not, and needs about 84,000 drawing operations (420 a frame) of the 80,000 a compile may simulate: lower burst, rate or trail, or the effect's frames (190 fit)"
-  });
+  for (const burst of [420, 440]) {
+    const limit = burst * 200, format = value => value.toLocaleString('en-US');
+    // Keep the complete refusal from each earlier release that rejected this input.
+    const refusals = [80000, 84000].filter(earlier => earlier < limit).map(earlier =>
+      `fx.effects.glow: the effect simulates all 200 of its frames, kept or not, and needs about ${format(limit)} drawing operations (${burst} a frame) of the ${format(earlier)} a compile may simulate: lower burst, rate or trail, or the effect's frames (${Math.floor(earlier / burst)} fit)`);
+    cases.push({
+      id: 'fx/work-' + limit, area: 'fx', size: 'work limit', what: 'FX at its ' + format(limit) + ' simulated drawing-operation ceiling',
+      runs: 1, warmup: 0,
+      setup: async load => {
+        const source = workSource('fx');
+        source.effects.glow.emitters[0].burst = burst;
+        return { source, compile: (await load('src/fx.js')).compileEffects };
+      },
+      run: ({ compile, source }) => {
+        const value = compile(source, { frames: 8 });
+        if (value.metadata.effects.glow.operations !== limit) throw new Error('the burst must simulate ' + format(limit) + ' operations');
+        return { frames: value.recipe.frames.length, value };
+      },
+      previousLimit: error => error.name === 'PixelError' && error.path === 'fx.effects.glow' && refusals.includes(error.message)
+    });
+  }
   cases.push({
     id: 'fx/cropped-particles', area: 'fx', what: '80,000 spinning particle stamps clipped at the canvas edge',
     runs: 1, warmup: 0,

@@ -166,10 +166,10 @@ test('with frames, what every effect simulates and what the recipe delivers each
   // drawn together before frames 72 thins them", since 72 frames in a row were rendered at once.
   const dense = refusal(() => compileEffects(rain(320, 180, 96, 8), { frames: 72 }), /^fx\.effects\.rain: the 72 frames kept with frames 72 need about [\d,]+ drawing operations \(\d+ a frame\) and a recipe makes at most 20,000, so frames (\d+) fits \(pixelbolt compile --frames \1\), or lower burst, rate or trail$/);
   assert.deepEqual(kept(rain(320, 180, 96, 8), Number(dense[1])), { kept: { rain: `${dense[1]} of 96` }, frames: Number(dense[1]) });
-  // Every frame is simulated, kept or not, up to 84,000 operations: 600 snowflakes standing still for 256 frames of
+  // Every frame is simulated, kept or not, up to 88,000 operations: 600 snowflakes standing still for 256 frames of
   // 640x360 are 153,600; 18 kept are 10,800.
   const snow = frames => ({ ...rain(640, 360), symbols: { flake: ['s'] }, effects: { snow: { frames, residue: true, emitters: [{ at: [320, 180], area: [640, 360], burst: 600, speed: 0, life: 256, shapes: ['flake'] }] } } });
-  const long = refusal(() => compileEffects(snow(256), { frames: 18 }), /^fx\.effects\.snow: the effect simulates all 256 of its frames, kept or not, and needs about 153,600 drawing operations \(600 a frame\) of the 84,000 a compile may simulate: lower burst, rate or trail, or the effect's frames \((\d+) fit\)$/);
+  const long = refusal(() => compileEffects(snow(256), { frames: 18 }), /^fx\.effects\.snow: the effect simulates all 256 of its frames, kept or not, and needs about 153,600 drawing operations \(600 a frame\) of the 88,000 a compile may simulate: lower burst, rate or trail, or the effect's frames \((\d+) fit\)$/);
   assert.deepEqual(kept(snow(Number(long[1])), 18), { kept: { snow: `18 of ${long[1]}` }, frames: 18 });
   // The last extra flake lives for one frame. Both sources deliver the same number of frames.
   const boundary = snow(200);
@@ -177,7 +177,12 @@ test('with frames, what every effect simulates and what the recipe delivers each
   Object.assign(boundary.effects.snow.emitters[0], { at: [16, 16], area: [1, 1], burst: 420, life: 200 });
   assert.equal(compileEffects(boundary, { frames: 8 }).metadata.effects.snow.operations, 84000);
   boundary.effects.snow.emitters.push({ at: [16, 16], start: 199, burst: 1, speed: 0, life: 1, shapes: ['flake'] });
-  assert.throws(() => compileEffects(boundary, { frames: 8 }), { message: /84,001 drawing operations .* of the 84,000 a compile may simulate/ });
+  assert.equal(compileEffects(boundary, { frames: 8 }).metadata.effects.snow.operations, 84001);
+  boundary.effects.snow.emitters.pop();
+  boundary.effects.snow.emitters[0].burst = 440;
+  assert.equal(compileEffects(boundary, { frames: 8 }).metadata.effects.snow.operations, 88000);
+  boundary.effects.snow.emitters.push({ at: [16, 16], start: 199, burst: 1, speed: 0, life: 1, shapes: ['flake'] });
+  assert.throws(() => compileEffects(boundary, { frames: 8 }), { message: /88,001 drawing operations .* of the 88,000 a compile may simulate/ });
 
   // The frames kept hold 20,000 too. 1024x256 holds 16 frames, and frames 16 keeps every 4th of 64: here the frames
   // where 80 streaks cross the right edge in 1,920 pixels.

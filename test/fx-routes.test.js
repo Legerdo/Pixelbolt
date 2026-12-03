@@ -205,7 +205,7 @@ test('with frames given, the simulation, the particles spawned and the operation
   assert.deepEqual(follow(rain256, 'rain', spawnedMade, spawnedKept), { kept: { rain: '64 of 192' }, frames: 64, warnings: undefined });
   const longerTrail = structuredClone(rain256);
   longerTrail.effects.rain.emitters[0].trail.length = 3;
-  const route = refusal(() => compileEffects(longerTrail, { frames: 72 }), /^fx\.effects\.rain: the effect simulates all 256 of its frames, kept or not, and needs about [\d,]+ drawing operations \(\d+ a frame\) of the 84,000 a compile may simulate: lower burst, rate or trail, or the effect's frames: (\d+) fit, compiled with frames (\d+) \(pixelbolt compile --frames \2\)$/);
+  const route = refusal(() => compileEffects(longerTrail, { frames: 72 }), /^fx\.effects\.rain: the effect simulates all 256 of its frames, kept or not, and needs about [\d,]+ drawing operations \(\d+ a frame\) of the 88,000 a compile may simulate: lower burst, rate or trail, or the effect's frames: (\d+) fit, compiled with frames (\d+) \(pixelbolt compile --frames \2\)$/);
   const [made, frames] = [Number(route[1]), Number(route[2])];
   assert.equal(made % frames, 0, route[0]);
   assert.deepEqual(follow(longerTrail, 'rain', made, frames), { kept: { rain: `${frames} of ${made}` }, frames, warnings: undefined });

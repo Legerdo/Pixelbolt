@@ -38,7 +38,7 @@ export const SPRITE_PIXELS = ['all', 'edge', 'outline'];
 const clear = char => char === '.' || char === ' ';
 // operations: what the recipe a compile delivers draws, every effect's frames it keeps (each turned copy's and part's)
 // together; simulated: what every effect may draw in all, kept or not, since every frame is simulated (simulate).
-const LIMITS = { effects: 64, emitters: 16, spawned: 4096, alive: 1024, operations: 20000, simulated: 84000 };
+const LIMITS = { effects: 64, emitters: 16, spawned: 4096, alive: 1024, operations: 20000, simulated: 88000 };
 // A particle's symbol stays at most 256 a side, whether written as rows or taken from a recipe: it is stamped for every
 // particle drawn, and one partly off the canvas is cropped into a grid of its own, so it is not the canvas. A sprite
 // taken from a recipe spans that recipe's canvas and follows the frame (frameFits), but as a `sprite` emitter or an
@@ -1051,7 +1051,12 @@ function framesEstimate(byFrame, known, loop, keep, plan, cap) {
     most = f + 1;
   }
   const room = n => (typeof plan.operations === 'function' ? plan.operations(n) : plan.operations);
-  const fits = (made, n) => keptPicks(made, n, loop, f => byFrame.ops[f] > 0).reduce((sum, f) => sum + byFrame.ops[f] + plan.extra, 0) * plan.weight <= room(n);
+  const fits = (made, n) => {
+    // Keeping all of this shortened effect does not change the caller's frame count.
+    // A shared-limit route must leave its siblings room at the count the reply actually uses.
+    const siblingKeep = plan.confirm && n === made ? keep : n;
+    return keptPicks(made, n, loop, f => byFrame.ops[f] > 0).reduce((sum, f) => sum + byFrame.ops[f] + plan.extra, 0) * plan.weight <= room(siblingKeep);
+  };
   if (!keep) {
     for (let made = most; made > 0; made--) if (fits(made)) return { made, keep: made, change: [] };
   }

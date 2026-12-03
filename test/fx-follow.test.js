@@ -74,7 +74,7 @@ test('a loop\'s frames route is confirmed by simulating the loop it names, so th
   // frames 20", then at 80 "needs about 80,588 drawing operations (1007 a frame) of the 80,000 ... (60 fit)".
   const heavy = fx({ e0: rain({ frames: 151, width: 256, rate: 30, life: [4, 30], floor: 252, seed: 80 }) }, 256, 256);
   const followed = follow(heavy, { frames: 64 });
-  assert.match(followed.reply, /^fx\.effects\.e0: the effect simulates all 151 of its frames, kept or not, and needs about [\d,]+ drawing operations \(\d+ a frame\) of the 84,000 a compile may simulate: lower burst, rate or trail, or the effect's frames: (\d+) fit, compiled with frames (\d+) \(pixelbolt compile --frames \2\)$/);
+  assert.match(followed.reply, /^fx\.effects\.e0: the effect simulates all 151 of its frames, kept or not, and needs about [\d,]+ drawing operations \(\d+ a frame\) of the 88,000 a compile may simulate: lower burst, rate or trail, or the effect's frames: (\d+) fit, compiled with frames (\d+) \(pixelbolt compile --frames \2\)$/);
   assert.equal(followed.source.effects.e0.frames % followed.options.frames, 0);
   assert.equal(followed.frames, followed.options.frames);
   even(followed.compiled);
@@ -93,18 +93,28 @@ test('a count named for compile --frames divides every loop the compile thins, n
   // Two 256x256 loops of 96 and 144 frames, compiled with frames 24. Before: "the effect's frames: 84 fit, compiled
   // with frames 21", and 21 thinned the 144-frame loop unevenly.
   const two = fx({ e0: rain({ frames: 96, width: 256, rate: 30, life: [4, 27], seed: 35 }), e1: rain({ frames: 144, width: 256, rate: 0.5, life: [4, 36], floor: 252, seed: 55 }) }, 256, 256);
-  // At the 84,000-operation limit the first effect can fit on its own and still
-  // leave too little room for the second. Apply each suggestion to the whole source.
+  // At 88,000 the first loop fits and the second runs out of room. Keeping all the shortened
+  // second loop would still leave 24 frames of the first. The advised count fits both.
   const followed = follow(two, { frames: 24 });
-  assert.match(followed.reply, /^fx\.effects\.e0: .* of the 84,000 a compile may simulate: lower burst, rate or trail, or the effect's frames \(21 fit\)$/);
-  assert.equal(followed.source.effects.e0.frames, 21);
-  assert.equal(followed.options.frames, 24);
+  assert.match(followed.reply, /^fx\.effects\.e1: .* of the 88,000 a compile may simulate \(87,460 taken by the effects before it: e0 87,460\): lower burst, rate or trail, or the effect's frames: 16 fit, compiled with frames 8 \(pixelbolt compile --frames 8\)$/);
+  assert.equal(followed.source.effects.e0.frames, 96);
+  assert.equal(followed.source.effects.e1.frames, 16);
+  assert.equal(followed.options.frames, 8);
   assert.equal(144 % followed.options.frames, 0, followed.reply);
   even(followed.compiled);
+  // A denser first loop can instead be shortened while keeping the original option.
+  const first = structuredClone(two);
+  first.effects.e0.emitters[0].rate = 33;
+  const shorter = follow(first, { frames: 24 });
+  assert.match(shorter.reply, /^fx\.effects\.e0: .* of the 88,000 a compile may simulate: lower burst, rate or trail, or the effect's frames \(19 fit\)$/);
+  assert.equal(shorter.source.effects.e0.frames, 19);
+  assert.equal(shorter.options.frames, 24);
+  assert.equal(144 % shorter.options.frames, 0, shorter.reply);
+  even(shorter.compiled);
   const denser = structuredClone(two);
   denser.effects.e0.emitters[0].rate = 31;
   const thinned = follow(denser, { frames: 24 });
-  assert.match(thinned.reply, /^fx\.effects\.e0: .* of the 84,000 a compile may simulate: lower burst, rate or trail, or the effect's frames: (\d+) fit, compiled with frames (\d+) \(pixelbolt compile --frames \2\)$/);
+  assert.match(thinned.reply, /^fx\.effects\.e0: .* of the 88,000 a compile may simulate: lower burst, rate or trail, or the effect's frames: (\d+) fit, compiled with frames (\d+) \(pixelbolt compile --frames \2\)$/);
   assert.equal(144 % thinned.options.frames, 0, thinned.reply);
   even(thinned.compiled);
   // A one-shot beside a 90-frame loop: the frames kept divide the loop. Before: "33 fit, compiled with frames 32".
@@ -174,21 +184,31 @@ test('when the effects before one took the simulation\'s room, the reply names t
   // Before: "(77,632 taken by the effects before it): lower burst, rate or trail", with nothing to follow.
   const heavy = fx({ e1: rain({ frames: 68, width: 64, rate: 24, trail: 6 }), e2: { frames: 12, residue: true, turn: { angles: [0, 90, 180, 270] }, emitters: [{ at: [32, 32], burst: 900, angle: [0, 359], speed: [0.5, 2], life: [3, 6], shapes: ['drop'] }] } }, 64, 64);
   const short = follow(heavy, { frames: 4 });
-  assert.match(short.reply, /^fx\.effects\.e2: .* of the 84,000 a compile may simulate \(81,660 taken by the effects before it: e1 77,632, e2 4,028\): lower burst, rate or trail, or the effect's frames \(1 fit\)$/);
+  assert.match(short.reply, /^fx\.effects\.e2: .* of the 88,000 a compile may simulate \(85,688 taken by the effects before it: e1 77,632, e2 8,056\): lower burst, rate or trail, or the effect's frames \(2 fit\)$/);
   assert.equal(short.source.effects.e1.frames, 68);
-  assert.equal(short.source.effects.e2.frames, 1);
+  assert.equal(short.source.effects.e2.frames, 2);
   even(short.compiled);
   const room = follow(heavy);
-  assert.match(room.reply, /^fx\.effects\.e2: .* of the 84,000 a compile may simulate \(81,660 taken by the effects before it: e1 77,632, e2 4,028\): lower burst, rate or trail \(here or in e1\), or e1's frames: 36 fit, compiled with frames 4 \(pixelbolt compile --frames 4\)$/);
+  assert.match(room.reply, /^fx\.effects\.e2: .* of the 88,000 a compile may simulate \(85,688 taken by the effects before it: e1 77,632, e2 8,056\): lower burst, rate or trail \(here or in e1\), or e1's frames: 36 fit, compiled with frames 4 \(pixelbolt compile --frames 4\)$/);
   assert.equal(room.source.effects.e1.frames, 36);
   assert.equal(room.source.effects.e2.frames, 12);
   even(room.compiled);
-  // One more drop per frame leaves too little room for the first turn, even with frames 4.
   const denser = structuredClone(heavy);
   denser.effects.e1.emitters[0].rate = 25;
+  const one = follow(denser, { frames: 4 });
+  assert.match(one.reply, /^fx\.effects\.e2: .* of the 88,000 a compile may simulate \(85,163 taken by the effects before it: e1 81,135, e2 4,028\): lower burst, rate or trail, or the effect's frames \(1 fit\)$/);
+  assert.equal(one.source.effects.e1.frames, 68);
+  assert.equal(one.source.effects.e2.frames, 1);
+  even(one.compiled);
+  const fewer = follow(denser);
+  assert.equal(fewer.source.effects.e1.frames, 40);
+  assert.equal(fewer.source.effects.e2.frames, 12);
+  even(fewer.compiled);
+  // Another drop every frame leaves too little room for the first turn, even with frames 4.
+  denser.effects.e1.emitters[0].rate = 26;
   for (const given of [{ frames: 4 }, {}]) {
     const followed = follow(denser, given);
-    assert.match(followed.reply, /^fx\.effects\.e2: .* of the 84,000 a compile may simulate \(81,135 taken by the effects before it: e1 81,135\): lower burst, rate or trail \(here or in e1\), or e1's frames(: \d+ fit, compiled with frames \d+ \(pixelbolt compile --frames \d+\)| \(\d+ fit\))$/);
+    assert.match(followed.reply, /^fx\.effects\.e2: .* of the 88,000 a compile may simulate \(84,527 taken by the effects before it: e1 84,527\): lower burst, rate or trail \(here or in e1\), or e1's frames(: \d+ fit, compiled with frames \d+ \(pixelbolt compile --frames \d+\)| \(\d+ fit\))$/);
     assert.ok(followed.source.effects.e1.frames < 68 && followed.source.effects.e2.frames === 12, followed.reply);
     even(followed.compiled);
   }
@@ -314,8 +334,12 @@ test('a refusal confirms its route by compiling the source again six times at mo
   const sharing = fx({ probe: probe(), first: rain({ frames: 96, width: 256, rate: 30, life: [4, 27], seed: 35 }),
     second: rain({ frames: 144, width: 256, rate: 0.5, life: [4, 36], floor: 252, seed: 55 }) }, 256, 256);
   const shared = refused(sharing, { frames: 24 });
-  assert.match(shared.reply, /the effect's frames \(\d+ fit\)/);
+  assert.match(shared.reply, /the effect's frames: 16 fit, compiled with frames 8 \(pixelbolt compile --frames 8\)/);
   assert.ok(shared.compiles > 1 && shared.compiles <= 7, `${shared.compiles} compiles`);
+  sharing.effects.first.emitters[0].rate = 33;
+  const dense = refused(sharing, { frames: 12 });
+  assert.match(dense.reply, /the effect's frames \(84 fit\)/);
+  assert.ok(dense.compiles > 1 && dense.compiles <= 7, `${dense.compiles} compiles`);
   const looks = { ring: { colors: ['l', 'd'], thresholds: [0.3, 0.6] } }, ring = frames => ({ kind: 'ring', look: 'ring', at: [32, 32], radius: [4, 20], width: 3, frames });
   // A one-shot and a 239-frame loop that fill a recipe's 256 frames and pass its 20,000 drawing operations by a little.
   // 239 is prime, so every count tried gives the loop fewer frames.
