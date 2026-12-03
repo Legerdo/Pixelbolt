@@ -1,6 +1,6 @@
 // Build deterministic sprite bundles and write their members together. Every animation reuses its frames' PNG streams.
 import { renderProject, buildAtlas, scalePixels, PixelError, isObject, animationFps, namesAnimations, exportsStill, exportAtlas, stillTileSet, largestScale } from './core.js';
-import { encodePNG, encodePNGFrame, animationFromPNGFrames, crc32 } from './png.js';
+import { encodePNG, pngFrameEncoder, animationFromPNGFrames, crc32 } from './png.js';
 import { readFile, readdir, mkdir, access, rmdir, stat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { writeFailure, writeFileGroup } from './write-group.js';
@@ -128,9 +128,10 @@ export async function createBundle(spec, { normal } = {}) {
   files.set(`${name}.pixel.json`, Buffer.from(json(spec)));
   if (!still) files.set(`${name}.css`, Buffer.from(generateCSS(project, atlas)));
   const frameWidth = width * sheet.scale, frameHeight = height * sheet.scale;
+  const encodeFrame = pngFrameEncoder(frameWidth, frameHeight);
   const encoded = frames.map(frame => {
     const data = sheet.scale === 1 ? frame.data : scalePixels(frame.data, width, height, sheet.scale);
-    const { bytes, compressed } = encodePNGFrame(data, frameWidth, frameHeight);
+    const { bytes, compressed } = encodeFrame(data);
     files.set(`frames/${frame.name}.png`, bytes);
     return { name: frame.name, duration: frame.duration, compressed };
   });

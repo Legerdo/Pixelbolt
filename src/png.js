@@ -29,9 +29,9 @@ function header(width, height) {
   previousHeader = { width, height, bytes };
   return bytes;
 }
-function frameRows(data, width, height) {
+function frameRows(data, width, height, reuse) {
   if (data.length !== width * height * 4) throw new Error('RGBA buffer does not match PNG dimensions');
-  const scanlines = Buffer.alloc((width * 4 + 1) * height);
+  const scanlines = reuse ?? Buffer.alloc((width * 4 + 1) * height);
   for (let y = 0; y < height; y++) scanlines.set(data.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1);
   return scanlines;
 }
@@ -76,7 +76,20 @@ export function encodePNG(data, width, height) {
 }
 // A bundle's animations reuse the deflate stream already stored in each standalone frame PNG.
 export function encodePNGFrame(data, width, height) {
-  const ihdr = header(width, height), compressed = compress(data, width, height);
+  return frameFile(header(width, height), compress(data, width, height));
+}
+// Each bundle owns its scanlines. Compression can apply Up in place, so the next
+// frame rewrites every filter byte and pixel before its PNG stream is produced.
+export function pngFrameEncoder(width, height) {
+  const ihdr = header(width, height), stride = width * 4 + 1;
+  let rows;
+  return data => {
+    if (rows) for (let at = 0; at < rows.length; at += stride) rows[at] = 0;
+    rows = frameRows(data, width, height, rows);
+    return frameFile(ihdr, compressScanlines(rows, stride));
+  };
+}
+function frameFile(ihdr, compressed) {
   // The IDAT payload follows the signature, IHDR, then its four-byte length and four-byte type.
   const bytes = png(ihdr, compressed), start = signature.length + ihdr.length + 8;
   return { bytes, compressed: bytes.subarray(start, start + compressed.length) };
