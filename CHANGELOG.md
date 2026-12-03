@@ -6,6 +6,8 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Posed figures reuse the per-frame buffers that shade outlines where parts overlap.
+
 - Frame PNGs in a sprite bundle share their temporary scanline buffer and keep independent encoded bytes.
 - Looking up a named source preset reads only files that can supply that name. Ambiguous names and suggestions still use the full listing.
 - Terrain fill and edge noise reuse the seeded lattice points and smoothstep weights for each tile.

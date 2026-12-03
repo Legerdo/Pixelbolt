@@ -214,9 +214,16 @@ export function compilePoses(source, within) {
   // A pixel artist outlines a figure once, round its silhouette. Where a bone or mass crosses another part (an arm over
   // the chest, the near leg over the far one), its outline is drawn in that shade instead, so the parts stay apart
   // without black lines through the body. These are the frame's final pixels; innerLines: "outline" keeps them black.
+  // Frames return their individual pixel records. Only the ownership and shade buffers are reused.
+  let owner, shade;
   const innerLinePixels = layers => {
     if (source.innerLines === 'outline' || !lineShades.size) return [];
-    const width = source.width, height = source.height, owner = new Uint8Array(width * height), shade = new Array(width * height).fill(null);
+    const width = source.width, height = source.height, cells = width * height;
+    if (owner?.length === cells) owner.fill(0);
+    else owner = new Uint8Array(cells);
+    const colors = width * height;
+    if (shade?.length !== colors) shade = new Array(colors);
+    shade.fill(null);
     for (const layer of layers) {
       const stamp = layer.ops[0], rows = symbols[stamp.symbol], line = lineShades.get(stamp.symbol), w = rows[0].length;
       for (let sy = 0; sy < rows.length; sy++) for (let sx = 0; sx < w; sx++) {
