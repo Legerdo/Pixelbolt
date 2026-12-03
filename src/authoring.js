@@ -1314,14 +1314,20 @@ export function compileNormals(source) {
   const frames = project.frames.map((frame, index) => {
     const data = frame.data, solid = i => data[i * 4 + 3] > 0, wrap = spec.frames?.[index]?.wrap === true;
     // Chamfer distance to the nearest transparent pixel (3 per step, 4 per diagonal step), in two passes.
+    // Outside the first and last drawn rows the distance and height stay zero. The
+    // Sobel samples still use the original canvas, with its border and wrapping.
+    let first = 0, end = size;
+    while (first < end && !solid(first)) first++;
+    while (end > first && !solid(end - 1)) end--;
+    const top = Math.floor(first / w), bottom = Math.ceil(end / w);
     const distance = new Float64Array(size);
-    for (let i = 0; i < size; i++) distance[i] = solid(i) ? Infinity : 0;
+    for (let i = first; i < end; i++) distance[i] = solid(i) ? Infinity : 0;
     const relax = (x, y, dx, dy, cost) => { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < w && ny < h) distance[y * w + x] = Math.min(distance[y * w + x], distance[ny * w + nx] + cost); };
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (solid(y * w + x)) { relax(x, y, -1, 0, 3); relax(x, y, 0, -1, 3); relax(x, y, -1, -1, 4); relax(x, y, 1, -1, 4); }
-    for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) if (solid(y * w + x)) { relax(x, y, 1, 0, 3); relax(x, y, 0, 1, 3); relax(x, y, 1, 1, 4); relax(x, y, -1, 1, 4); }
+    for (let y = top; y < bottom; y++) for (let x = 0; x < w; x++) if (solid(y * w + x)) { relax(x, y, -1, 0, 3); relax(x, y, 0, -1, 3); relax(x, y, -1, -1, 4); relax(x, y, 1, -1, 4); }
+    for (let y = bottom - 1; y >= top; y--) for (let x = w - 1; x >= 0; x--) if (solid(y * w + x)) { relax(x, y, 1, 0, 3); relax(x, y, 0, 1, 3); relax(x, y, 1, 1, 4); relax(x, y, -1, 1, 4); }
     // Each 8-connected shape is rounded on its own, so separate props in one frame each get a full dome.
     const shape = new Int32Array(size).fill(-1), thickest = [];
-    for (let start = 0; start < size; start++) if (solid(start) && shape[start] < 0) {
+    for (let start = first; start < end; start++) if (solid(start) && shape[start] < 0) {
       const label = thickest.length, stack = [start];
       let deepest = 0;
       shape[start] = label;
@@ -1358,18 +1364,18 @@ export function compileNormals(source) {
     if (ignored.size) {
       const skip = new Uint8Array(size), sum = new Float64Array(thickest.length), cnt = new Int32Array(thickest.length);
       relief = new Float64Array(size);
-      for (let i = 0; i < size; i++) if (solid(i)) {
+      for (let i = first; i < end; i++) if (solid(i)) {
         const at4 = i * 4, hit = ignored.get(`${data[at4]},${data[at4 + 1]},${data[at4 + 2]},${data[at4 + 3]}`);
         if (hit) { skip[i] = 1; hit.pixels++; }
         else { const b = brightness(data, at4); relief[i] = b; sum[shape[i]] += b; cnt[shape[i]]++; }
       }
       if (detail > 0) {
-        for (let i = 0; i < size; i++) if (skip[i]) relief[i] = cnt[shape[i]] ? sum[shape[i]] / cnt[shape[i]] : 0.5;
+        for (let i = first; i < end; i++) if (skip[i]) relief[i] = cnt[shape[i]] ? sum[shape[i]] / cnt[shape[i]] : 0.5;
         // Relax ignored markings toward their surrounding solid neighbours' detail height, so markings lie flush on
         // the rounded surface instead of carving sharp craters. Fixed passes and pure arithmetic keep it deterministic.
         const next = new Float64Array(relief);
         for (let pass = 0; pass < 8; pass++) {
-          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          for (let y = top; y < bottom; y++) for (let x = 0; x < w; x++) {
             const i = y * w + x;
             if (!skip[i]) continue;
             let total = 0, n = 0;
@@ -1384,7 +1390,7 @@ export function compileNormals(source) {
       }
     }
     const height = new Float64Array(size);
-    for (let i = 0; i < size; i++) if (solid(i)) {
+    for (let i = first; i < end; i++) if (solid(i)) {
       // A shape with no transparent pixel around it (a filled tile) has no rim and stays flat apart from detail.
       const whole = half ? half[i] : Number.isFinite(thickest[shape[i]]) ? thickest[shape[i]] / 3 : 0, reach = source.bevel === undefined ? whole : half ? Math.min(source.bevel, whole) : source.bevel;
       const t = reach ? Math.min(distance[i] / 3, reach) / reach : 1;
@@ -1394,8 +1400,9 @@ export function compileNormals(source) {
       if (wrap) { x = ((x % w) + w) % w; y = ((y % h) + h) % h; } else { x = Math.max(0, Math.min(w - 1, x)); y = Math.max(0, Math.min(h - 1, y)); }
       return height[y * w + x];
     };
-    const rows = [];
-    for (let y = 0; y < h; y++) {
+    const blank = top || bottom < h ? '.'.repeat(w) : '';
+    const rows = Array(top).fill(blank);
+    for (let y = top; y < bottom; y++) {
       let row = '';
       for (let x = 0; x < w; x++) {
         if (!solid(y * w + x)) { row += '.'; continue; }
@@ -1415,6 +1422,7 @@ export function compileNormals(source) {
       }
       rows.push(row);
     }
+    while (rows.length < h) rows.push(blank);
     return { name: frame.name, duration: frame.duration, ops: [{ op: 'grid', x: 0, y: 0, rows }] };
   });
   const used = keys.filter(key => counts[key]);
