@@ -8,7 +8,7 @@
 import { fail, isObject } from './core.js';
 import { codeGrid } from './light.js';
 import { fields, number, integer, pair } from './authoring.js';
-import { patternProblem, ditherThreshold, cleanupIds, traceLine, hash, random, sinDeg, cosDeg, ease, EASINGS } from './craft.js';
+import { patternProblem, ditherThreshold, cleanupIdsWithScratch, traceLine, hash, random, sinDeg, cosDeg, ease, EASINGS } from './craft.js';
 
 export const SHAPE_KINDS = ['ring', 'slash', 'beam', 'bolt', 'glyph', 'star', 'burst', 'stream', 'aura', 'trail'];
 const LIMITS = { layers: 16, looks: 8, colors: 8 };
@@ -1042,7 +1042,10 @@ export function renderShapes(shapes, f, width, height, blobs = [], work = { spen
   });
   // A frame painted only to be taped is drawn later, from the tape.
   if (!drawn || (memory && memory.tape)) return null;
-  if (shapes.cleanup.strays || shapes.cleanup.corners) for (const change of cleanupIds(chars, width, height, shapes.cleanup)) chars[change.index] = change.id;
+  if (shapes.cleanup.strays || shapes.cleanup.corners) {
+    const work = canvas.cleanup ??= new Uint32Array(N);
+    for (const change of cleanupIdsWithScratch(chars, width, height, shapes.cleanup, work)) chars[change.index] = change.id;
+  }
   // A hole cleanup filled takes the side of a drawn pixel beside it.
   if (split) for (let c = 0; c < N; c++) {
     if (!chars[c] || side[c]) continue;

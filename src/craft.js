@@ -190,8 +190,15 @@ export function idsOf(data) {
 // pixels are outline, which are fill) passes `took(index, from, id)`: it is told each change as it is made, the pixel
 // at `index` taking the colour `id` of the in-canvas pixels at `from`, and moves its masks there, so the rest of the
 // passes see the pixel as what it now is.
-export function cleanupIds(ids, width, height, { corners = false, strays = false, allowed = () => true, walls = () => false, took = null } = {}) {
-  const work = Uint32Array.from(ids), kinds = new Map();
+export function cleanupIds(ids, width, height, options = {}) {
+  return cleanupIdsWithScratch(ids, width, height, options);
+}
+
+// A shape animation draws successive frames at the same size. Its Uint32 workspace
+// starts each scan with a full copy of the current IDs, including blank pixels.
+export function cleanupIdsWithScratch(ids, width, height, { corners = false, strays = false, allowed = () => true, walls = () => false, took = null } = {}, scratch) {
+  const work = scratch ?? Uint32Array.from(ids), kinds = new Map();
+  if (scratch) work.set(ids);
   const at = (x, y) => (x < 0 || y < 0 || x >= width || y >= height ? -1 : work[y * width + x]);
   const inCanvas = ([x, y]) => x >= 0 && y >= 0 && x < width && y < height, indexOf = ([x, y]) => y * width + x;
   if (strays) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
