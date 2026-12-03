@@ -13,7 +13,7 @@ import { writeBundle, embedBundleRecipe, outputSummary, describeAnimations, form
 import { spriteFrames, retexture, canvasTexture } from './godot.js';
 import { shareLink } from './share.js';
 import { briefCheck } from './check.js';
-import { createSequence, createSceneSequence, figuresSummary } from './sequence.js';
+import { createSequence, createSceneSequence, createBodiesSequenceForCall, figuresSummary } from './sequence.js';
 import { compilePoses, draftViews, fields } from './authoring.js';
 import { sceneImage } from './scene.js';
 import { createSceneBundle, sceneGIF } from './scene-export.js';
@@ -585,7 +585,10 @@ export function createToolRunner({ directory, root, version, openExport, onCatal
         if (args.sequence !== undefined) {
           if (format !== 'pixelforge-bodies' && format !== 'pixelforge-powder') throw new PixelError('sequence', 'pixel_compile writes video frames for a pixelforge-bodies match or a pixelforge-powder clip; for other sources compile, then pixel_render with sequence');
           if (args.metadata !== undefined) throw new PixelError('metadata', 'sequence writes video frames, not a recipe; omit metadata');
-          const frames = checkSequenceSize(sequenceAction(document, args.sequence, { budget: SEQUENCE_PIXELS, command: skillCommand(version) })), out = await newFolder(document.name);
+          const limits = { budget: SEQUENCE_PIXELS, command: skillCommand(version) };
+          const frames = checkSequenceSize(format === 'pixelforge-bodies'
+            ? await createBodiesSequenceForCall(document, args.sequence, limits)
+            : sequenceAction(document, args.sequence, limits)), out = await newFolder(document.name);
           await writeBundle(frames, path.join(out, 'sequence'));
           return { content: [textContent({ ok: true, name: document.name, directory: out, sequence: sequenceSummary(frames.info), figures: figuresSummary(frames.info.figures), ended: frames.info.ended })] };
         }

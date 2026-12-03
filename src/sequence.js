@@ -6,10 +6,13 @@ import { parseColor, fillColor, fail, stillsHaveNoAnimation } from './core.js';
 import { renderScene, SCENE_SIDE, SCENE_AREA } from './scene.js';
 import { bodiesFrames } from './bodies.js';
 import { powderFrames } from './powder.js';
-import { canvasPNGEncoder, encodePlacedPNG } from './png.js';
+import { asyncPlacedPNGEncoder, canvasPNGEncoder, encodePlacedPNG } from './png.js';
 import { parseFrameRate } from './frame-rate.js';
 export { parseFrameRate, frameGrid } from './frame-rate.js';
 
+// Two concurrent PNGs own their uncompressed scanlines until zlib finishes. Larger
+// placements use the synchronous encoder so the second canvas cannot raise the process peak.
+const PAIRED_SCANLINE_BYTES = 18 * 1024 * 1024;
 export const MAX_SEQUENCE_FRAMES = 18000;
 const MAX_UNIQUE_PIXELS = 4294967296;
 // The most grid pixels of different frames a repeated falling-sand clip shows: sixteen times what a recipe holds.
@@ -135,7 +138,7 @@ function drawCanvas(pixels, width, place, background, out, stride, fine) {
 // With `stream`, for frames whose key never comes back once it changes (a match's), each frame's file is instead made
 // when it is written (writeBundle calls it, in order) and only the last is kept, for the video frames that hold it, so a
 // sequence holds one frame at a time however long it runs; `info.differentFrames` is counted as they are made.
-function build(name, sourceWidth, sourceHeight, count, imageAt, options, describe, stream = false, fine = 1) {
+function build(name, sourceWidth, sourceHeight, count, imageAt, options, describe, stream = false, fine = 1, overlap = false) {
   const fps = options.rate, place = placeSprite(sourceWidth, sourceHeight, options);
   let background = options.background === undefined ? options.matte ?? null : null;
   if (options.background !== undefined && options.background !== 'transparent') {
@@ -146,12 +149,13 @@ function build(name, sourceWidth, sourceHeight, count, imageAt, options, describ
   const fileOf = frame => `${name}_${String(frame + 1).padStart(digits, '0')}.png`, made = { different: 0, last: null };
   const drawn = fine > 1 ? { ...place, scale: place.scale / fine } : place;
   let canvas;
-  const png = fine > 1 && drawn.scale === 1 && !background
+  let png = fine > 1 && drawn.scale === 1 && !background
     ? source => encodePlacedPNG(source, sourceWidth * fine, sourceHeight * fine, drawn)
     : source => {
       canvas ??= canvasPNGEncoder(place.width, place.height);
       return canvas((lines, stride) => drawCanvas(source, sourceWidth * fine, drawn, background, lines, stride, fine));
     };
+  if (overlap) png = asyncPlacedPNGEncoder(sourceWidth * fine, sourceHeight * fine, drawn);
   let encode = pixels => png(pixels());
   if (describe.source === 'powder') {
     // Advance the grid for every scheduled pose. Consecutive poses can draw identical RGBA
@@ -310,7 +314,31 @@ function mostHeld(poses) {
 // (MCP names its own version, so the line runs the same release). With `stream` (the command line), each
 // frame is simulated, drawn and encoded as writeBundle writes it, and only one is held at a time, so a match is bounded
 // by its frames alone; without it, every frame's PNG is kept until the call returns, up to MAX_UNIQUE_PIXELS.
-export function createBodiesSequence(source, options = {}, { budget = Infinity, stream = false, command = 'npx -y pixelbolt' } = {}) {
+export function createBodiesSequence(source, options = {}, limits) {
+  return bodiesSequence(source, options, limits, false);
+}
+
+// The MCP request has already decoded its JSON. Simulate in frame order and keep at most two
+// complete scanline buffers in zlib. The caller receives each finished PNG before writing any files.
+export async function createBodiesSequenceForCall(source, options = {}, limits) {
+  const result = bodiesSequence(source, options, limits, true);
+  if (typeof result.files.get('sequence.json') !== 'function') return result;
+  const entries = result.files.entries();
+  for (;;) {
+    const batch = [];
+    for (let i = 0; i < 2; i++) {
+      const frame = entries.next();
+      if (frame.done) break;
+      batch.push(frame.value);
+    }
+    if (!batch.length) break;
+    const bytes = await Promise.all(batch.map(async ([, make]) => make()));
+    for (let i = 0; i < batch.length; i++) result.files.set(batch[i][0], bytes[i]);
+  }
+  return result;
+}
+
+function bodiesSequence(source, options, { budget = Infinity, stream = false, command = 'npx -y pixelbolt' } = {}, batch) {
   const rate = common(options, KEYS.filter(key => key !== 'step')), { loops = 1 } = options;
   let sized = null;
   const match = bodiesFrames(source, options.animation, { scale: (width, height) => { sized = [width, height]; return fineness(width, height, placeSprite(width, height, options).scale); } }), fine = match.scale;
@@ -328,8 +356,11 @@ export function createBodiesSequence(source, options = {}, { budget = Infinity, 
   // Frames a later pass shows first wait as whole pictures, so what they may hold is bounded as a repeated clip's is.
   const held = repeats ? mostHeld(plan.poses) : 1;
   if (held > 1 && held * match.width * match.height > REPEATED_PIXELS) fail('sequence.loops', `at ${rate.label} frames a second a later pass shows frames the first one skips, and ${held} frames of ${match.width}×${match.height} would wait for it, more than ${REPEATED_PIXELS.toLocaleString('en')} pixels. Use a frame rate that shows every frame in order, a smaller size or fewer frames`);
+  const deferred = batch && !stream && !repeats && different >= 4 && fine > 1 && fine === place.scale &&
+    place.width * place.height >= 65536 && 2 * (place.width * 4 + 1) * place.height <= PAIRED_SCANLINE_BYTES &&
+    (options.background === undefined || options.background === 'transparent');
   const picture = firstShown(plan.poses, match.image);
-  const built = build(`${match.name}-${match.effect}`, sized[0], sized[1], plan.count, frame => { const pose = plan.poses[frame]; return { key: pose, pixels: () => picture(pose) }; }, { ...options, rate, palette: match.palette }, { source: 'bodies', bodies: match.name, effect: match.effect }, streamed, fine);
+  const built = build(`${match.name}-${match.effect}`, sized[0], sized[1], plan.count, frame => { const pose = plan.poses[frame]; return { key: pose, pixels: () => picture(pose) }; }, { ...options, rate, palette: match.palette }, { source: 'bodies', bodies: match.name, effect: match.effect }, streamed || deferred, fine, deferred);
   if (fine > 1) built.info.placement.drawn = fine;
   const notes = [];
   if (match.loop && options.seconds === undefined && !plan.seamless) notes.push(`One pass is ${Math.round(plan.exactFrames / loops * 1000) / 1000} video frames, so this clip does not end exactly where the loop does and will hitch if the editor loops it.${plan.loopsThatFit ? ` ${plan.loopsThatFit} loops fit the frame grid exactly (--loops ${plan.loopsThatFit}).` : ''}`);

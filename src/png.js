@@ -1,5 +1,5 @@
 // Lossless RGBA PNG and full-frame APNG exports. Row filtering and compression must preserve every channel.
-import { deflateSync } from 'node:zlib';
+import { deflate, deflateSync } from 'node:zlib';
 
 const table = Uint32Array.from({ length: 256 }, (_, n) => {
   for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
@@ -38,7 +38,7 @@ function frameRows(data, width, height, reuse) {
 function compress(data, width, height) {
   return compressScanlines(frameRows(data, width, height), width * 4 + 1);
 }
-function compressScanlines(scanlines, stride) {
+function compressScanlines(scanlines, stride, encode = deflateSync) {
   // zlib's level 6, its default. Level 9 searched 32 times as far back for each match and spent most of an export in
   // deflate: over the shipped examples level 6 deflates 4.3 times faster for 8% more PNG bytes, and a full frame total
   // of noise (16 frames of 1024 × 256) 5 times faster for 15% more. Levels 5 and below grow the examples' PNGs by a
@@ -50,11 +50,11 @@ function compressScanlines(scanlines, stride) {
   for (let at = stride; at < scanlines.length; at += stride) {
     if (equalRows(at)) run++;
     else {
-      if (run < 5) return deflateSync(scanlines, { level: 6 });
+      if (run < 5) return encode(scanlines, { level: 6 });
       run = 1;
     }
   }
-  if (run < 5) return deflateSync(scanlines, { level: 6 });
+  if (run < 5) return encode(scanlines, { level: 6 });
 
   // A small image can cost more in filter bytes than Up saves. Compare both encodings for up to one zlib
   // history window. A larger scaled image goes through deflate once, with exact repetitions encoded as zeros.
@@ -65,8 +65,9 @@ function compressScanlines(scanlines, stride) {
     scanlines[at] = 2;
     scanlines.fill(0, at + 1, at + stride);
   }
+  if (!plain) return encode(scanlines, { level: 6 });
   const filtered = deflateSync(scanlines, { level: 6 });
-  return plain && plain.length <= filtered.length ? plain : filtered;
+  return plain.length <= filtered.length ? plain : filtered;
 }
 function png(ihdr, compressed) {
   return Buffer.concat([signature, ihdr, chunk('IDAT', compressed), endChunk]);
@@ -105,18 +106,40 @@ export function canvasPNGEncoder(width, height) {
   };
 }
 // Place a fine body frame directly into the PNG scanlines. The body renderer leaves transparent pixels black.
-export function encodePlacedPNG(data, sourceWidth, sourceHeight, place) {
+function placedScanlines(data, sourceWidth, sourceHeight, place, spare) {
   const { width, height, x, y } = place;
   const ihdr = header(width, height);
   if (data.length !== sourceWidth * sourceHeight * 4) throw new Error('RGBA buffer does not match PNG dimensions');
-  const stride = width * 4 + 1, lines = Buffer.alloc(stride * height);
+  const stride = width * 4 + 1, lines = spare ?? Buffer.alloc(stride * height);
+  // Each placement overwrites the entire visible rectangle. Its margins stay zero. The Up filter
+  // can change a row's filter byte, which must start at zero again before the next image.
+  if (spare) for (let row = 0; row < lines.length; row += stride) lines[row] = 0;
   const left = Math.max(0, x), right = Math.min(width, x + sourceWidth);
   const top = Math.max(0, y), bottom = Math.min(height, y + sourceHeight);
   for (let row = top; row < bottom; row++) {
     const from = ((row - y) * sourceWidth + left - x) * 4;
     lines.set(data.subarray(from, from + (right - left) * 4), row * stride + 1 + left * 4);
   }
+  return { ihdr, lines, stride };
+}
+
+export function encodePlacedPNG(data, sourceWidth, sourceHeight, place) {
+  const { ihdr, lines, stride } = placedScanlines(data, sourceWidth, sourceHeight, place);
   return png(ihdr, compressScanlines(lines, stride));
+}
+// Each placement owns its scanlines. zlib can read those bytes while the next frame is drawn.
+const deflateAsync = (lines, options) => new Promise((resolve, reject) => {
+  deflate(lines, options, (error, bytes) => error ? reject(error) : resolve(bytes));
+});
+export function asyncPlacedPNGEncoder(sourceWidth, sourceHeight, { width, height, x, y }) {
+  const place = { width, height, x, y }, spares = [];
+  return async data => {
+    const { ihdr, lines, stride } = placedScanlines(data, sourceWidth, sourceHeight, place, spares.pop());
+    try {
+      const compressed = await compressScanlines(lines, stride, deflateAsync);
+      return png(ihdr, compressed);
+    } finally { spares.push(lines); }
+  };
 }
 export function encodeAPNG(frames, width, height, loop = true) {
   const recent = [];
