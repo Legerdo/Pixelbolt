@@ -301,6 +301,23 @@ test('a live body reads a changing box edge as each collision bin is visited', (
   assert.deepEqual(positions(true), positions(false));
 });
 
+test('live collision pairs preserve observable body index reads across frames', () => {
+  const context = { width: 48, height: 36, palette, symbols: {} };
+  const definitions = [6, 9].map((x, i) => ({ name: 'body' + i, shape: 'circle', radius: 2,
+    at: [x, 12], velocity: [0.25, -0.125], fill: 'w' }));
+  const bodies = readBodies(definitions, 'bodies', context);
+  const world = createBodyWorld({ frames: 8, substeps: 2, iterations: 3, gravity: [0, 0.25], walls: {}, obstacles: [], bodies }, context);
+  world.advance(0);
+  let reads = 0;
+  Object.defineProperty(world.bodies[0], 'index', { get() {
+    if (++reads === 90) throw new Error('live body index read');
+    return 0;
+  } });
+  world.advance(1);
+  world.advance(2);
+  assert.throws(() => world.advance(3), /live body index read/);
+});
+
 // One body, or several, read and placed as a world places them, for drawing by hand.
 const placed = (entries, width = 64, height = 48, symbols = {}) => createBodyWorld({ substeps: 8, iterations: 6, gravity: [0, 0], walls: {}, obstacles: [],
   bodies: readBodies(entries, 'bodies', { palette, symbols, width, height }) }, { width, height }).bodies;

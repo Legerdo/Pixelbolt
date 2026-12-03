@@ -11,7 +11,7 @@ import { fields, number, integer } from './authoring.js';
 import { random } from './craft.js';
 import { atan2Deg } from './shapes.js';
 import { electricWork } from './electric.js';
-import { createBodyWorld, drawBodies, readSubpixels, framesFit, scaleAnchor } from './bodies.js';
+import { createPrivateBodyWorld, drawBodies, readSubpixels, framesFit, scaleAnchor } from './bodies.js';
 import { createLight, codeGrid, croppedGrid } from './light.js';
 import { FLUID_KINDS, FLUID_FIELDS, FLUID_WALLS, OBSTACLE_SURFACES, LIMITS, PER_CELL, SALT, WAKE, REFILL, smooth, gridFor, enforce, energyOf } from './fluid-grid.js';
 import { identifier, onCanvas, placementsAt, layoutKey, buildLayout, solidLayer, readEffect, active, laidSteps, coverage } from './fluid-source.js';
@@ -408,7 +408,7 @@ function simulate(effect, context) {
   if (effect.bodies) effect = { ...effect, obstacles: effect.obstacles.map(o => (o.body === undefined ? o : { ...o })) };
   const { width, height, path } = context, { frames, loop, liquid } = effect, N = width * height;
   const run = createRun(effect, width, height, path), { state, base } = run, all = run.fields;
-  const crowd = effect.bodies ? createBodyWorld({ substeps: 8, iterations: 6, gravity: effect.gravity, walls: effect.walls, obstacles: effect.bodies.statics, bodies: effect.bodies.list }, { width, height }) : null;
+  const crowd = effect.bodies ? createPrivateBodyWorld({ substeps: 8, iterations: 6, gravity: effect.gravity, walls: effect.walls, obstacles: effect.bodies.statics, bodies: effect.bodies.list }, { width, height }) : null;
   if (crowd) crowd.advance(0);
   // The bodies' hits so far after each frame, so a loop counts its cycle's own.
   const hitsAt = crowd ? [crowd.stats.hits] : null;
@@ -689,7 +689,7 @@ export function createLiveFluid(source, options = {}) {
   // Bodies move their obstacles each frame, so the runner works on its own copies of them.
   const own = effect.bodies ? { ...effect, obstacles: effect.obstacles.map(o => (o.body === undefined ? o : { ...o })) } : effect;
   const run = createRun(own, width, height, path), { state } = run, boosts = emitters.map(() => ({ factor: 1, frames: 0 }));
-  const crowd = own.bodies ? createBodyWorld({ substeps: 8, iterations: 6, gravity: own.gravity, walls: own.walls, obstacles: own.bodies.statics, bodies: own.bodies.list }, { width, height }) : null;
+  const crowd = own.bodies ? createPrivateBodyWorld({ substeps: 8, iterations: 6, gravity: own.gravity, walls: own.walls, obstacles: own.bodies.statics, bodies: own.bodies.list }, { width, height }) : null;
   if (crowd) crowd.advance(0);
   let t = 0, queue = [], overlay = [], frame = null;
   const put = (x, y, code) => { if (x >= 0 && y >= 0 && x < width && y < height && !run.view.front[y * width + x]) overlay.push(y * width + x, code); };

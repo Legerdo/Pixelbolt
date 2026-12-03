@@ -18,7 +18,7 @@ import { PixelError, parseColor, FRAME_AREA, fail, isObject } from './core.js';
 import { validateCompiledGrids } from './recipe.js';
 import { hash, ditherThreshold, sinDeg, cosDeg } from './craft.js';
 import { atan2Deg } from './shapes.js';
-import { createBodyWorld, polygonPart, areaBeyond, turnBetween } from './bodies.js';
+import { createPrivateBodyWorld, polygonPart, areaBeyond, turnBetween } from './bodies.js';
 import { number } from './authoring.js';
 
 const known = (object, keys, path) => {
@@ -1213,7 +1213,7 @@ export function createLivePowder(source, options = {}) {
   };
   // A new piece from loose cells: its picture is the cells as they lie, turned about their centre of mass.
   const makePiece = (list, n) => {
-    if (!world) world = createBodyWorld({ substeps: 8, iterations: 6, gravity: [0, G / SUB], walls: { left: true, right: true, top: false, bottom: true }, obstacles: [], bodies: [] }, { width: W, height: H });
+    if (!world) world = createPrivateBodyWorld({ substeps: 8, iterations: 6, gravity: [0, G / SUB], walls: { left: true, right: true, top: false, bottom: true }, obstacles: [], bodies: [] }, { width: W, height: H });
     let x0 = W, y0 = H, mass = 0, sx = 0, sy = 0;
     for (let k = 0; k < n; k++) {
       const c = list[k], x = c % W, y = (c - x) / W, rho = density[mat[c]] / 100;

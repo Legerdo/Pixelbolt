@@ -763,6 +763,13 @@ function partSegment(part, s, margin) {
 // whose obstacles move. `effect` holds { substeps, iterations, gravity, walls, obstacles, bodies } as readEffect reads
 // them; a fluid changes a body's velocity between frames and wakes it (asleep = false, sleepy = 0).
 export function createBodyWorld(effect, context) {
+  return bodyWorld(effect, context, false);
+}
+// Compiler-owned worlds keep their bodies private. The live fluid and powder APIs return snapshots.
+export function createPrivateBodyWorld(effect, context) {
+  return bodyWorld(effect, context, true);
+}
+function bodyWorld(effect, context, privateIndices) {
   const { width, height } = context, { substeps, iterations, gravity } = effect, dt = 1 / substeps, invDt = substeps;
   let world = traceObstacles(effect, width, height);
   const bodies = effect.bodies.map((b, index) => ({
@@ -934,6 +941,10 @@ export function createBodyWorld(effect, context) {
   // (Swept along x alone, every ball in a pile was tried against every ball in its columns, and sorting those pairs
   // took as long again: two thirds of a frame at 800 balls.)
   const speed = b => b.fixed ? Math.sqrt(b.vx * b.vx + b.vy * b.vy) + Math.abs(b.w) * b.extent : b.asleep ? 0 : Math.sqrt(b.vx * b.vx + b.vy * b.vy) + Math.abs(b.w) * b.extent;
+  // Live worlds expose their bodies. A caller may observe or change an index during the bin scan.
+  // A baked match owns its indices and can collect its ascending pairs in a bitset.
+  const near = privateIndices ? null : [];
+  let seen = new Int32Array(0);
   let nearby = new Uint32Array(0), cellStart = new Int32Array(0), cellItems = new Int32Array(0);
   const contactOf = (a, b, key, manifold, face) => {
     const material = b ?? face;
@@ -986,20 +997,35 @@ export function createBodyWorld(effect, context) {
       // Merge overlapping bins into a set of body indices. Reading its words and each
       // word's low bits first visits the same ascending pairs as sorting the candidate list.
       const words = Math.ceil(count / 32);
-      if (nearby.length < words) nearby = new Uint32Array(words);
+      if (near) {
+        if (seen.length < count) seen = new Int32Array(count);
+        seen.fill(-1, 0, count);
+      } else if (nearby.length < words) nearby = new Uint32Array(words);
       for (const a of bodies) {
         if (a.gone) continue;
+        if (near) near.length = 0;
         let first = words, last = -1;
         // The live world exposes each body’s box. Read its limits as each row and column are visited.
         for (let j = row(a.box[1] - reach); j <= row(a.box[3] + reach); j++) for (let i = column(a.box[0] - reach); i <= column(a.box[2] + reach); i++) {
           for (let k = cellStart[j * columns + i], end = cellStart[j * columns + i + 1]; k < end; k++) {
             const other = cellItems[k];
             if (other <= a.index) continue;
+            if (near) {
+              if (seen[other] === a.index) continue;
+              seen[other] = a.index;
+              near.push(other);
+              continue;
+            }
             const word = other >>> 5;
             nearby[word] |= 1 << (other & 31);
             if (word < first) first = word;
             if (word > last) last = word;
           }
+        }
+        if (near) {
+          near.sort((p, q) => p - q);
+          for (const index of near) pairWith(a, bodies[index], speeds, contacts);
+          continue;
         }
         for (let word = first; word <= last; word++) {
           for (let bits = nearby[word]; bits; bits &= bits - 1) {
@@ -1474,7 +1500,7 @@ export function createBodyWorld(effect, context) {
 const copiesOf = (world, effect) => world.bodies.length - effect.bodies.length - world.stats.broken.reduce((sum, entry) => sum + entry.pieces, 0);
 const clothFigures = cloths => cloths.length ? { cloths: cloths.map((cloth, index) => ({ name: cloth.definition.name ?? `cloth-${index}`, tears: cloth.tears, rest: cloth.rest })) } : {};
 function simulate(effect, context) {
-  const world = createBodyWorld(effect, context), drawn = [], loop = effect.loop ? world.settle() : null;
+  const world = createPrivateBodyWorld(effect, context), drawn = [], loop = effect.loop ? world.settle() : null;
   for (let f = 0; f < effect.frames; f++) { world.advance(f); drawn.push(drawFrame(world, context.width, context.height, context, f, effect.hud)); }
   if (world.cloths.length) world.stats.cloths = clothFigures(world.cloths).cloths;
   return { drawn, stats: world.stats, turf: world.turf, steps: ((loop ? loop.warmed : 0) + effect.frames - 1) * effect.substeps, copies: copiesOf(world, effect), loop };
@@ -2388,7 +2414,7 @@ export function bodiesFrames(source, effectName, { scale = 1 } = {}) {
   const needs = work(effect, { width, height, n, symbols });
   if (needs > MATCH_WORK) fail(path, `the match needs about ${Math.round(needs / 1e6)} million updates, more than ${MATCH_WORK / 1e6} million; lower frames, substeps, iterations, the number or size of the bodies, the obstacle faces near them (a checkerboard has one on every pixel edge) or subpixels`);
   // The world gets the symbols too: a symbol body that breaks cuts its picture into the pieces.
-  const context = { width, height, symbols, subpixels: n }, world = createBodyWorld(effect, context);
+  const context = { width, height, symbols, subpixels: n }, world = createPrivateBodyWorld(effect, context);
   const loop = effect.loop ? world.settle() : null;
   let at = -1, image = null;
   const fine = k > 1 ? new Uint16Array(width * n * k * height * n * k) : null;
