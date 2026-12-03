@@ -52,13 +52,34 @@ const SIDE_FIELDS = ['depth', 'jitter', 'size', 'bands', 'outside', 'tufts'];
 
 // Smooth seeded noise that repeats every `period` pixels: lattice values `period / cells` apart, blended with
 // smoothstep weights, with lattice indices taken modulo the cell count.
-function periodicNoise(seed, salt, period, cells, x, y = null) {
-  const at = (i, j) => hash(seed, salt, ((i % cells) + cells) % cells, j === null ? 0 : ((j % cells) + cells) % cells) / 4294967296;
-  const smooth = t => t * t * (3 - 2 * t);
-  const fx = (x + 0.5) * cells / period, ix = Math.floor(fx), u = smooth(fx - ix);
-  if (y === null) return at(ix, null) * (1 - u) + at(ix + 1, null) * u;
-  const fy = (y + 0.5) * cells / period, iy = Math.floor(fy), v = smooth(fy - iy);
-  return (at(ix, iy) * (1 - u) + at(ix + 1, iy) * u) * (1 - v) + (at(ix, iy + 1) * (1 - u) + at(ix + 1, iy + 1) * u) * v;
+function periodicNoise(seed, salt, period, cells, plane) {
+  // Each lattice point is a pure hash. Repeat the first column and row at the far edge
+  // so the four reads wrap exactly as the original coordinates do.
+  const stride = cells + 1, rows = plane ? cells : 1;
+  const lattice = new Float64Array(stride * (plane ? stride : 1));
+  for (let j = 0; j < rows; j++) {
+    const start = j * stride;
+    for (let i = 0; i < cells; i++) lattice[start + i] = hash(seed, salt, i, j) / 4294967296;
+    lattice[start + cells] = lattice[start];
+  }
+  if (plane) lattice.copyWithin(cells * stride, 0, stride);
+
+  // Both axes use the same pixel centres and smoothstep weights. Keep each
+  // horizontal blend inside its original vertical blend, including at a wrap.
+  const index = new Uint32Array(period), weight = new Float64Array(period);
+  for (let x = 0; x < period; x++) {
+    const fx = (x + 0.5) * cells / period, ix = Math.floor(fx), t = fx - ix;
+    index[x] = ix;
+    weight[x] = t * t * (3 - 2 * t);
+  }
+  if (!plane) return x => {
+    const i = index[x], u = weight[x];
+    return lattice[i] * (1 - u) + lattice[i + 1] * u;
+  };
+  return (x, y) => {
+    const i = index[y] * stride + index[x], j = i + stride, u = weight[x], v = weight[y];
+    return (lattice[i] * (1 - u) + lattice[i + 1] * u) * (1 - v) + (lattice[j] * (1 - u) + lattice[j + 1] * u) * v;
+  };
 }
 const cellsFor = (period, size) => Math.max(1, Math.round(period / size));
 
@@ -87,8 +108,9 @@ function readFill(fill, { tile, palette, path, seed }) {
     const color = paletteKey(layer.color, `${lp}.color`, palette), amount = share(layer.amount, `${lp}.amount`);
     const size = whole(layer.size ?? Math.min(4, tile), `${lp}.size`, 1, tile), salt = whole(layer.seed ?? i, `${lp}.seed`, 0, 2147483647);
     const big = cellsFor(tile, size), small = cellsFor(tile, Math.max(1, size / 2));
+    const broad = periodicNoise(fillSeed, 0x51ec + salt, tile, big, true), fine = periodicNoise(fillSeed, 0x7e11 + salt, tile, small, true);
     const values = [];
-    for (let y = 0; y < tile; y++) for (let x = 0; x < tile; x++) values.push({ x, y, value: periodicNoise(fillSeed, 0x51ec + salt, tile, big, x, y) * 0.7 + periodicNoise(fillSeed, 0x7e11 + salt, tile, small, x, y) * 0.3 });
+    for (let y = 0; y < tile; y++) for (let x = 0; x < tile; x++) values.push({ x, y, value: broad(x, y) * 0.7 + fine(x, y) * 0.3 });
     values.sort((a, b) => a.value - b.value || a.y - b.y || a.x - b.x);
     const count = Math.round(amount * tile * tile);
     for (let k = 0; k < count; k++) grid[values[k].y][values[k].x] = color;
@@ -121,7 +143,8 @@ function readSide(spec, { tile, palette, path, seed, side, round }) {
   const from = key => (!Object.hasOwn(spec.own, key) && Object.hasOwn(spec.all, key) && Object.hasOwn(spec.root, side) ? ' (from edges.all)' : '');
   if (need > q) fail(Object.hasOwn(spec.root, side) ? `${path}.${side}` : `${path}.all`, `depth ${depth}${from('depth')} + jitter ${jitter}${from('jitter')} + ${bands.length} band${bands.length === 1 ? '' : 's'}${from('bands')} + round ${round} is ${need} pixels, but an edge has to fit in half a tile (${q} pixels); use less, or a larger tile`);
   const index = SIDES.indexOf(side), cells = cellsFor(tile, size);
-  const profile = Array.from({ length: tile }, (_, t) => depth + Math.min(jitter, Math.floor(periodicNoise(seed, 0xed6e + index, tile, cells, t) * (jitter + 1))));
+  const edgeNoise = periodicNoise(seed, 0xed6e + index, tile, cells, false);
+  const profile = Array.from({ length: tile }, (_, t) => depth + Math.min(jitter, Math.floor(edgeNoise(t) * (jitter + 1))));
   const blades = tufts && Array.from({ length: tile }, (_, t) => (random(seed, 0x7f75 + index, tufts.seed, t) < tufts.amount ? 1 + Math.floor(random(seed, 0x7f76 + index, tufts.seed, t) * tufts.colors.length) : 0));
   return { profile, bands, outside, tufts: tufts && tufts.colors, blades };
 }
