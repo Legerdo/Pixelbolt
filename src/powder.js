@@ -492,10 +492,11 @@ export function createLivePowder(source, options = {}) {
   // and no input woke it for this one. Tumbling pieces can cross chunks independently.
   let previousAirChunks = F && !TUMBLE && 16 % S === 0 ? new Uint8Array(CW * CH).fill(1) : null;
   const q = new Float64Array(G2), div = new Float64Array(G2), wall = new Uint8Array(G2), warm = new Float64Array(G2), curl = new Float64Array(G2);
-  // Each cell's coarse cell, and the air at the centre of each coarse cell (in 256ths of a pixel a frame), for what
-  // falls through it.
-  const coarseOf = new Int32Array(F ? N : 0), centreU = new Float64Array(G2), centreV = new Float64Array(G2);
-  for (let c = 0; c < coarseOf.length; c++) { const x = c % W; coarseOf[c] = Math.floor((c - x) / W / S) * GW + Math.floor(x / S); }
+  // A falling cell already has its fine x and y. Their coarse column and row offset locate the same air sample.
+  const airColumn = new Int32Array(F ? W : 0), airRow = new Int32Array(F ? H : 0);
+  for (let x = 0; x < airColumn.length; x++) airColumn[x] = Math.floor(x / S);
+  for (let y = 0; y < airRow.length; y++) airRow[y] = Math.floor(y / S) * GW;
+  const centreU = new Float64Array(G2), centreV = new Float64Array(G2);
   const [windU, windV] = F ? F.wind : [0, 0], SWEEPS = 14, RELAX = 1.6, FASTEST = 4;
   // The air starts out blowing with the wind.
   u.fill(windU); v.fill(windV);
@@ -818,7 +819,7 @@ export function createLivePowder(source, options = {}) {
     // Through moving air it is carried toward the air's speed (at its coarse cell's centre), the more the lighter it
     // is (`carry` for a cell of density 1): ash drifts, sand barely leans.
     if (F && F.carry && stirred) {
-      const k = F.carry * AIR / density[m], g = coarseOf[c];
+      const k = F.carry * AIR / density[m], g = airRow[y] + airColumn[x];
       u += Math.round((centreU[g] - u) * k);
       v += Math.round((centreV[g] - v) * k);
     }
