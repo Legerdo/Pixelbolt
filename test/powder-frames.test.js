@@ -27,6 +27,28 @@ const temp = async (t, label) => {
 // Sand poured onto a stone floor for 300 drawn frames: more than a recipe holds.
 const pour = (frames = 300) => ({ ...sandboxSource(24, 24, [{ material: 'stone', rect: [0, 22, 24, 2] }, { material: 'sand', rect: [8, 0, 8, 6] }]), name: 'pour', inputs: [{ frames: [0, 280], every: 7, paint: { material: 'sand', x: 12, y: 1, radius: 1 } }], clips: { fall: { frames, every: 1, duration: 20 }, start: { frames: 4 } } });
 
+test('equal pictures at separate powder steps own independent PNG bytes', () => {
+  const source = { ...sandboxSource(12, 12, [{ material: 'stone', rect: [0, 10, 12, 2] }]),
+    name: 'floor', clips: { still: { frames: 3, every: 1, duration: 40 } } };
+  for (const stream of [false, true]) {
+    const { files } = createPowderSequence(source, { fps: 50 }, { stream });
+    const read = number => {
+      const file = files.get(`floor-still_000${number}.png`);
+      return stream ? file() : file;
+    };
+    const first = read(1), original = Buffer.from(first);
+    first[7] ^= 255;
+    assert.equal(read(2), first, 'the second video frame holds the first pose');
+    const next = read(3);
+    assert.deepEqual(next, original);
+    next[0] ^= 255;
+    assert.equal(read(4), next);
+    const last = read(5);
+    assert.deepEqual(last, original);
+    assert.equal(read(6), last);
+  }
+});
+
 test('a falling-sand clip stepped for video frames shows the frames its recipe draws, whatever the options', async () => {
   for (const preset of ['quarry-blast', 'rain-on-fire']) {
     const source = await example(preset), recipe = renderProject(compilePowder(source).recipe);

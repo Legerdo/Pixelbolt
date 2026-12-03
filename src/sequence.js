@@ -1,6 +1,7 @@
 // Image sequences for video editors: one numbered PNG per video frame at a constant frame rate, on a canvas of the
 // video's size. Editors read these directly and keep the alpha; nothing here encodes video. Timing is exact integer
 // arithmetic on the frame rate as a fraction, so 29.97 means 30000/1001 and a sequence is the same on every machine.
+// Separate powder poses own their encoded bytes, including when consecutive poses draw the same pixels.
 import { parseColor, fillColor, fail, stillsHaveNoAnimation } from './core.js';
 import { renderScene, SCENE_SIDE, SCENE_AREA } from './scene.js';
 import { bodiesFrames } from './bodies.js';
@@ -145,13 +146,26 @@ function build(name, sourceWidth, sourceHeight, count, imageAt, options, describ
   const fileOf = frame => `${name}_${String(frame + 1).padStart(digits, '0')}.png`, made = { different: 0, last: null };
   const drawn = fine > 1 ? { ...place, scale: place.scale / fine } : place;
   let canvas;
-  const encode = fine > 1 && drawn.scale === 1 && !background
-    ? pixels => encodePlacedPNG(pixels(), sourceWidth * fine, sourceHeight * fine, drawn)
-    : pixels => {
-      const source = pixels();
+  const png = fine > 1 && drawn.scale === 1 && !background
+    ? source => encodePlacedPNG(source, sourceWidth * fine, sourceHeight * fine, drawn)
+    : source => {
       canvas ??= canvasPNGEncoder(place.width, place.height);
       return canvas((lines, stride) => drawCanvas(source, sourceWidth * fine, drawn, background, lines, stride, fine));
     };
+  let encode = pixels => png(pixels());
+  if (describe.source === 'powder') {
+    // Advance the grid for every scheduled pose. Consecutive poses can draw identical RGBA
+    // bytes, but the returned PNG for each distinct pose must still be independently writable.
+    let previous, previousPNG;
+    encode = pixels => {
+      const source = pixels(), bytes = Buffer.from(source.buffer, source.byteOffset, source.byteLength);
+      if (previous?.equals(bytes)) return Buffer.from(previousPNG);
+      const encoded = png(source);
+      previous = bytes;
+      previousPNG = stream ? Buffer.from(encoded) : encoded;
+      return encoded;
+    };
+  }
   for (let frame = 0; frame < count; frame++) {
     if (stream) {
       files.set(fileOf(frame), () => {
