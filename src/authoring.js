@@ -1419,7 +1419,7 @@ export function compileNormals(source) {
   });
   const used = keys.filter(key => counts[key]);
   const recipe = { version: 1, name, width: w, height: h, palette: Object.fromEntries(keys.map(key => [key, encodeNormal(NORMAL_DIRECTIONS[key])])), frames, ...(spec.animations !== undefined && { animations: spec.animations }), ...(spec.sheet !== undefined && { sheet: spec.sheet }) };
-  renderProject(recipe);
+  validateCompiledGrids(recipe);
   // A faced or ignored key that no frame draws is usually a typo or a key recoloured by a frame palette.
   const unmatched = Object.keys(facedBy).filter(key => !facedBy[key].pixels);
   const unmatchedIgnore = ignoredBy ? Object.keys(ignoredBy).filter(key => !ignoredBy[key].pixels) : [];

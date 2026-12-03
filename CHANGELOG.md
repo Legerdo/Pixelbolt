@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Validate untrimmed normal maps without a second render.
 - The MCP video allowance for rigid-body matches and powder clips grows from 500 million to 550 million distinct-frame pixels, enough for 265 different frames at 1080p.
 
 - Two-bone reach looks up exact endpoints first when placing a pose on integer pixels.
