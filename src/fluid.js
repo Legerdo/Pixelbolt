@@ -5,7 +5,8 @@
 // (water, splashes, drips, potions) use FLIP/APIC particles with cohesion, adhesion, implicit viscosity, yield stress,
 // granular friction, air pockets, phase changes and rigid-body coupling. Browser-compatible and deterministic.
 // createLiveFluid runs the same simulation a frame at a time for interactive pages, with pushes, puffs and boosts.
-import { renderProject, parseColor, fail, isObject, sameWidth, sourceVersion } from './core.js';
+import { parseColor, fail, isObject, sameWidth, sourceVersion } from './core.js';
+import { validateCompiledGrids } from './recipe.js';
 import { fields, number, integer } from './authoring.js';
 import { random } from './craft.js';
 import { atan2Deg } from './shapes.js';
@@ -591,7 +592,7 @@ function buildRecipe(source, each) {
     animations[name] = { frames: names, ...(!effect.loop && { loop: false }) };
   }
   const recipe = { version: 1, name: source.name, width: width * subpixels, height: height * subpixels, palette, ...(Object.keys(symbols).length && { symbols }), ...(source.anchor !== undefined && { anchor: scaleAnchor(source.anchor, subpixels) }), frames, animations, ...(source.sheet !== undefined && { sheet: source.sheet }) };
-  renderProject(recipe);
+  validateCompiledGrids(recipe);
   return recipe;
 }
 

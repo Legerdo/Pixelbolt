@@ -514,16 +514,20 @@ export function visitEffectFrames(spec, visit) {
   renderFrames(spec, {}, visit);
 }
 
-// Untrimmed generated tiles need the same symbol, palette, work and sheet checks. Their atlas
-// dimensions use only frame sizes. Trimmed sheets and other drawing use the actual pixels.
-export function validateCompiledTiles(spec) {
-  const checkTiles = spec?.background === undefined && !spec?.sheet?.trim && Array.isArray(spec?.frames) &&
+// Generated grid and tile frames can be checked without painting. Each source cell, transform and
+// work charge is validated before drawing, and an untrimmed atlas depends only on dimensions.
+export function validateCompiledGrids(spec) {
+  const checkGrids = !spec?.sheet?.trim && Array.isArray(spec?.frames) &&
     spec.frames.every(frame => isObject(frame) && Object.keys(frame).every(key => ['name', 'duration', 'palette', 'tile', 'ops'].includes(key)) &&
-      Array.isArray(frame.ops) && frame.ops.every(op => op?.op === 'stamp' || op?.op === 'autotile'));
-  renderFrames(spec, {}, null, checkTiles);
+      (frame.ops === undefined || (Array.isArray(frame.ops) && frame.ops.every(op =>
+        op?.op === 'grid' || op?.op === 'stamp' || op?.op === 'autotile' || op?.op === 'text' || op?.op === 'rect' ||
+        (op?.op === 'copy' && typeof op.symbol === 'string' && op.from === undefined)))));
+  renderFrames(spec, {}, null, checkGrids);
 }
 
-function renderFrames(spec, options, visit, checkTiles = false) {
+export { validateCompiledGrids as validateCompiledTiles };
+
+function renderFrames(spec, options, visit, checkGrids = false) {
   object(options, 'render', ['layers', 'stats', 'owners']);
   if (options.stats !== undefined) boolean(options.stats, 'render.stats');
   if (options.owners !== undefined) boolean(options.owners, 'render.owners');
@@ -727,7 +731,7 @@ function renderFrames(spec, options, visit, checkTiles = false) {
         const rotate = integer(op.rotate ?? 0, `${p}.rotate`, 0, 270);
         if (rotate % 90) fail(`${p}.rotate`, 'expected 0, 90, 180 or 270 degrees clockwise');
         spend(w * h * scale * scale);
-        if (checkTiles) return;
+        if (checkGrids) return;
         const [dx, dy] = shift({ scale, rotate, flipY }), left = x + dx, top = y + dy;
         for (let gy = 0; gy < h; gy++) for (let gx = 0; gx < w; gx++) {
           const c = sample(gx, gy);
@@ -782,7 +786,7 @@ function renderFrames(spec, options, visit, checkTiles = false) {
         if (!Number.isInteger(tile) || tile % 2 || grid.height !== tile * 3) fail(where, 'an autotile template is two tiles wide and three tall, with an even tile size');
         const pieces = tilePieces(mode, mask), q = tile / 2;
         spend(tile * tile);
-        if (checkTiles) return;
+        if (checkGrids) return;
         for (const [position, [ox, oy]] of [['tl', [0, 0]], ['tr', [q, 0]], ['bl', [0, q]], ['br', [q, q]]]) {
           if (!pieces[position]) continue;
           const [sx, sy] = templatePiece(tile, pieces[position].from, pieces[position].piece);
@@ -795,6 +799,7 @@ function renderFrames(spec, options, visit, checkTiles = false) {
         const c = op.op === 'clear' ? [0, 0, 0, 0] : color(op.color, `${p}.color`);
         const filled = op.filled === undefined ? true : boolean(op.filled, `${p}.filled`);
         spend(w * h);
+        if (checkGrids) return;
         const inside = (i, j) => ((i + .5 - w / 2) / (w / 2)) ** 2 + ((j + .5 - h / 2) / (h / 2)) ** 2 <= 1;
         if (filled && (c[3] === 255 || op.op === 'clear') && w * h >= 256) {
           const middle = Math.ceil(w / 2), words = new Uint32Array(data.buffer, data.byteOffset, data.length / 4);
@@ -1093,7 +1098,7 @@ function renderFrames(spec, options, visit, checkTiles = false) {
     }
   }
   let elapsed = 0;
-  let borrowed = checkTiles ? new Uint8ClampedArray(0) : null;
+  let borrowed = checkGrids ? new Uint8ClampedArray(0) : null;
   const frames = checked(() => spec.frames.map((frame, index) => {
     const p = `project.frames[${index}]`;
     // A field a frame doesn't have is noted like a broken operation and the frame is read without it, so the same
@@ -1136,7 +1141,7 @@ function renderFrames(spec, options, visit, checkTiles = false) {
       data.set(rendered.get(frame.from).data);
       origins = new BlendOrigins(width * height, rendered.get(frame.from).blendMask);
       owner?.set(rendered.get(frame.from).owners);
-    } else if (background.some(Boolean)) {
+    } else if (!checkGrids && background.some(Boolean)) {
       fillColor(data, background);
       if (owner && background[3]) owner.fill(ownerId('background'));
     }
@@ -1268,7 +1273,7 @@ function renderFrames(spec, options, visit, checkTiles = false) {
   const headings = checked(() => readHeadings(spec, frames, animations));
   const sheet = checked(() => readSheet(spec, frames, width, height));
   if (noted.length) throw together();
-  if (checkTiles) return;
+  if (checkGrids) return;
   const warnings = [], clipping = [...clipped].map(([path, pixels]) => ({ path, pixels }));
   // An outline surrounds what its own buffer holds: a frame's ops and each of its layers are buffers apart, so an
   // outline among the ops of a frame drawn in layers has nothing to surround. In a frame that draws nothing at all

@@ -14,7 +14,8 @@
 // Left and right are alike to the cells: where a cell could go either way, a draw or the cells round it choose (the
 // nearer drop, the nearer bank), never the parity of its row or of the frame, and each row is read left to right or
 // right to left by a draw. So a source drawn mirrored runs the mirrored way as often, though not cell for cell.
-import { PixelError, parseColor, renderProject, FRAME_AREA, fail, isObject } from './core.js';
+import { PixelError, parseColor, FRAME_AREA, fail, isObject } from './core.js';
+import { validateCompiledGrids } from './recipe.js';
 import { hash, ditherThreshold, sinDeg, cosDeg } from './craft.js';
 import { atan2Deg } from './shapes.js';
 import { createBodyWorld, polygonPart, areaBeyond, turnBetween } from './bodies.js';
@@ -2255,7 +2256,7 @@ export function compilePowder(source) {
   const palette = Object.fromEntries(Object.entries(live.palette).filter(([key]) => used[key.charCodeAt(0)]));
   const background = live.backgroundColor;
   const recipe = { version: 1, name, width: W, height: H, ...(background && { background }), palette, ...(anyStill && { symbols: { still } }), frames, animations };
-  renderProject(recipe);
+  validateCompiledGrids(recipe);
   return JSON.parse(JSON.stringify({ recipe, metadata: { format: 'pixelforge-powder-metadata', version: 1, steps, clips: summaries }, ...(warnings.length && { warnings }) }));
 }
 

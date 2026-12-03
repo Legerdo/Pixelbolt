@@ -31,6 +31,20 @@ const refused = (source, where, pattern) => assert.throws(() => compileBodies(so
 // The highest point (smallest y) a path reaches between bounces.
 const apexes = path => { const out = []; for (let i = 1; i + 1 < path.length; i++) if (path[i][1] < path[i - 1][1] && path[i][1] <= path[i + 1][1]) out.push(path[i][1]); return out; };
 
+test('body compilation checks the full sheet and the actual trimmed drawing at their requested scale', () => {
+  const turn = (frames, size, at) => ({ frames, gravity: [0, 0], bodies: [
+    { shape: 'box', size, at, fixed: true, spin: 3.75, fill: 'w', outline: 'k' }
+  ] });
+  const sheet = { columns: 256, scale: 16 };
+  const small = scene(turn(4, [8, 8], [24, 16]));
+  refused({ ...small, sheet }, 'project.sheet.scale', /scale 6 is the largest that fits/);
+  const trimmed = { ...sheet, trim: true };
+  const { recipe } = compileBodies({ ...small, sheet: trimmed });
+  assert.deepEqual(recipe.sheet, trimmed);
+  const large = scene(turn(32, [56, 48], [48, 48]), { width: 96, height: 96 });
+  refused({ ...large, sheet: trimmed }, 'project.sheet.scale', /32 trimmed frames.*scale 10 is the largest that fits/);
+});
+
 test('bodies sources are read strictly, with paths and the fix in each message', () => {
   refused({ format: 'pixelforge-bodies', version: 2 }, 'bodies.version', /version-1/);
   refused(scene({ bodies: [{ shape: 'star', at: [8, 8], fill: 'k' }] }), 'bodies.effects.e.bodies[0].shape', /circle, box, polygon, hoop/);

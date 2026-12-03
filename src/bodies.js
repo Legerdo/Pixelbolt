@@ -15,6 +15,7 @@
 // Browser-compatible and deterministic: only + − × ÷ and sqrt, craft.js's polynomial trigonometry, fixed substeps
 // and iteration counts, and bodies, contacts and pixels visited in a fixed order.
 import { renderProject, parseColor, blend, fail, isObject, sameWidth, STILL_SIDE, sourceVersion } from './core.js';
+import { validateCompiledGrids } from './recipe.js';
 import { fields, number, integer, boolean, pair } from './authoring.js';
 import { sinDeg, cosDeg, traceLine, turnRows, rollRows, random } from './craft.js';
 import { croppedGrid } from './light.js';
@@ -2338,7 +2339,7 @@ export function compileBodies(source, { stats = false } = {}) {
     };
   }
   const recipe = { ...shell, frames, animations, ...(source.sheet !== undefined && { sheet: source.sheet }) };
-  renderProject(recipe);
+  validateCompiledGrids(recipe);
   return JSON.parse(JSON.stringify({ recipe, metadata, ...(warnings.length && { warnings }), ...(stats && { work: { estimatedUpdates: total } }) }));
 }
 
