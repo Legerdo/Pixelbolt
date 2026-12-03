@@ -36,7 +36,11 @@ cp.spawnSync = (command, args, options) => {
 syncBuiltinESMExports();`);
   // Exercise the indexed listing's threshold and the original 17–45 second rebuilds (P-196).
   // The case names its own counts; --runs and --warmup on the command line still win.
-  for (const [ms, counts, runs, warmup] of [[59, [], 3, 1], [60, [], 3, 1], [61, [], 3, 1], [17000, [], 3, 1], [20000, [], 3, 1], [21000, [], 3, 1], [45000, [], 3, 1], [21000, ['--runs', '2', '--warmup', '0'], 2, 0]]) {
+  const budget = 58;
+  const times = new Set([59, 60, 61, budget - 1, budget, budget + 1, 17000, 20000, 21000, 45000]);
+  const cases = Array.from(times, ms => [ms, [], 3, 1]);
+  cases.push([21000, ['--runs', '2', '--warmup', '0'], 2, 0]);
+  for (const [ms, counts, runs, warmup] of cases) {
     const reportFile = path.join(dir, `report-${ms}-${runs}.json`);
     const { stdout } = await promisify(execFile)(process.execPath, ['--import', pathToFileURL(preload).href, bench, '--budgets', '--rounds', '3', '--only', 'presets/cold', ...counts, '--json', reportFile], {
       env: { ...process.env, PRESET_BENCH_TEST_MS: String(ms), GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: '' }
@@ -51,9 +55,9 @@ syncBuiltinESMExports();`);
     assert.equal(result.medianMs, ms);
     assert.deepEqual(result.roundPeakRssMB, [80, 140, 90]);
     assert.equal(result.peakRssMB, 90);
-    assert.equal(result.budgetMs, 60);
-    assert.equal(result.withinBudget, ms <= 60);
-    if (ms > 60) assert.match(stdout, new RegExp(`::warning title=Speed budget of presets/cold::.*\\(median of ${runs} runs\\), over its 60 ms budget`));
+    assert.equal(result.budgetMs, budget);
+    assert.equal(result.withinBudget, ms <= budget);
+    if (ms > budget) assert.match(stdout, new RegExp(`::warning title=Speed budget of presets/cold::.*\\(median of ${runs} runs\\), over its ${budget} ms budget`));
     else assert.doesNotMatch(stdout, /::warning title=Speed budget of presets\/cold::/);
   }
 });

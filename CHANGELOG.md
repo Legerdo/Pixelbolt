@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Calibrate the advisory speed budget for each benchmark area using separate development and hosted Ubuntu timings.
 - At native scale the atlas copies complete clamped pixel rows directly into its own image.
 - Untrimmed pose sheets validate the visible stamp work without constructing keys for trimmed pictures.
 - Read brightness directly when the normal map has no colour ramp.
