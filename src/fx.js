@@ -1948,9 +1948,9 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
   // An entry is built by the JSON parser and not written as an object: twice in CI, under Node 24, every entry of one
   // compile's track came back holding the last frame's glow (its place and colour were right), which nothing written
   // here can do. The engine's compiled code shared one number between the objects of a loop; the parser's never do.
-  const lightOf = data => {
+  const lightOf = ({ bytes: data, start }) => {
     let sum = 0, sx = 0, sy = 0, r = 0, g = 0, bl = 0;
-    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    for (let i = 0, p = start; i < data.length; i += 4, p++) {
       const alpha = data[i + 3] / 255, lum = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
       if (!alpha || lum < 0.5) continue;
       const w = lum * alpha;
@@ -1974,45 +1974,46 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
     for (const part of frameParts(list, area)) renderProject({ ...recipe, frames: part, animations: { review: { frames: part.map(frame => frame.name) } } }).frames.forEach(frame => visit(frame.data, i++));
   };
   const at = new Map(), whole = frameParts(recipe.frames, area).length === 1;
-  // Keep every review render's original frame group, limits and error paths. On a large canvas,
-  // retain only the occupied span of sparse images between the render and the animation review.
-  const compact = whole && area * recipe.frames.length > 1048576, scratch = [];
+  // Each review image keeps its canvas offset. Pixels outside its span are transparent black.
+  // The complete frame group and atlas use the renderer's usual validation.
+  const compact = whole && area * recipe.frames.length > 1048576;
+  const view = (bytes, start = 0) => ({ bytes, start, words: new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4) });
   const holdPixels = data => {
-    if (!compact) return data;
+    if (!compact) return view(data);
     const words = new Uint32Array(data.buffer, data.byteOffset, data.length / 4);
     let left = 0, right = words.length;
     while (left < right && !words[left]) left++;
     while (right > left && !words[right - 1]) right--;
-    if ((right - left) * 2 > words.length) return data.slice();
-    return { at: left * 4, bytes: data.slice(left * 4, right * 4) };
-  };
-  const unpack = (image, slot) => {
-    if (!compact || !image.bytes) return image;
-    // Slot zero holds a loop's first image; the next two alternate so the last image survives
-    // the current comparison. The extra probe uses its own slot after the animation ends.
-    const plane = scratch[slot] ??= { data: new Uint8ClampedArray(area * 4), from: 0, end: 0 };
-    plane.data.fill(0, plane.from, plane.end);
-    plane.data.set(image.bytes, image.at);
-    plane.from = image.at;
-    plane.end = image.at + image.bytes.length;
-    return plane.data;
+    if ((right - left) * 2 > words.length) return view(data.slice());
+    return view(data.slice(left * 4, right * 4), left);
   };
   if (compact) {
     const names = recipe.frames.map(frame => frame.name);
     visitEffectFrames({ ...recipe, animations: { review: { frames: names } } }, (data, i) => at.set(names[i], holdPixels(data)));
-  } else if (whole) renderRuns(recipe.frames, (data, i) => at.set(recipe.frames[i].name, data));
+  } else if (whole) renderRuns(recipe.frames, (data, i) => at.set(recipe.frames[i].name, view(data)));
   const eachFrame = (names, visit) => {
-    if (whole && at.has(names[0])) names.forEach((name, k) => visit(unpack(at.get(name), k ? 1 + k % 2 : 0), k));
-    else renderRuns(names.map(name => frameOf.get(name)), visit);
+    if (whole && at.has(names[0])) names.forEach((name, k) => visit(at.get(name), k));
+    else renderRuns(names.map(name => frameOf.get(name)), (data, k) => visit(view(data), k));
   };
   // The frame each loop should go on to after its last, drawn with the same palette and symbols.
   renderRuns(nextFrames, (data, i) => at.set(nextFrames[i].name, holdPixels(data)));
   // Whether each frame of a one-shot draws, for the frames a compile keeps of it (keepFrames).
   const draws = new Map();
-  const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) n++; return n; };
+  const differ = (a, b) => {
+    let changed = 0;
+    if (a.start === b.start && a.words.length === b.words.length) {
+      for (let i = 0; i < a.words.length; i++) if (a.words[i] !== b.words[i]) changed++;
+    } else {
+      const end = Math.max(a.start + a.words.length, b.start + b.words.length);
+      for (let p = Math.min(a.start, b.start); p < end; p++) {
+        if ((a.words[p - a.start] ?? 0) !== (b.words[p - b.start] ?? 0)) changed++;
+      }
+    }
+    return changed;
+  };
   // The pixels a frame draws on each side's outermost row or column.
-  const onEdges = data => {
-    const drawn = (x, y) => data[(y * width + x) * 4 + 3] !== 0, count = { left: 0, right: 0, top: 0, bottom: 0 };
+  const onEdges = ({ bytes, start }) => {
+    const drawn = (x, y) => Boolean(bytes[(y * width + x - start) * 4 + 3]), count = { left: 0, right: 0, top: 0, bottom: 0 };
     for (let x = 0; x < width; x++) { if (drawn(x, 0)) count.top++; if (drawn(x, height - 1)) count.bottom++; }
     for (let y = 0; y < height; y++) { if (drawn(0, y)) count.left++; if (drawn(width - 1, y)) count.right++; }
     return count;
@@ -2026,7 +2027,7 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
     let first = null, last = null, largest = 0;
     const light = [], edges = {};
     eachFrame(animation.frames, (frame, k) => {
-      if (animation.loop === false) { let any = false; for (let i = 3; i < frame.length && !any; i += 4) any = frame[i] !== 0; draws.set(animation.frames[k], any); }
+      if (animation.loop === false) { let any = false; for (let i = 3; i < frame.bytes.length && !any; i += 4) any = frame.bytes[i] !== 0; draws.set(animation.frames[k], any); }
       if (last && animation.loop !== false) largest = Math.max(largest, differ(last, frame));
       if (!k) first = frame;
       last = frame;
@@ -2038,10 +2039,10 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
     const residue = () => {
       const ops = end?.sprites?.[effect.part?.side ?? 'whole'];
       let sprites;
-      if (ops?.length) renderRuns([{ name: 'background', ops }], data => { sprites = data; });
+      if (ops?.length) renderRuns([{ name: 'background', ops }], data => { sprites = view(data); });
       let count = 0;
-      for (let i = 0; i < last.length; i += 4) {
-        if (last[i + 3] && (!sprites || last[i] !== sprites[i] || last[i + 1] !== sprites[i + 1] || last[i + 2] !== sprites[i + 2] || last[i + 3] !== sprites[i + 3])) count++;
+      for (let p = 0; p < last.words.length; p++) {
+        if (last.bytes[p * 4 + 3] && (!sprites || last.words[p] !== sprites.words[last.start + p])) count++;
       }
       return count;
     };
@@ -2083,7 +2084,7 @@ export function compileEffects(source, { stats = false, frames: keep, animation,
     // A seamless loop's first frame is exactly the frame that follows its last: jump counts the pixels where they differ.
     // How much the last frame changes into the first (pixels) against the largest ordinary step is shown too, but a
     // seamless loop can have its largest change there by chance, so only a jump is warned about.
-    const seam = length > 1 ? differ(last, first) : 0, jump = differ(unpack(at.get(`${name}-next`), 3), first);
+    const seam = length > 1 ? differ(last, first) : 0, jump = differ(at.get(`${name}-next`), first);
     effect.seam = { pixels: seam, largestStep: largest, jump };
     if (jump) warnings.push(`fx.effects.${of}: ${name} jumps at its loop point: its first frame differs in ${jump} pixel${jump === 1 ? '' : 's'} from the frame that should follow its last, so end keys where they start, spin and sway by whole turns, close paths, and give flicker an even frame count`);
   }

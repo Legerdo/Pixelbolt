@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Large FX frame reviews read their stored pixel spans directly for light, edges, residue and loop seams.
 - FX shape cleanup reuses its 32-bit working grid across frames.
 - Preset discovery reads up to eight plain recipes at once and returns them in directory sort order.
 - Calibrate the advisory speed budget for each benchmark area using separate development and hosted Ubuntu timings.
