@@ -29,11 +29,14 @@ function header(width, height) {
   previousHeader = { width, height, bytes };
   return bytes;
 }
-function compress(data, width, height) {
+function frameRows(data, width, height) {
   if (data.length !== width * height * 4) throw new Error('RGBA buffer does not match PNG dimensions');
   const scanlines = Buffer.alloc((width * 4 + 1) * height);
   for (let y = 0; y < height; y++) scanlines.set(data.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1);
-  return compressScanlines(scanlines, width * 4 + 1);
+  return scanlines;
+}
+function compress(data, width, height) {
+  return compressScanlines(frameRows(data, width, height), width * 4 + 1);
 }
 function compressScanlines(scanlines, stride) {
   // zlib's level 6, its default. Level 9 searched 32 times as far back for each match and spent most of an export in
@@ -103,7 +106,19 @@ export function encodePlacedPNG(data, sourceWidth, sourceHeight, place) {
   return png(ihdr, compressScanlines(lines, stride));
 }
 export function encodeAPNG(frames, width, height, loop = true) {
-  return animation(frames, width, height, loop, frame => compress(frame.data, width, height));
+  const recent = [];
+  return animation(frames, width, height, loop, frame => {
+    const stride = width * 4 + 1;
+    if (stride * height > 65536) return compress(frame.data, width, height);
+    const rows = frameRows(frame.data, width, height);
+    for (const entry of recent) if (entry.rows.equals(rows)) return entry.compressed;
+    const compressed = compressScanlines(rows, stride);
+    // A returning frame can reuse an identical deflate stream. Only an unfiltered row set
+    // can match fresh rows: the Up filter changes a filter byte from zero to two.
+    if (recent.length === 4) recent.shift();
+    recent.push({ rows, compressed });
+    return compressed;
+  });
 }
 export function animationFromPNGFrames(frames, width, height, loop) {
   return animation(frames, width, height, loop, frame => frame.compressed);
@@ -113,14 +128,14 @@ function animation(frames, width, height, loop, frameData) {
   const control = Buffer.alloc(8);
   control.writeUInt32BE(frames.length, 0); control.writeUInt32BE(loop ? 0 : 1, 4);
   const chunks = [signature, header(width, height), chunk('acTL', control)];
+  // chunk copies the control payload before the next frame changes its sequence and duration.
+  // The offsets and the full-frame source replacement flags stay zero throughout the animation.
+  const fctl = Buffer.alloc(26);
+  fctl.writeUInt32BE(width, 4); fctl.writeUInt32BE(height, 8); fctl.writeUInt16BE(1000, 22);
   let sequence = 0;
   for (const [i, frame] of frames.entries()) {
     if (!Number.isInteger(frame.duration) || frame.duration < 1 || frame.duration > 60000) throw new Error('APNG duration must be 1–60000ms');
-    const fctl = Buffer.alloc(26);
-    fctl.writeUInt32BE(sequence++, 0); fctl.writeUInt32BE(width, 4); fctl.writeUInt32BE(height, 8);
-    fctl.writeUInt16BE(frame.duration, 20); fctl.writeUInt16BE(1000, 22);
-    // Full-frame source replacement prevents transparent pixels from leaving trails.
-    fctl[24] = 0; fctl[25] = 0;
+    fctl.writeUInt32BE(sequence++, 0); fctl.writeUInt16BE(frame.duration, 20);
     chunks.push(chunk('fcTL', fctl));
     const compressed = frameData(frame);
     if (i === 0) chunks.push(chunk('IDAT', compressed));

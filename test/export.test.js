@@ -54,6 +54,24 @@ test('scaled PNGs compress repeated pixel rows while retaining all underlying RG
   assert.deepEqual(Buffer.from(decodePNG(png).data), data);
 });
 
+test('APNG revisits frames by their current pixels when the caller reuses a buffer', () => {
+  const width = 4, height = 10, pixels = Buffer.alloc(width * height * 4);
+  const pictures = [1, 2, 1, 3, 2, 1].map(id => {
+    const picture = Buffer.alloc(pixels.length, id);
+    if (id !== 3) for (let i = 0; i < picture.length; i++) picture[i] = (i + id * 11) & 255;
+    return picture;
+  });
+  const frames = pictures.map((picture, i) => ({
+    duration: 20 + i,
+    get data() { picture.copy(pixels); return pixels; },
+  }));
+  const compressed = pngChunks(encodeAPNG(frames, width, height))
+    .filter(chunk => chunk.type === 'IDAT' || chunk.type === 'fdAT')
+    .map(chunk => chunk.type === 'fdAT' ? chunk.data.subarray(4) : chunk.data);
+  const expected = pictures.map(picture => pngChunks(encodePNG(picture, width, height)).find(chunk => chunk.type === 'IDAT').data);
+  assert.deepEqual(compressed, expected);
+});
+
 test('APNG contains exact durations, loop flag and source replacement', () => {
   const chunks = pngChunks(encodeAPNG([{ data: new Uint8Array([255,0,0,255]), duration: 80 }, { data: new Uint8Array([0,0,0,0]), duration: 120 }], 1, 1, false));
   assert.equal(chunks.find(c => c.type === 'acTL').data.readUInt32BE(4), 1);
