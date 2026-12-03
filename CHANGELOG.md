@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Video-sized rigid-body frames blend directly into an opaque background during sequence export.
 - Fully visible native-size placements copy opaque colours directly while rendering scene frames.
 - Fluid, rigid-body and powder compilation validates generated grid operations without painting a temporary image when the atlas uses whole frames. Trimmed sheets use their painted bounds.
 

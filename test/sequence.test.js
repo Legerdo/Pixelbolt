@@ -118,6 +118,12 @@ test('a background blends the alpha away, and the notes say what the frame grid 
   assert.deepEqual([matte.info.frames, matte.info.timing.map(entry => entry.frames), matte.info.alpha], [6, [3, 2, 1], 'none: opaque background']);
   // #00ff0080 over #102030: every channel is the rounded blend, and the result is opaque.
   assert.deepEqual([pixel(half, 0, 0), pixel(half, 2, 1)], [[8, 144, 24, 255], [16, 32, 48, 255]]);
+  // Prepared recipe frames may supply fractional channels. The matte rounds the blended values.
+  const custom = renderProject(recipe);
+  custom.frames[0].data = Float64Array.of(1.9, 31.5, 52.2, 255, 0, 0, 0, 0);
+  const native = createSequence(custom, { fps: 20, background: 'k' });
+  const first = decodePNG(native.files.get('probe-cycle_0001.png'));
+  assert.deepEqual([pixel(first, 0, 0), pixel(first, 1, 0)], [[2, 31, 52, 255], [16, 32, 48, 255]]);
   assert.match(matte.info.commands.h264, /^ffmpeg -framerate 30000\/1001 .* -c:v libx264 .* "probe-cycle\.mp4"$/);
   // H.264 keeps every colour in lossless 4:4:4; 4:2:0, which shares colour between each 2 × 2 pixels, is the compatible
   // extra and needs an even canvas. With 4:4:4 an odd canvas still gets an H.264 command.
