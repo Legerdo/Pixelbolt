@@ -86,7 +86,7 @@ const cellsFor = (period, size) => Math.max(1, Math.round(period / size));
 // The fill texture: tile × tile keys that repeat across the whole terrain, a colour with seeded clumps of others over
 // it, or rows given outright. Each speckle layer colours exactly its `amount` of the tile: the pixels where its smooth
 // noise is lowest, so clumps are about `size` pixels across.
-function readFill(fill, { tile, palette, path, seed }) {
+function readFill(fill, { tile, palette, path, seed }, paint) {
   if (typeof fill === 'string') fill = { color: fill };
   fields(fill, ['color', 'pattern', 'speckle', 'seed'], path);
   if ((fill.color === undefined) === (fill.pattern === undefined)) fail(path, 'give a color, or a pattern of rows that repeats every tile');
@@ -99,7 +99,7 @@ function readFill(fill, { tile, palette, path, seed }) {
     return rows.map(row => [...row]);
   }
   const base = paletteKey(fill.color, `${path}.color`, palette);
-  const grid = Array.from({ length: tile }, () => Array(tile).fill(base));
+  const grid = paint ? Array.from({ length: tile }, () => Array(tile).fill(base)) : null;
   const layers = fill.speckle ?? [];
   if (!Array.isArray(layers) || layers.length > 8) fail(`${path}.speckle`, 'expected up to 8 speckle layers');
   layers.forEach((layer, i) => {
@@ -107,6 +107,7 @@ function readFill(fill, { tile, palette, path, seed }) {
     fields(layer, ['color', 'amount', 'size', 'seed'], lp);
     const color = paletteKey(layer.color, `${lp}.color`, palette), amount = share(layer.amount, `${lp}.amount`);
     const size = whole(layer.size ?? Math.min(4, tile), `${lp}.size`, 1, tile), salt = whole(layer.seed ?? i, `${lp}.seed`, 0, 2147483647);
+    if (!paint) return;
     const big = cellsFor(tile, size), small = cellsFor(tile, Math.max(1, size / 2));
     const broad = periodicNoise(fillSeed, 0x51ec + salt, tile, big, true), fine = periodicNoise(fillSeed, 0x7e11 + salt, tile, small, true);
     const values = [];
@@ -149,11 +150,21 @@ function readSide(spec, { tile, palette, path, seed, side, round }) {
   return { profile, bands, outside, tufts: tufts && tufts.colors, blades };
 }
 
-export function readTerrain(terrain, { tile, palette, path = 'terrain' }) {
+export function readTerrain(terrain, options) {
+  return terrainFields(terrain, options, true);
+}
+
+// Collision is described after draw operations and variants. Read the source again so a
+// changed edge or invalid fill is observed, and skip painting the unused speckle texture.
+export function readCollisionTerrain(terrain, options) {
+  return terrainFields(terrain, options, false);
+}
+
+function terrainFields(terrain, { tile, palette, path = 'terrain' }, paint) {
   fields(terrain, ['seed', 'fill', 'edges', 'round', 'inner'], path);
   const q = tile / 2, seed = whole(terrain.seed ?? 0, `${path}.seed`, 0, 2147483647);
   if (terrain.fill === undefined) fail(`${path}.fill`, 'give the fill: a palette key, or { color, speckle } or { pattern }');
-  const fill = readFill(terrain.fill, { tile, palette, path: `${path}.fill`, seed });
+  const fill = readFill(terrain.fill, { tile, palette, path: `${path}.fill`, seed }, paint);
   const round = whole(terrain.round ?? 0, `${path}.round`, 0, q), inner = whole(terrain.inner ?? 0, `${path}.inner`, 0, q);
   const edges = terrain.edges ?? {};
   fields(edges, ['all', ...SIDES], `${path}.edges`);
@@ -263,7 +274,7 @@ export function terrainTemplate(terrain, { tile, palette, mode: setMode = 'blob'
   return drawTerrainTemplate(readTerrain(terrain, { tile, palette, path }), setMode);
 }
 
-// The collision outlines and the drawn template use the same validated edge profiles.
+// Draw the template from the edge profiles and fill sampled for this pass.
 export function drawTerrainTemplate(spec, setMode) {
   const mode = setMode === 'cardinal' ? 'cardinal' : 'blob';
   const lone = terrainRows(spec, ['...', '.#.', '...'], mode, 1);

@@ -33,7 +33,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - The rigid-body solver uses the same contact fields for body pairs, walls and territory cells. Crowded crate collisions take less time to solve. Rigid-body motion smears paint visible pixels directly. Long polygon sweeps fill each covered span on video frames.
 - PNG and APNG encoders reuse the header for consecutive images of the same dimensions. Standalone APNG export reuses shared frame-control fields and can reuse the compressed bytes of a recent identical small frame. Bundles compress each frame once and use the same stream in every animation that plays it.
 - Body video sequences place fine-resolution frames directly into transparent PNG canvases. Scaled frames and opaque backgrounds share one scanline buffer per sequence.
-- Terrain templates draw only the centre tiles that appear in the finished template. Autotiles reuse the parsed terrain when calculating collision outlines.
+- Terrain templates draw only the centre tiles that appear in the finished template. Autotile collision reads the edge depths after variants are drawn and validates the terrain fill without painting its speckle texture again.
 - Normal passes read direction vectors from one table when choosing the lighting direction of each pixel.
 - Masked waves skip phase and colour-band calculations outside the visible wave.
 - Autotile seam checks reuse template coordinates for cells with the same neighbour mask. Untrimmed tile sets validate their generated frames without rasterizing them twice.

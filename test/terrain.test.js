@@ -146,6 +146,23 @@ test('a variant whose terrain draws an edge in another place seams where its til
   }
 });
 
+test('terrain collision observes edits made after drawing the template', () => {
+  const make = (depth, onVariant = () => {}) => {
+    const terrain = { fill: { color: 'g' }, edges: { all: { depth, bands: ['k'] } } };
+    const variants = [{ get name() { onVariant(terrain); return 'plain'; } }];
+    return source({ terrain, collision: true, frame: 'turf-{mask}-{variant}', variants });
+  };
+  const original = compileAutotile(make(0)).recipe;
+  const inset = compileAutotile(make(2)).recipe;
+  const changing = compileAutotile(make(0, t => { t.edges.all.depth = 2; })).recipe;
+  const polygons = recipe => recipe.frames.map(frame => frame.tile.collision);
+  assert.notDeepEqual(polygons(original), polygons(inset));
+  assert.deepEqual(polygons(changing), polygons(inset));
+  assert.deepEqual(changing.symbols.template, original.symbols.template);
+  assert.throws(() => compileAutotile(make(0, t => { t.fill.speckle = [{ color: 'Q', amount: 1 }]; })),
+    /autotile\.terrain\.fill\.speckle\[0\]\.color: "Q" is not in the palette/);
+});
+
 test('terrain mistakes name their path and what fits', () => {
   assert.throws(() => compileAutotile(source({ tile: 8, terrain: turf })), /autotile\.terrain\.edges\.n: depth 2 \(from edges\.all\) \+ jitter 1 \(from edges\.all\) \+ 2 bands \+ round 2 is 7 pixels, but an edge has to fit in half a tile \(4 pixels\)/);
   assert.throws(() => compileAutotile(source({ terrain: { fill: 'g', edges: { all: { bands: ['Q'] } } } })), /autotile\.terrain\.edges\.all\.bands\[0\]: "Q" is not in the palette/);

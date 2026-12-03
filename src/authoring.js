@@ -2,7 +2,7 @@
 import { PixelError, POSE_SIDE, parseColor, paletteOverride, renderProject, describeStampRecipe, readRows, pictureSheet, fail, isObject, sameWidth, sourceVersion } from './core.js';
 import { validateCompiledGrids } from './recipe.js';
 import { AUTOTILE_MODES, MODE_MASKS, MODE_BITS, tilePieces, templatePiece } from './autotile.js';
-import { terrainTemplate, drawTerrainTemplate, mergeTerrain, normalTerrain, readTerrain, templateSeams, seamWarnings, testMapRecipe, layeredTestMapRecipe } from './terrain.js';
+import { terrainTemplate, mergeTerrain, normalTerrain, readCollisionTerrain, templateSeams, seamWarnings, testMapRecipe, layeredTestMapRecipe } from './terrain.js';
 import { slopeTiles, slopeCollision, slopeLegend, SLOPE_MAP } from './slopes.js';
 import { EASINGS, ease, rotateRows, draftTurn, rasterizeBone, rasterizeMass } from './craft.js';
 import { turn, angleDelta, solveReach } from './pose-geometry.js';
@@ -816,9 +816,8 @@ export function compileAutotile(source) {
   if (source.template === undefined && source.terrain === undefined && source.ops === undefined) fail('autotile.template', `give template rows (${tile * 3} rows of ${tile * 2} characters), a terrain to draw them, or ops`);
   const drawing = { tile, palette, ramps: source.ramps, symbols: source.symbols ?? {} };
   const terrain = source.terrain === undefined ? undefined : normalTerrain(source.terrain);
-  const shape = terrain === undefined ? undefined : readTerrain(terrain, { tile, palette, path: 'autotile.terrain' });
   const blank = Array.from({ length: tile * 3 }, () => '.'.repeat(tile * 2));
-  const base = source.template !== undefined ? templateRows(source.template, tile, 'autotile.template') : shape === undefined ? blank : drawTerrainTemplate(shape, mode);
+  const base = source.template !== undefined ? templateRows(source.template, tile, 'autotile.template') : terrain !== undefined ? terrainTemplate(terrain, { tile, palette, mode, path: 'autotile.terrain' }) : blank;
   const template = drawOverTemplate(base, source.ops, { ...drawing, path: 'autotile.ops', rowsPath: source.template !== undefined ? 'autotile.template' : 'autotile.terrain' });
   if (typeof source.frame !== 'string' || !source.frame.includes('{mask}')) fail('autotile.frame', 'expected a frame name template containing {mask}');
   const variants = source.variants ?? [{ name: '' }];
@@ -854,7 +853,7 @@ export function compileAutotile(source) {
     fields(source.preview, ['background', 'rows'], 'autotile.preview');
     if (source.preview.background !== undefined) parseColor(source.preview.background, palette, 'autotile.preview.background');
   }
-  const box = collisionBox(source.collision, { tile, mode, terrain: shape });
+  const shape = terrain === undefined ? undefined : readCollisionTerrain(terrain, { tile, palette, path: 'autotile.terrain' }), box = collisionBox(source.collision, { tile, mode, terrain: shape });
   const symbolOf = variant => (variant.name && Object.hasOwn(symbols, `template-${variant.name}`) ? `template-${variant.name}` : 'template');
   const frames = [], animations = {};
   for (const mask of MODE_MASKS[mode]) {
@@ -976,17 +975,17 @@ function compileLayers(source, { tile, mode, palette }) {
     if (layer.template !== undefined && layer.terrain !== undefined) fail(`${lp}.terrain`, 'give template rows or a terrain, not both');
     const symbol = `template-${layer.name}`;
     claim(symbol, `${lp}.name`);
-    let start = blank, rowsPath = `${lp}.ops`, terrain, shape;
+    let start = blank, rowsPath = `${lp}.ops`, terrain;
     if (layer.template !== undefined) { start = templateRows(layer.template, tile, `${lp}.template`); rowsPath = `${lp}.template`; }
     else if (layer.terrain !== undefined || base !== undefined) {
       terrain = layer.terrain === undefined ? base : base === undefined ? normalTerrain(layer.terrain) : mergeTerrain(base, normalTerrain(layer.terrain));
       rowsPath = layer.terrain === undefined ? 'autotile.terrain' : `${lp}.terrain`;
-      shape = readTerrain(terrain, { tile, palette, path: rowsPath });
-      start = drawTerrainTemplate(shape, mode);
+      start = terrainTemplate(terrain, { tile, palette, mode, path: rowsPath });
       drawn[symbol] = start;
     } else if (layer.ops === undefined) fail(lp, 'give the layer a terrain, template rows or ops');
     const rows = symbols[symbol] = drawOverTemplate(start, layer.ops, { ...drawing, path: `${lp}.ops`, rowsPath });
     const variants = layerVariants(layer, { lp, rows, terrain, tile, mode, palette, drawing, symbols, claim, warnings });
+    const shape = terrain === undefined ? undefined : readCollisionTerrain(terrain, { tile, palette, path: rowsPath });
     const collision = collisionOptions(layer.collision, { tile, terrain: shape, path: `${lp}.collision` });
     // Where the layer stops covering lower terrains: its collision inset, or where its edge starts.
     const inset = (collision ?? collisionOptions(true, { tile, terrain: shape, path: `${lp}.collision` })).inset;
