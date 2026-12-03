@@ -662,6 +662,10 @@ function renderFrames(spec, options, visit, checkGrids = false) {
       });
       order.sort((a, b) => rows[a] - rows[b] || a - b);
     }
+    // Stamps in a particle frame use the same field names. Read each operation
+    // as it is drawn and share the table for this list.
+    const transform = ['scale', 'flipX', 'flipY', 'rotate'];
+    let fields;
     for (const index of order) {
       // A budget, not a broken operation: it stops the check, joined to whatever was noted before it.
       if (++operationCount > 20000) fail(path, 'project exceeds 20,000 drawing operations');
@@ -671,8 +675,7 @@ function renderFrames(spec, options, visit, checkGrids = false) {
     }
     function drawOp(op, p) {
       object(op, p);
-      const transform = ['scale', 'flipX', 'flipY', 'rotate'];
-      const fields = {
+      fields ??= {
         pixel: ['x', 'y', 'color', 'ground'], rect: ['x', 'y', 'w', 'h', 'color', 'filled', 'ground'],
         ellipse: ['x', 'y', 'w', 'h', 'color', 'filled', 'ground'], line: ['x', 'y', 'x2', 'y2', 'color', 'ground'],
         polygon: ['x', 'y', 'points', 'color', 'filled', 'ground'],
