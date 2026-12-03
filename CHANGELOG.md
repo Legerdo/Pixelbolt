@@ -6,6 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Untrimmed pose sheets validate the visible stamp work without constructing keys for trimmed pictures.
 - Read brightness directly when the normal map has no colour ramp.
 - Limit the normal-map distance and height sweeps to the first and last drawn rows.
 - Validate untrimmed normal maps without a second render.
