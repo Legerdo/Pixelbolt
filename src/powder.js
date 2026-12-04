@@ -439,6 +439,14 @@ export function createLivePowder(source, options = {}) {
   known(options, ['record'], 'live');
   const T = readPowder(source), { width: W, height: H, M, seed, ambient, gravity: G, clings } = T, N = W * H, TUMBLE = T.tumble && T.anyFalls;
   const { aboveLatent, belowLatent, state, density, spread, speed, expand, still, drag, splash, falls, birth, conduct, cool, hold, lifeMin, lifeMax, lifeInto, lifeChance, aboveAt, aboveInto, aboveChance, belowAt, belowInto, belowChance, igniteAt, burnMin, burnMax, burnInto, burnChance, burnHeat, emitMat, emitChance, burnEmitMat, burnEmitChance, reactive, pair, reactions } = T;
+  // Inside this integer temperature interval an unlit cell has no phase, ignition, heat or emission update.
+  // Reactions and movement still visit every cell in their original order.
+  const quietFrom = new Int32Array(M), quietUntil = new Float64Array(M).fill(-Infinity);
+  for (let m = 1; m < M; m++) {
+    if (lifeMax[m] || emitMat[2 * m] || emitMat[2 * m + 1]) continue;
+    quietFrom[m] = Math.max(belowAt[m] - belowLatent[m] + 1, hold[m]);
+    quietUntil[m] = Math.min(aboveAt[m] + aboveLatent[m], igniteAt[m]);
+  }
   // Cells: material, colour shade, flags, frames of life (or of burning) left, the frame last moved, temperature,
   // and a velocity with the fraction of a pixel moved so far along each axis.
   const mat = new Uint8Array(N), shade = new Uint8Array(N), flag = new Uint8Array(N), life = new Uint16Array(N), stamp = new Uint16Array(N);
@@ -954,25 +962,27 @@ export function createLivePowder(source, options = {}) {
           const x = forward ? k : x0 + x1 - 1 - k, c = row + x;
           let m = mat[c];
           if (m === 0 || stamp[c] === tick) continue;
-          // Phase changes.
           const heat = temp[c];
-          if (heat >= aboveAt[m] + aboveLatent[m]) { if (aboveChance[m] === ONE || rand() < aboveChance[m]) { temp[c] = heat - aboveLatent[m]; m = become(c, aboveInto[m]); if (!m) continue; if (expand[m]) puff(c, m); } else keep(c); }
-          else if (heat <= belowAt[m] - belowLatent[m]) { if (belowChance[m] === ONE || rand() < belowChance[m]) { temp[c] = heat + belowLatent[m]; m = become(c, belowInto[m]); if (!m) continue; if (expand[m]) puff(c, m); } else keep(c); }
-          // Burning, or a life running out.
-          if (flag[c] & BURNING) {
-            keep(c);
-            if (temp[c] < burnHeat[m]) temp[c] = burnHeat[m];
+          if (!(heat < quietUntil[m] && heat >= quietFrom[m]) || (flag[c] & BURNING)) {
+            // Phase changes.
+            if (heat >= aboveAt[m] + aboveLatent[m]) { if (aboveChance[m] === ONE || rand() < aboveChance[m]) { temp[c] = heat - aboveLatent[m]; m = become(c, aboveInto[m]); if (!m) continue; if (expand[m]) puff(c, m); } else keep(c); }
+            else if (heat <= belowAt[m] - belowLatent[m]) { if (belowChance[m] === ONE || rand() < belowChance[m]) { temp[c] = heat + belowLatent[m]; m = become(c, belowInto[m]); if (!m) continue; if (expand[m]) puff(c, m); } else keep(c); }
+            // Burning, or a life running out.
+            if (flag[c] & BURNING) {
+              keep(c);
+              if (temp[c] < burnHeat[m]) temp[c] = burnHeat[m];
+              const e = m * 2;
+              if (burnEmitMat[e] && rand() < burnEmitChance[e]) emitInto(c, x, y, burnEmitMat[e]);
+              if (burnEmitMat[e + 1] && rand() < burnEmitChance[e + 1]) emitInto(c, x, y, burnEmitMat[e + 1]);
+              if (--life[c] === 0) { m = become(c, burnChance[m] === ONE || rand() < burnChance[m] ? burnInto[m] : 0); if (!m) continue; }
+            } else if (temp[c] >= igniteAt[m]) light(c);
+            else if (lifeMax[m]) { keep(c); if (--life[c] === 0) { m = become(c, lifeChance[m] === ONE || rand() < lifeChance[m] ? lifeInto[m] : 0); if (!m) continue; } }
+            if (hold[m] > temp[c]) { temp[c] = hold[m]; keep(c); }
             const e = m * 2;
-            if (burnEmitMat[e] && rand() < burnEmitChance[e]) emitInto(c, x, y, burnEmitMat[e]);
-            if (burnEmitMat[e + 1] && rand() < burnEmitChance[e + 1]) emitInto(c, x, y, burnEmitMat[e + 1]);
-            if (--life[c] === 0) { m = become(c, burnChance[m] === ONE || rand() < burnChance[m] ? burnInto[m] : 0); if (!m) continue; }
-          } else if (temp[c] >= igniteAt[m]) light(c);
-          else if (lifeMax[m]) { keep(c); if (--life[c] === 0) { m = become(c, lifeChance[m] === ONE || rand() < lifeChance[m] ? lifeInto[m] : 0); if (!m) continue; } }
-          if (hold[m] > temp[c]) { temp[c] = hold[m]; keep(c); }
-          const e = m * 2;
-          if (emitMat[e] || emitMat[e + 1]) keep(c);
-          if (emitMat[e] && rand() < emitChance[e]) emitInto(c, x, y, emitMat[e]);
-          if (emitMat[e + 1] && rand() < emitChance[e + 1]) emitInto(c, x, y, emitMat[e + 1]);
+            if (emitMat[e] || emitMat[e + 1]) keep(c);
+            if (emitMat[e] && rand() < emitChance[e]) emitInto(c, x, y, emitMat[e]);
+            if (emitMat[e + 1] && rand() < emitChance[e + 1]) emitInto(c, x, y, emitMat[e + 1]);
+          }
           // One neighbour, chosen at random, may react.
           if (reactive[m]) {
             const side = rand() & 3;

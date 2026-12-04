@@ -151,6 +151,22 @@ test('conduction moves heat exactly: with no cooling and no sources, total heat 
   assert.ok(live.at(0, 15).temperature > 20, 'and warmed the far corner');
 });
 
+test('powder phase changes include their latent-heat endpoints', () => {
+  const solid = { state: 'solid', colors: ['#887766'], conduct: 0, cool: 0 };
+  const source = {
+    format: 'pixelforge-powder', width: 8, height: 8,
+    materials: {
+      grain: { ...solid, below: { temperature: 2, latent: 1, into: 'cold' }, above: { temperature: 5, latent: 2, into: 'hot' } },
+      cold: solid, hot: solid
+    },
+    scene: [{ material: 'grain', rect: [0, 7, 4, 1] }]
+  };
+  const live = createLivePowder(source);
+  live.cells.temp.set([16, 17, 111, 112], 7 * live.width);
+  live.step();
+  assert.deepEqual(Array.from({ length: 4 }, (_, x) => live.at(x, 7).material), ['cold', 'grain', 'grain', 'hot']);
+});
+
 test('latent heat: a hot stone boils only a few cells of water', () => {
   const live = createLivePowder(sandboxSource(16, 20, [{ material: 'water', rect: [0, 8, 16, 12] }, { material: 'stone', rect: [6, 14, 4, 4], temperature: 1000 }]));
   const water = live.measure().counts.water;
