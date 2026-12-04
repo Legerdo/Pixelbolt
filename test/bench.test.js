@@ -36,8 +36,8 @@ cp.spawnSync = (command, args, options) => {
 syncBuiltinESMExports();`);
   // Exercise the indexed listing's threshold and the original 17–45 second rebuilds (P-196).
   // The case names its own counts; --runs and --warmup on the command line still win.
-  const budget = 58;
-  const times = new Set([59, 60, 61, budget - 1, budget, budget + 1, 17000, 20000, 21000, 45000]);
+  const budget = 60;
+  const times = new Set([57, 58, 59, 60, 61, budget - 1, budget, budget + 1, 17000, 20000, 21000, 45000]);
   const cases = Array.from(times, ms => [ms, [], 3, 1]);
   cases.push([21000, ['--runs', '2', '--warmup', '0'], 2, 0]);
   for (const [ms, counts, runs, warmup] of cases) {
