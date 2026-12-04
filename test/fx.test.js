@@ -61,6 +61,16 @@ test('gravity, floors, trails, variants, remaps and dissolve bake into stamps, g
   assert.deepEqual(leaves.metadata.effects.burst.emitters, [{ spawned: 8, maxAlive: 8 }]);
 });
 
+test('a trail crossing the canvas emits its visible pixels in travel order', () => {
+  const effect = { frames: 4, residue: true, edges: ['left', 'right'], emitters: [
+    { at: [7, 1], burst: 1, angle: 180, speed: 9, life: 4, shapes: ['dot'], trail: { color: 'o', length: 1 } }
+  ] };
+  const { recipe, metadata } = compileEffects(effects(effect, { width: 5, height: 3 }), { stats: true });
+  const crossing = [4, 3, 2, 1, 0].map(x => ({ op: 'pixel', x, y: 1, color: 'o' }));
+  assert.deepEqual(opsOf(recipe), [[], crossing, [], []]);
+  assert.equal(metadata.effects.burst.operations, crossing.length);
+});
+
 test('reviewing large sparse effects checks the complete atlas at its requested scale', () => {
   const effect = { frames: 14, emitters: [{ at: [3, 4], burst: 1, life: 1, shapes: ['dot'] }] };
   const source = effects(effect, { width: 320, height: 320, effects: { first: effect, second: effect }, sheet: { scale: 3 } });
