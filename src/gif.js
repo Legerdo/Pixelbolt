@@ -145,7 +145,15 @@ function writeFrames(indexed, width, height, { loops, scale = 1 }, all, shared, 
   for (const [position, frame] of indexed.entries()) {
     const { colors, indices, transparent } = frame, offset = transparent ? 1 : 0, next = indexed[(position + 1) % indexed.length];
     // Frame indices become table indices: the shared table's, or the frame's own with transparency first.
-    if (shared) { for (const [index, color] of colors.entries()) lookup[index + offset] = all.get(color) + (transparency ? 1 : 0); if (transparent) lookup[0] = 0; }
+    let sameIndices = true;
+    if (shared) {
+      for (const [index, color] of colors.entries()) {
+        const at = index + offset;
+        lookup[at] = all.get(color) + (transparency ? 1 : 0);
+        if (lookup[at] !== at) sameIndices = false;
+      }
+      if (transparent) lookup[0] = 0;
+    }
     else for (let index = 0; index < 256; index++) lookup[index] = index;
     let left = width, top = height, right = -1, bottom = -1, clears = false, count = 0;
     for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) {
@@ -168,15 +176,20 @@ function writeFrames(indexed, width, height, { loops, scale = 1 }, all, shared, 
     const naming = (clears || (!position && transparency)) && keep >= 0;
     const w = (right - left + 1) * scale, h = (bottom - top + 1) * scale;
     const encode = keeping => {
-      const local = shared ? null : table(colors, offset, (keeping || naming) && !transparent ? 1 : 0), minimum = Math.max(2, (local ?? globalTable).bits), out = new Uint8Array(w * h);
-      for (let y = top; y <= bottom; y++) {
-        const row = (y - top) * scale * w;
-        for (let x = left, i = y * width + left, at = row; x <= right; x++, i++, at += scale) {
-          const value = keeping && !changed[i] ? keep : lookup[indices[i]];
-          if (scale === 1) out[at] = value;
-          else out.fill(value, at, at + scale);
+      const local = shared ? null : table(colors, offset, (keeping || naming) && !transparent ? 1 : 0), minimum = Math.max(2, (local ?? globalTable).bits);
+      // Complete rows already in the GIF palette can go directly to the compressor.
+      const wholeRows = !keeping && sameIndices && scale === 1 && w === width;
+      const out = wholeRows ? indices.subarray(top * width, (bottom + 1) * width) : new Uint8Array(w * h);
+      if (!wholeRows) {
+        for (let y = top; y <= bottom; y++) {
+          const row = (y - top) * scale * w;
+          for (let x = left, i = y * width + left, at = row; x <= right; x++, i++, at += scale) {
+            const value = keeping && !changed[i] ? keep : lookup[indices[i]];
+            if (scale === 1) out[at] = value;
+            else out.fill(value, at, at + scale);
+          }
+          for (let copy = 1; copy < scale; copy++) out.copyWithin(row + copy * w, row, row + w);
         }
-        for (let copy = 1; copy < scale; copy++) out.copyWithin(row + copy * w, row, row + w);
       }
       const packed = compress(out, minimum, state);
       return { local, minimum, packed, size: packed.length + (local ? local.bytes.length : 0), transparent: keeping || transparent };

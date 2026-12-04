@@ -27,7 +27,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 - Frame PNGs in a sprite bundle share their temporary scanline buffer and keep independent encoded bytes.
 - Looking up a named source preset reads only files that can supply that name. Ambiguous names and suggestions still use the full listing.
 - Terrain fill and edge noise reuse the seeded lattice points and smoothstep weights for each tile.
-- Transparent GIF frames skip a second compression when every unchanged pixel already uses the transparent index.
+- Transparent GIF frames skip a second compression when every unchanged pixel already uses the transparent index. GIF export reuses full-width indexed rows when the output palette matches.
 - Large FX frame reviews read their stored pixel spans directly for light, edges, residue and loop seams.
 - FX shape cleanup reuses its 32-bit working grid across frames.
 - Preset discovery reads up to eight plain recipes at once and returns them in directory sort order.

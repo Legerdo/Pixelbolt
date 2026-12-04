@@ -88,6 +88,7 @@ When you add a module, give it one line in the map and its notes here.
 - `src/tar.js` reads regular files from a tar buffer for scene exports and the portable Studio packager. Each entry retains its stored name, mode and exact bytes. Run the scene export and packaging checks after changes.
 - `src/gif.js`: browser-compatible GIF89a export for sharing, used by the CLI, MCP and studio.
   Exact colours only: it never quantizes or dithers, and reports what GIF cannot keep (partial alpha, sub-10 ms timing) instead of hiding it.
+  At native scale, the compressor reads complete rows directly when their indices already match the output palette.
   The LZW lookup grows to the code and palette range of the frame being encoded. Dictionary resets retain their original positions in the encoded byte stream.
   `framesGIF` writes frames made elsewhere at a frame rate, with a colour table per frame when the loop needs more than 256 colours.
 - `src/godot.js`: browser-compatible Godot 4 `SpriteFrames`, `CanvasTexture` (a lit scene asset's colour pass with its normal pass flipped to +Y up) and, for tile sets (autotile frames found by `autotileFrames` in `src/autotile.js`, and frames with a `tile` field: weight, collision, terrain), `TileSet` resources (`.tres`) written from atlas metadata, one atlas source per sheet and one terrain set per terrain, laid out as Godot 4.5+ saves them; the bundle, MCP `saveAs` and scene exports (one TileSet over every tile-set asset) use it.
