@@ -396,6 +396,21 @@ test('faceted stacks keep the insertion order of glass hits at equal depths', ()
   }
 });
 
+test('layered stack rows preserve individual UTF-16 palette codes and trimmed offsets', () => {
+  const alpha = new Uint8Array(65536);
+  for (const key of [0x0100, 0xd800, 0xdc00]) alpha[key] = 255;
+  alpha[0xfffe] = 128;
+  const fragments = stackFragments(4, 2, alpha);
+  fragments.add(1, 0, 0xd800);
+  fragments.add(2, 0, 0xdc00);
+  fragments.add(6, 0, 0x0100);
+  fragments.add(6, 1, 0xfffe);
+  assert.deepEqual(fragments.ops({}), [
+    { op: 'grid', rows: ['.\ud800\udc00.', '..\u0100.'] },
+    { op: 'grid', x: 2, y: 1, rows: ['\ufffe'] }
+  ]);
+});
+
 test('two crossing faces swap visibility with depth and a triangulated glass square owns its diagonal once', () => {
   const panel=[[0,1,0],[4,1,0],[4,1,4],[0,1,4]];
   const base={...block,palette:{g:'#bb66dd80',m:'#184866'},slices:[['....','....','....']],

@@ -274,7 +274,7 @@ export function stackFragments(width, height, alpha) {
       if (budget.gridCells > 16777216) fail('stack.facets', 'layered grids exceed 16 million cells; reduce resolution or heading count');
       const grid = Array.from({ length: l.bottom - l.top + 1 }, () => new Uint16Array(l.right - l.left + 1).fill(46));
       for (const [x, y, ink] of l.points) grid[y - l.top][x - l.left] = ink;
-      return { op: 'grid', ...(l.left && { x: l.left }), ...(l.top && { y: l.top }), rows: grid.map(row => String.fromCharCode(...row)) };
+      return { op: 'grid', ...(l.left && { x: l.left }), ...(l.top && { y: l.top }), rows: grid.map(row => String.fromCharCode.apply(null, row)) };
     });
   }
   return { add, ops };
