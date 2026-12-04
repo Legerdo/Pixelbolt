@@ -173,6 +173,16 @@ test('ramps tone a box by its faces under one light, and a stack without them is
   assert.equal(painted.join('').split('l').length, rows.join('').split('l').length);
 });
 
+test('depth paint keeps curved lighting where it carves an initially filled box', () => {
+  const source = {
+    format: 'pixelforge-stack', version: 1, name: 'carved', palette: { ...shaded.palette, x: '#00000000' }, ramps: shaded.ramps,
+    slices: Array.from({ length: 3 }, () => Array(3).fill('www')), projection: 'iso', cell: 2, headings: [0],
+    paint: [{ face: 'north', at: [0, 0], rows: ['x.x'], depth: 1 }]
+  };
+  const rows = compileStack(source).recipe.frames[0].ops[0].rows;
+  assert.equal(rows[4], 'wwwlllllldd.');
+});
+
 test('the light stays with the camera through a turn unless lightTurns fixes it to the model', () => {
   const facing = source => compileStack({ ...shaded, ...source }).recipe.frames.map(frame => frame.ops[0].rows.map(runs).findLast(run => run));
   // Oblique: the side that faces the viewer is the south one at 0 and the north one at 180.

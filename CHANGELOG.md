@@ -6,7 +6,7 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
-- Faceted sprite stacks sort short lists of depth samples in place when drawing glass and overlapping surfaces.
+- Faceted sprite stacks sort short lists of depth samples in place when drawing glass and overlapping surfaces. Solid voxel boxes use the lighting table for each face.
 
 - Live territory hit callbacks again receive the clipped polygon’s reference face and edge.
 

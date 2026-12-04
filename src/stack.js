@@ -111,7 +111,9 @@ function readTones(source, alpha) {
     return tables.get(steps);
   }
   return (model, grounded = true) => {
-    const round = surfaceNormals(model, grounded);
+    // On a filled box at least two voxels thick, each exposed face continues along both axes of its plane.
+    const box = model.width > 1 && model.height > 1 && model.levels > 1 && !model.cells.includes(0);
+    const round = box ? null : surfaceNormals(model, grounded);
     // `turn` takes a direction in a part's own space to the stack's, as its socket has turned it.
     return Object.assign(shader, { fixed: ([nx, ny, nz], most) => moved(Math.max(-most, Math.min(most, stepsOf(nx * x + ny * y + nz * z)))) });
     function shader(angle, turn = null) {
@@ -119,6 +121,7 @@ function readTones(source, alpha) {
       const lit = n => { const [nx, ny, nz] = turn ? turn(n) : n; return tone((c * nx - s * ny) * x + (s * nx + c * ny) * y + nz * z); };
       // The roof, then west, east, north, south and the underside, each by how far it leans to the light as the camera sees it.
       const flat = normals.map(lit);
+      if (!round) return (index, face) => flat[face + 1];
       return (index, face) => {
         const n = round(index, face + 1);
         return n ? lit(n) : flat[face + 1];
