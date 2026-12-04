@@ -105,6 +105,27 @@ export function canvasPNGEncoder(width, height) {
     return png(ihdr, compressScanlines(lines, stride));
   };
 }
+// Beyond one deflate window, bands of at least five identical rows always select Up for repeated
+// nonzero rows. The transparent canvas starts clear, so repeated rows need only a filter byte.
+export function enlargedRowPNGEncoder(width, height) {
+  const stride = width * 4 + 1, lines = Buffer.alloc(stride * height), empty = Buffer.alloc(width * 4), ihdr = header(width, height);
+  return draw => {
+    lines.fill(0);
+    let previous = -1;
+    draw(lines, stride, (row, first, rows) => {
+      if (empty.compare(row, 0, row.length, 0, row.length) === 0) { previous = -1; return; }
+      const top = Math.floor(first / stride), end = top + rows;
+      let y = top;
+      if (previous < 0 || lines.compare(row, 0, row.length, previous, previous + row.length) !== 0) {
+        lines.set(row, first);
+        previous = first;
+        y++;
+      }
+      for (; y < end; y++) lines[y * stride] = 2;
+    });
+    return png(ihdr, deflateSync(lines, { level: 6 }));
+  };
+}
 // Place a fine body frame directly into the PNG scanlines. The body renderer leaves transparent pixels black.
 function placedScanlines(data, sourceWidth, sourceHeight, place, spare) {
   const { width, height, x, y } = place;

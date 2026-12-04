@@ -49,6 +49,24 @@ test('equal pictures at separate powder steps own independent PNG bytes', () => 
   }
 });
 
+test('enlarged powder PNGs match the recipe through equal rows, clear gaps and cropped margins', () => {
+  const source = { ...sandboxSource(20, 18, [
+    { material: 'stone', rect: [1, 2, 12, 3] },
+    { material: 'sand', rect: [5, 8, 4, 2] },
+    { material: 'stone', rect: [2, 15, 16, 3] }
+  ]), name: 'bands', clips: { fall: { frames: 4, every: 1, duration: 40 } } };
+  const recipe = renderProject(compilePowder(source).recipe);
+  assert.ok(!same(recipe.frames[0].data, recipe.frames[3].data));
+  // The clear vertical margins are zero, six or two pixels. Cover also clips the first and last bands.
+  for (const placement of [{}, { size: [128, 120] }, { size: [128, 112] }, { size: [118, 105], fit: 'cover' }]) {
+    const options = { fps: 25, scale: 6, ...placement };
+    const expected = pngs(createSequence(recipe, options).files);
+    for (const stream of [false, true]) {
+      assert.deepEqual(pngs(createPowderSequence(source, options, { stream }).files), expected);
+    }
+  }
+});
+
 test('a falling-sand clip stepped for video frames shows the frames its recipe draws, whatever the options', async () => {
   for (const preset of ['quarry-blast', 'rain-on-fire']) {
     const source = await example(preset), recipe = renderProject(compilePowder(source).recipe);

@@ -6,7 +6,7 @@ import { parseColor, fillColor, fail, stillsHaveNoAnimation } from './core.js';
 import { renderScene, SCENE_SIDE, SCENE_AREA } from './scene.js';
 import { bodiesFrames } from './bodies.js';
 import { powderFrames } from './powder.js';
-import { asyncPlacedPNGEncoder, canvasPNGEncoder, encodePlacedPNG } from './png.js';
+import { asyncPlacedPNGEncoder, canvasPNGEncoder, enlargedRowPNGEncoder, encodePlacedPNG } from './png.js';
 import { parseFrameRate } from './frame-rate.js';
 export { parseFrameRate, frameGrid } from './frame-rate.js';
 
@@ -87,7 +87,7 @@ export function placeSprite(width, height, { size, scale, fit = 'contain', align
 }
 // Enlarge the sprite into the PNG scanlines, preserving the filter byte before each row.
 // Parts of the sprite that fall outside the canvas are left out.
-function drawCanvas(pixels, width, place, background, out, stride, fine) {
+function drawCanvas(pixels, width, place, background, out, stride, fine, writeRows) {
   const s = place.scale;
   if (background) {
     // Repeat the complete first row, including the filter byte in front of its pixels.
@@ -128,7 +128,8 @@ function drawCanvas(pixels, width, place, background, out, stride, fine) {
       }
       x += columns;
     }
-    for (let i = 0; i < rows; i++) out.set(row, first + i * stride);
+    if (writeRows) writeRows(row, first, rows);
+    else for (let i = 0; i < rows; i++) out.set(row, first + i * stride);
     y += rows;
   }
 }
@@ -148,12 +149,16 @@ function build(name, sourceWidth, sourceHeight, count, imageAt, options, describ
   const digits = Math.max(4, String(count).length), pattern = `${name}_%0${digits}d.png`, files = new Map(), encoded = new Map();
   const fileOf = frame => `${name}_${String(frame + 1).padStart(digits, '0')}.png`, made = { different: 0, last: null };
   const drawn = fine > 1 ? { ...place, scale: place.scale / fine } : place;
+  const bottom = place.height - place.y - place.spriteHeight;
+  // With bands this tall the PNG filter sees runs of at least five identical rows, including the clear margins.
+  const enlarged = describe.source === 'powder' && !background && place.scale >= 5 &&
+    (place.y === 0 || place.y >= 5) && (bottom === 0 || bottom >= 5) && (place.width * 4 + 1) * place.height > 32768;
   let canvas;
   let png = fine > 1 && drawn.scale === 1 && !background
     ? source => encodePlacedPNG(source, sourceWidth * fine, sourceHeight * fine, drawn)
     : source => {
-      canvas ??= canvasPNGEncoder(place.width, place.height);
-      return canvas((lines, stride) => drawCanvas(source, sourceWidth * fine, drawn, background, lines, stride, fine));
+      canvas ??= enlarged ? enlargedRowPNGEncoder(place.width, place.height) : canvasPNGEncoder(place.width, place.height);
+      return canvas((lines, stride, writeRows) => drawCanvas(source, sourceWidth * fine, drawn, background, lines, stride, fine, writeRows));
     };
   if (overlap) png = asyncPlacedPNGEncoder(sourceWidth * fine, sourceHeight * fine, drawn);
   let encode = pixels => png(pixels());
