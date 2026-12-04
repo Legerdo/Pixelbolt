@@ -6,6 +6,8 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Body matches and video frames reuse numeric contact-point keys for warm starts between ordinary body pairs.
+
 - Falling sand skips thermal updates for unlit cells while their material and temperature rule out phase changes, ignition, heating, lifetime and emission events.
 
 - Dense body piles store contact points and velocities in binary64 arrays during the repeated contact solves for recipes and video frames.
