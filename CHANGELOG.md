@@ -6,6 +6,8 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Dense body piles store contact points and velocities in binary64 arrays during the repeated contact solves for recipes and video frames.
+
 - Particle trails with both endpoints on the canvas emit their line directly. Clipped trails visit their visible pixels in travel order.
 
 - Faceted sprite stacks sort short depth lists in place and write layered rows directly from their UTF-16 palette codes. Solid voxel boxes use the lighting table for each face.

@@ -769,7 +769,7 @@ export function createBodyWorld(effect, context) {
 export function createPrivateBodyWorld(effect, context) {
   return bodyWorld(effect, context, true);
 }
-function bodyWorld(effect, context, privateIndices) {
+function bodyWorld(effect, context, privateIndices, packPoints = false) {
   const { width, height } = context, { substeps, iterations, gravity } = effect, dt = 1 / substeps, invDt = substeps;
   let world = traceObstacles(effect, width, height);
   const bodies = effect.bodies.map((b, index) => ({
@@ -1099,6 +1099,88 @@ function bodyWorld(effect, context, privateIndices) {
     }
   };
 
+  // Thousands of contacts make the packed point fields worthwhile across velocity iterations.
+  // The two passes over each contact still run in normal-then-tangent order.
+  const RA_X = 0, RA_Y = 1, RB_X = 2, RB_Y = 3, NORMAL_MASS = 4, TANGENT_MASS = 5;
+  const BIASED = 6, RELAXED = 7, NORMAL = 8, TANGENT = 9, MOST = 10, STRIDE = 11;
+  let pointCapacity = 0, points, bodySpeeds = new Float64Array(0);
+  const preparePackedContacts = contacts => {
+    let count = 0;
+    const moves = new Uint8Array(bodies.length);
+    for (const contact of contacts) {
+      count += contact.points.length;
+      if (contact.ma || contact.ia) moves[contact.a.index] = 1;
+      if (contact.mb || contact.ib) moves[contact.b.index] = 1;
+    }
+    if (bodySpeeds.length < 3 * bodies.length) bodySpeeds = new Float64Array(3 * bodies.length);
+    if (count > pointCapacity) {
+      pointCapacity = count + Math.ceil(count / 8);
+      points = new Float64Array(STRIDE * pointCapacity);
+    }
+    let at = 0;
+    for (const contact of contacts) for (const p of contact.points) {
+      points[at + RA_X] = p.rax; points[at + RA_Y] = p.ray; points[at + RB_X] = p.rbx; points[at + RB_Y] = p.rby;
+      points[at + NORMAL_MASS] = p.normalMass; points[at + TANGENT_MASS] = p.tangentMass;
+      points[at + RELAXED] = p.sep > 0 ? p.sep * invDt : 0;
+      points[at + BIASED] = p.sep > 0 || contact.soft ? points[at + RELAXED] : Math.max(BIAS * Math.min(0, p.sep + SLOP) * invDt, -MAX_PUSH);
+      points[at + NORMAL] = p.normal; points[at + TANGENT] = p.tangent; points[at + MOST] = p.most;
+      at += STRIDE;
+    }
+    return (bias, passes) => {
+      const target = bias ? BIASED : RELAXED;
+      // Each contact sees the previous contact's writes. The position step may change speeds between solves.
+      for (const body of bodies) {
+        const at = 3 * body.index;
+        bodySpeeds[at] = body.vx; bodySpeeds[at + 1] = body.vy; bodySpeeds[at + 2] = body.w;
+      }
+      for (let pass = 0; pass < passes; pass++) {
+        let first = 0;
+        for (const contact of contacts) {
+          const { a, b, ma, ia, mb, ib, nx, ny, friction, move } = contact;
+          const end = first + STRIDE * contact.points.length;
+          const ai = 3 * a.index, bi = b ? 3 * b.index : -1;
+          let avx = bodySpeeds[ai], avy = bodySpeeds[ai + 1], aw = bodySpeeds[ai + 2];
+          let bvx = b ? bodySpeeds[bi] : move ? move[0] : 0;
+          let bvy = b ? bodySpeeds[bi + 1] : move ? move[1] : 0, bw = b ? bodySpeeds[bi + 2] : 0;
+          for (let axis = 0; axis < 2; axis++) {
+            const x = axis === 0 ? nx : ny, y = axis === 0 ? ny : -nx;
+            for (let i = first; i < end; i += STRIDE) {
+              const ax = avx - aw * points[i + RA_Y], ay = avy + aw * points[i + RA_X];
+              const bx = b ? bvx - bw * points[i + RB_Y] : bvx, by = b ? bvy + bw * points[i + RB_X] : bvy;
+              const along = (bx - ax) * x + (by - ay) * y;
+              let impulse;
+              if (axis === 0) {
+                const old = points[i + NORMAL], next = Math.max(old - points[i + NORMAL_MASS] * (along + points[i + target]), 0);
+                points[i + NORMAL] = next; points[i + MOST] = Math.max(points[i + MOST], next);
+                impulse = next - old;
+              } else {
+                const limit = friction * points[i + NORMAL], old = points[i + TANGENT];
+                const next = Math.max(-limit, Math.min(limit, old - points[i + TANGENT_MASS] * along));
+                points[i + TANGENT] = next; impulse = next - old;
+              }
+              const px = x * impulse, py = y * impulse;
+              if (ma || ia) { avx -= ma * px; avy -= ma * py; aw -= ia * (points[i + RA_X] * py - points[i + RA_Y] * px); }
+              if (mb || ib) { bvx += mb * px; bvy += mb * py; bw += ib * (points[i + RB_X] * py - points[i + RB_Y] * px); }
+            }
+          }
+          if (ma || ia) { bodySpeeds[ai] = avx; bodySpeeds[ai + 1] = avy; bodySpeeds[ai + 2] = aw; }
+          if (mb || ib) { bodySpeeds[bi] = bvx; bodySpeeds[bi + 1] = bvy; bodySpeeds[bi + 2] = bw; }
+          first = end;
+        }
+      }
+      for (const body of bodies) if (moves[body.index]) {
+        const at = 3 * body.index;
+        body.vx = bodySpeeds[at]; body.vy = bodySpeeds[at + 1]; body.w = bodySpeeds[at + 2];
+      }
+      // The position step reads body velocities. Only restitution and warm starts need the point impulses.
+      if (bias) return;
+      let i = 0;
+      for (const contact of contacts) for (const p of contact.points) {
+        p.normal = points[i + NORMAL]; p.tangent = points[i + TANGENT]; p.most = points[i + MOST]; i += STRIDE;
+      }
+    };
+  };
+
   // Restitution on a contact's two points at once (a 2 × 2 block), so both leave at their bounce together; false where
   // the block's answer would pull rather than push.
   const bounceBoth = contact => {
@@ -1299,7 +1381,9 @@ function bodyWorld(effect, context, privateIndices) {
       apply(contact, point, nx * point.normal + ny * point.tangent, ny * point.normal - nx * point.tangent);
     }
     resetJoints(joints);
-    for (let k = 0; k < iterations; k++) { solve(contacts, true); solveJoints(joints, dt, 1); }
+    const packed = packPoints && contacts.length >= 4096 && iterations >= 4 && !joints.length ? preparePackedContacts(contacts) : null;
+    if (packed) packed(true, iterations);
+    else for (let k = 0; k < iterations; k++) { solve(contacts, true); solveJoints(joints, dt, 1); }
     // A pull travels along a chain one joint a pass, so a rope of many links gets as many more passes as its longest
     // chain has links: without them each link stays a little stretched and a rope of 64 hangs half as long again.
     if (chain) solveJoints(joints, dt, chain);
@@ -1318,7 +1402,9 @@ function bodyWorld(effect, context, privateIndices) {
     // Joints correct the drift a velocity solve leaves, then their bodies are placed again for contacts and drawing.
     if (joints.length) { correctJoints(joints); for (const b of bodies) if (!b.gone) place(b); }
     // Relax: the push out of overlaps leaves no velocity behind.
-    for (let k = 0; k < Math.max(1, iterations >> 1); k++) solve(contacts, false);
+    const relaxPasses = Math.max(1, iterations >> 1);
+    if (packed) packed(false, relaxPasses);
+    else for (let k = 0; k < relaxPasses; k++) solve(contacts, false);
     // Restitution, from the approach speed before the solve, on points that pushed. An approach slower than `impact`
     // doesn't bounce, so a dropped ball settles; a body with a held speed bounces at any approach (it slid along a wall
     // it met at a glance, kept there for hundreds of frames by its held speed). A contact's two points that both bounce
@@ -1500,7 +1586,7 @@ function bodyWorld(effect, context, privateIndices) {
 const copiesOf = (world, effect) => world.bodies.length - effect.bodies.length - world.stats.broken.reduce((sum, entry) => sum + entry.pieces, 0);
 const clothFigures = cloths => cloths.length ? { cloths: cloths.map((cloth, index) => ({ name: cloth.definition.name ?? `cloth-${index}`, tears: cloth.tears, rest: cloth.rest })) } : {};
 function simulate(effect, context) {
-  const world = createPrivateBodyWorld(effect, context), drawn = [], loop = effect.loop ? world.settle() : null;
+  const world = bodyWorld(effect, context, true, true), drawn = [], loop = effect.loop ? world.settle() : null;
   for (let f = 0; f < effect.frames; f++) { world.advance(f); drawn.push(drawFrame(world, context.width, context.height, context, f, effect.hud)); }
   if (world.cloths.length) world.stats.cloths = clothFigures(world.cloths).cloths;
   return { drawn, stats: world.stats, turf: world.turf, steps: ((loop ? loop.warmed : 0) + effect.frames - 1) * effect.substeps, copies: copiesOf(world, effect), loop };
@@ -2414,7 +2500,7 @@ export function bodiesFrames(source, effectName, { scale = 1 } = {}) {
   const needs = work(effect, { width, height, n, symbols });
   if (needs > MATCH_WORK) fail(path, `the match needs about ${Math.round(needs / 1e6)} million updates, more than ${MATCH_WORK / 1e6} million; lower frames, substeps, iterations, the number or size of the bodies, the obstacle faces near them (a checkerboard has one on every pixel edge) or subpixels`);
   // The world gets the symbols too: a symbol body that breaks cuts its picture into the pieces.
-  const context = { width, height, symbols, subpixels: n }, world = createPrivateBodyWorld(effect, context);
+  const context = { width, height, symbols, subpixels: n }, world = bodyWorld(effect, context, true, true);
   const loop = effect.loop ? world.settle() : null;
   let at = -1, image = null;
   const fine = k > 1 ? new Uint16Array(width * n * k * height * n * k) : null;

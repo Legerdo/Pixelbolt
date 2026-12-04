@@ -280,6 +280,27 @@ test('bodies drawn finer than the world hold still while they bob or rock, keep 
   for (let f = 0; f < 8; f++) assert.equal(turned[f], JSON.stringify(crate(3, 4.5).draw(16, 12, 4.5 * f)), `frame ${f} is drawn at exactly its angle, as a body first drawn there is`);
 });
 
+test('compiled and streamed dense piles follow the live contact solver', () => {
+  const effect = { frames: 3, substeps: 1, iterations: 4, gravity: [0, 0.25], bodies: [
+    { name: 'box', shape: 'box', size: [6, 5], at: [20, 12], angle: 20, velocity: [0.25, -0.5],
+      grid: { count: [8, 8], step: [0.25, 0.25] }, fill: 'w' },
+    { name: 'ball', shape: 'circle', radius: 3, at: [20, 13], velocity: [-1, 0.5],
+      grid: { count: [8, 4], step: [0.25, 0.25] }, fill: 'r' }
+  ] };
+  const source = scene(effect), context = { width: source.width, height: source.height, palette, symbols: {} };
+  const bodies = readBodies(effect.bodies, 'bodies', context);
+  const live = createBodyWorld({ ...effect, bodies, walls: {}, obstacles: [] }, context);
+  const { recipe, metadata } = compileBodies(source);
+  const sheet = renderProject(recipe), stream = bodiesFrames(source);
+  for (let frame = 0; frame < effect.frames; frame++) {
+    live.advance(frame);
+    assert.deepEqual(stream.image(frame), sheet.frames[frame].data);
+    assert.deepEqual(stream.figures().paths, live.stats.paths);
+  }
+  assert.deepEqual(metadata.effects.e.paths, live.stats.paths);
+  assert.equal(metadata.effects.e.hits, live.stats.hits);
+});
+
 test('a live body reads a changing box edge as each collision bin is visited', () => {
   const context = { width: 48, height: 36, palette, symbols: {} };
   const definitions = [
