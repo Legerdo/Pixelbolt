@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { compileStack, prepareStack, stackSide } from '../src/stack.js';
 import { prepareScene, renderScene } from '../src/scene.js';
 import { createSceneBundle } from '../src/scene-export.js';
+import { stackFragments } from '../src/stack-facets.js';
 import { stackPaths } from '../src/stack-paths.js';
 import { cosDeg, sinDeg } from '../src/craft.js';
 
@@ -371,6 +372,18 @@ test('socket-mounted faces have crisp shared edges, true alpha and stable projec
   const bad=[{facets:[{...face,socket:'absent'}]},{facets:[{...face,color:'missing'}]},
     {sockets:{lift:{at:[0,1],keys:[]}}},{sockets:{lift:{at:[0,0,0],keys:[{heading:30},{heading:10}]}}}];
   for(const patch of bad) assert.throws(()=>prepareStack({...source,...patch}),/stack\./);
+});
+
+test('faceted stacks keep the insertion order of glass hits at equal depths', () => {
+  const depths = [4, 1, 4, 0, 2, 3, -1, 3, 1, -2, 1, 0, 4];
+  const alpha = new Uint8Array(256).fill(127), fragments = stackFragments(1, 1, alpha);
+  const keys = 'abcdefghijklm';
+  for (let i = 0; i < depths.length; i++) {
+    fragments.add(0, depths[i], keys.charCodeAt(i));
+    // After every addition, reading the layers must leave the next equal-depth overlay on top.
+    const expected = [...keys.slice(0, i + 1)].sort((a, b) => depths[keys.indexOf(a)] - depths[keys.indexOf(b)]);
+    assert.deepEqual(fragments.ops({}).map(op => op.rows[0]), expected);
+  }
 });
 
 test('two crossing faces swap visibility with depth and a triangulated glass square owns its diagonal once', () => {

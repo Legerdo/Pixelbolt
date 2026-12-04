@@ -110,11 +110,11 @@ export function compilerCases(read = resolvedExample) {
     }
   })));
   // Keep individual profiles for costly shipped jobs hidden by the serial total. This set includes the
-  // contact-heavy broad phase, burning powder, joints and moving voxel parts at every heading.
+  // contact-heavy broad phase, burning powder, joints, moving voxel parts and layered glass at every heading.
   for (const [area, file] of [
     ['bodies', 'blade-bloom.bodies.json'], ['bodies', 'crate-smash.bodies.json'], ['bodies', 'rope-bridge.bodies.json'],
     ['powder', 'stilt-hut.powder.json'], ['powder', 'quarry-blast.powder.json'],
-    ['stack', 'copper-rally.stack.json'], ['fx', 'fire-spells.fx.json']
+    ['stack', 'copper-rally.stack.json'], ['stack', 'lodekeeper-faceted.stack.json'], ['fx', 'fire-spells.fx.json']
   ]) cases.push({
     id: area + '/' + file.split('.')[0], area, size: 'shipped', what: 'compile ' + file, sourceFiles: [file],
     setup: async load => {

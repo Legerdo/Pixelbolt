@@ -6,6 +6,8 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Faceted sprite stacks sort short lists of depth samples in place when drawing glass and overlapping surfaces.
+
 - Live territory hit callbacks again receive the clipped polygon’s reference face and edge.
 
 - Rendering a frame or layer reuses the list of allowed fields across its drawing operations.
