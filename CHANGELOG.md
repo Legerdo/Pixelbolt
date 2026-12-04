@@ -6,6 +6,8 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ### Performance
 
+- Body matches collect first-frame overlap warnings in contact order, with one lookup per penetrating contact.
+
 - Body matches and video frames reuse numeric contact-point keys for warm starts between ordinary body pairs.
 
 - Falling sand skips thermal updates for unlit cells while their material and temperature rule out phase changes, ignition, heating, lifetime and emission events.

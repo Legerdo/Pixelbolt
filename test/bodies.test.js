@@ -61,6 +61,17 @@ test('bodies sources are read strictly, with paths and the fix in each message',
   assert.match(warned.warnings.join('\n'), /starts inside/);
 });
 
+test('initial overlap warnings keep first contact order and report wall overlaps once per body', () => {
+  const bodies = [[0, 0], [1, 0], [0, 1]].map(at => ({ shape: 'box', size: [6, 6], at, fill: 'w' }));
+  const value = compileBodies(scene({ frames: 1, gravity: [0, 0], walls: ['top', 'left'], bodies }));
+  const body = i => `bodies.effects.e.bodies[${i}]`;
+  const wall = 'an obstacle or wall';
+  const pairs = [[0, body(1)], [0, body(2)], [1, body(2)], [0, wall], [1, wall], [2, wall]];
+  const expected = pairs.map(([a, b]) => `${body(a)} starts inside ${b}; they push apart on the first frame. Move it clear`);
+  assert.deepEqual(value.warnings, expected);
+  assert.deepEqual(value.metadata.effects.e.warnings, expected);
+});
+
 test('a ball with bounce 1 keeps its height, one with bounce 0 lands dead, and a damped one comes to rest', () => {
   const ball = (bounce, name) => ({ name, shape: 'circle', radius: 2, at: [name === 'dead' ? 8 : name === 'half' ? 20 : 32, 6], bounce, fill: 'k' });
   const { effect } = run(scene({ frames: 200, walls: ['bottom'], bodies: [ball(1, 'elastic'), ball(0, 'dead'), ball(0.6, 'half')] }));
