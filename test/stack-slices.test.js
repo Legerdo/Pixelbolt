@@ -153,12 +153,13 @@ test('drawStack stacks the slices at any heading: at a quarter turn the picture 
   const source = { ...stack, slices: shapes[1], resolution: 3, squash: 1 }, { recipe } = compileStackSlices(source), sheet = sheetOf(recipe);
   // Each slice is drawn once for every pixel it rises and once more at its top, so the sides are solid.
   const big = softCanvas(48, 44);
-  drawStack(big, sheet, 20, 30, { scale: 3 });
+  assert.equal(drawStack(big, sheet, 20, 30, { scale: 3 }), undefined);
   assert.equal(big.draws, 3 * 4);
   // Between quarter turns it is a turned picture of the same stack: as many pixels, within a tenth.
   const count = context => { let n = 0; for (let i = 3; i < context.data.length; i += 4) if (context.data[i]) n++; return n; };
   const turned = softCanvas(48, 44);
-  drawStack(turned, sheet, 20, 30, { scale: 3, heading: 30 });
+  assert.deepEqual(drawStack(turned, sheet, 20, 30, { scale: 3, heading: 30 }),
+    { code: 'mixed-size', count: 1, x: 20, y: 30, animation: 'slices' });
   assert.ok(Math.abs(count(turned) - count(big)) < count(big) / 10, `${count(turned)} pixels turned, ${count(big)} unturned`);
   // A rise other than the scale stretches the stack: the ground stays, and the top slice's one cell is two pixels
   // higher for each of the three slices under its roof.

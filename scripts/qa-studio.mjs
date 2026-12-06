@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readZip } from './build-studio.mjs';
 import { walkPlayground } from './qa-playground.mjs';
+import { checkCanvasGrid } from './qa-pixel-grid.mjs';
 import { FLUID_PRESETS } from '../studio/fluid-controls.js';
 import { EFFECT_PRESETS } from '../studio/effects-controls.js';
 import { POWDER_SCENES, POWDER_TOOLS, SANDBOX_SOURCE, pixelDigest, readReplayLink, replayLink } from '../studio/powder-controls.js';
@@ -1635,6 +1636,8 @@ try {
     } finally { await page.close(); await studio.page('Page.bringToFront'); }
   });
 
+  await check('Studio screen pixels form whole blocks at whole and fractional display ratios',
+    () => checkCanvasGrid(openPage, origin + '/', ready));
   console.log('Playground');
   await walkPlayground({ check, openPage, root, app: options.app, origins });
 

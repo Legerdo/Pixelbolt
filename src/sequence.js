@@ -263,7 +263,7 @@ function common(options, allowed) {
 }
 
 // One animation of a rendered project as a sequence: { info, files }, where files maps names to bytes.
-export function createSequence(project, options = {}) {
+export function createSequence(project, options = {}, pitchNote) {
   const rate = common(options, KEYS), names = Object.keys(project.animations), animation = options.animation ?? names[0];
   if (project.stills || project.stillTiles) fail('sequence', stillsHaveNoAnimation('make video frames of', project.stillTiles));
   if (!Object.hasOwn(project.animations, animation)) fail('sequence.animation', `no animation named "${animation}"; choose one of: ${names.join(', ')}`);
@@ -271,6 +271,8 @@ export function createSequence(project, options = {}) {
   const plan = planSequence(frames.map(frame => frame.duration), { fps: rate, loop: sequence.loop, loops: options.loops ?? 1, seconds: options.seconds, step: options.step ?? 1 });
   const built = build(`${project.name}-${animation}`, project.width, project.height, plan.count, frame => ({ key: sequence.frames[plan.poses[frame]], pixels: () => frames[plan.poses[frame]].data }), { ...options, rate, palette: project.palette }, { source: 'recipe', recipe: project.name, animation });
   const timing = plan.timing.map(entry => ({ pose: frames[entry.pose].name, frames: entry.frames, wanted: entry.wanted, got: entry.got })), notes = [];
+  const pitch = pitchNote?.([...new Set(plan.poses)].map(i => frames[i]));
+  if (pitch) notes.push(pitch);
   const missing = timing.filter(entry => entry.frames === 0), moved = timing.filter(entry => entry.frames > 0 && entry.got !== entry.wanted);
   if (missing.length) notes.push(`${missing.length} pose${missing.length === 1 ? ' is' : 's are'} shorter than one video frame (${Math.round(plan.frameMs * 100) / 100} ms) and never shown: ${missing.slice(0, 8).map(entry => `${entry.pose} (${entry.wanted} ms)`).join(', ')}${missing.length > 8 ? ', …' : ''}.`);
   if (moved.length) notes.push(`${moved.length} of ${timing.length} poses changed length to fit whole video frames: ${moved.slice(0, 8).map(entry => `${entry.pose} ${entry.wanted}→${entry.got} ms`).join(', ')}${moved.length > 8 ? ', …' : ''}.`);
@@ -368,6 +370,7 @@ function bodiesSequence(source, options, { budget = Infinity, stream = false, co
   const built = build(`${match.name}-${match.effect}`, sized[0], sized[1], plan.count, frame => { const pose = plan.poses[frame]; return { key: pose, pixels: () => picture(pose) }; }, { ...options, rate, palette: match.palette }, { source: 'bodies', bodies: match.name, effect: match.effect }, streamed || deferred, fine, deferred);
   if (fine > 1) built.info.placement.drawn = fine;
   const notes = [];
+  if (fine > 1) notes.push(`mixed-size: bodies and ropes are drawn at ${fine}× the match grid before the final enlargement.`);
   if (match.loop && options.seconds === undefined && !plan.seamless) notes.push(`One pass is ${Math.round(plan.exactFrames / loops * 1000) / 1000} video frames, so this clip does not end exactly where the loop does and will hitch if the editor loops it.${plan.loopsThatFit ? ` ${plan.loopsThatFit} loops fit the frame grid exactly (--loops ${plan.loopsThatFit}).` : ''}`);
   if (built.place.cropped) notes.push(cropNote('match', built.info));
   // A clip that `seconds` ends before the match does (fewer video frames than the match fills) cuts the frames after

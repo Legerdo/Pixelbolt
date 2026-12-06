@@ -47,6 +47,8 @@ export function sceneGIF(scene, { fps, scale = 1, background, sheet = false } = 
     if (error instanceof PixelError && error.path === 'gif' && failed >= 0 && error.message.includes('a GIF frame holds 256')) throw explainSceneColors(scene, failed, failed * frameMs, blend, error.message);
     throw error;
   }
+  const grid = scene.warnings.find(note => note.startsWith('mixed-size:'));
+  if (grid) gif.notes.push(grid);
   if (sheet) {
     const shown = Array.from({ length: count }, (_, k) => ({ name: `frame ${k + 1}`, duration: Math.round(frameMs), get data() { return asGIFShows(at(k, 1).data, blend); } }));
     gif.sheet = inspectProject({ width: gif.width / scale, height: gif.height / scale, palette: {}, frames: shown, animations: {} }, { maxCells: 256 });

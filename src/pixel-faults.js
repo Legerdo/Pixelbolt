@@ -1,7 +1,7 @@
 // Advisory measurements on packed RGBA pixels. Coordinates are native, zero based. The input is read only.
 // off-grid: a cell displaced from the common phase of at least three separate equal square marks, or a torn cell.
-// mixed-size: a separate square of another side in that grid. A known delivery transform can establish either
-// grid fault directly, even on an otherwise empty frame. One square alone supplies no evidence of a grid.
+// mixed-size: a separate square of another side in that grid, or two visible source cell sizes.
+// One square alone supplies no evidence of a grid. A whole-sheet enlargement preserves each pitch.
 // uneven-steps: the thin stroke between two endpoints misses a Bresenham sample in both tie directions, or a
 // reflection-supported outline has a gap. line-weight: the trace survives but has surplus ink (elbow or knot).
 // soft-ramp: five consecutive distinct monotone samples, each within 16 grey steps or 16 alpha units of the last.
@@ -9,8 +9,50 @@
 // The colour metric is craft's red-mean metric. A soft run takes precedence over its collinear sub-runs.
 // dither: a broken repeated two-colour tile, a checker phase seam or a checker enlarged to multi-pixel cells.
 // One phase at native scale stays quiet at every density, even across the whole frame. No aesthetic score or edits.
-import { colorDistanceSquared, colorOf, pixelId, traceLine } from './craft.js';
-import { parseColor } from './recipe.js';
+import { colorDistanceSquared, colorOf, idsOf, pixelId, traceLine } from './craft.js';
+import { BlendOrigins, parseColor } from './recipe.js';
+
+// Only a reporting call with enlarged cells needs a second provenance plane. Follow actual writes,
+// including later erasure, clipping, hidden layers and offsets. Zero denotes the ordinary unit grid.
+class CellOrigins extends BlendOrigins {
+  constructor(size, mask, sizes) {
+    super(size, mask);
+    this.side = 1;
+    this.sizes = sizes?.slice() ?? new Uint8Array(size);
+  }
+  set(at, mixed) {
+    super.set(at, mixed);
+    this.sizes[at] = this.side - 1;
+  }
+}
+
+export function cellOrigins(recipe) {
+  const enlarged = ops => Array.isArray(ops) && ops.some(op =>
+    Number.isInteger(op?.scale) && op.scale > 1 && ['grid', 'text', 'stamp', 'copy'].includes(op.op));
+  if (Array.isArray(recipe?.frames) && recipe.frames.some(f => enlarged(f?.ops) ||
+    (Array.isArray(f?.layers) && f.layers.some(layer => enlarged(layer?.ops))))) return CellOrigins;
+}
+
+// Count each additional visible pitch once. An all-2× picture and a 2× sheet of an ordinary picture
+// each have just one pitch. Pixel evidence still catches imported art without an operation history.
+function pitches(ids, sizes, mark) {
+  if (!sizes) return;
+  const first = new Map();
+  for (let i = 0; i < ids.length; i++) if (ids[i] && !first.has(sizes[i])) first.set(sizes[i], i);
+  if (first.size < 2) return;
+  const unit = Math.min(...first.keys());
+  for (const [pitch, at] of first) if (pitch !== unit) mark?.('mixed-size', at, pitch - unit);
+  return true;
+}
+
+// GIF and standalone sequence replies carry one note, limited to the frames that are played.
+export function pitchNote(frames) {
+  for (const frame of frames) {
+    if (frame.cellSizes && pitches(idsOf(frame.data), frame.cellSizes)) {
+      return `mixed-size: frame ${frame.name} combines different source cell sizes.`;
+    }
+  }
+}
 
 // Keep counts independent of the display limit. On a tie the first observation in scan order wins.
 function collector(width, visit) {
@@ -354,7 +396,7 @@ function protrusion(ids, w, ink, points, { left, top, right, bottom }, mark) {
   return false;
 }
 
-function grid(marks, w, mark) {
+function grid(marks, w, mark, measured) {
   const sizes = new Map();
   for (const { x, y, side, hole } of marks) {
     if (side < 2 || hole !== undefined) continue;
@@ -372,14 +414,15 @@ function grid(marks, w, mark) {
     const place = cell.y * w + cell.x;
     if (cell.hole !== undefined) {
       if (cell.side === base.side) mark('off-grid', cell.hole);
-    } else if (cell.side !== base.side) mark('mixed-size', place, Math.abs(cell.side - base.side));
-    else if ((cell.x - base.x) % base.side || (cell.y - base.y) % base.side) mark('off-grid', place);
+    } else if (cell.side !== base.side) {
+      if (!measured) mark('mixed-size', place, Math.abs(cell.side - base.side));
+    } else if ((cell.x - base.x) % base.side || (cell.y - base.y) % base.side) mark('off-grid', place);
   }
 }
 
 // Components use eight neighbours, so a one-pixel diagonal is a single stroke. The work queue is also
 // the component's coordinate list. Keep it bounded by the frame size even when the image is solid.
-function geometry(ids, w, h, mark, singleInk, onlyGrid = false) {
+function geometry(ids, w, h, mark, singleInk, onlyGrid = false, measured = false) {
   const seen = new Uint8Array(ids.length), queue = new Uint32Array(ids.length), marks = [];
   // A missing sample can split a stroke into two or three disjoint pieces. Fit across that gap only
   // when all the ink fits the same one-pixel corridor and both endpoints support the trace.
@@ -432,20 +475,22 @@ function geometry(ids, w, h, mark, singleInk, onlyGrid = false) {
     const points = queue.subarray(0, size), box = { left, top, right, bottom };
     if (!stroke(ids, w, ink, points, box, mark)) outline(ids, w, ink, points, box, mark);
   }
-  grid(marks, w, mark);
+  grid(marks, w, mark, measured);
 }
 
 // Render checks report only the grid evidence in the delivered picture. A native square cell stays
 // square under the common integer enlargement used for the PNG, APNG and GIF.
-export function gridFaults(ids, width, height) {
+export function gridFaults(ids, width, height, sizes) {
   const { mark, results } = collector(width);
-  geometry(ids, width, height, mark, 0, true);
+  const measured = pitches(ids, sizes, mark);
+  geometry(ids, width, height, mark, 0, true, measured);
   return results();
 }
 
 // The caller supplies idsOf(frame.data), which inspection already builds for its cleanup measurements.
-export function pixelFaults(ids, width, height, { palette = {}, ramps = [] } = {}, visit) {
+export function pixelFaults(ids, width, height, { palette = {}, ramps = [] } = {}, visit, sizes) {
   const { mark, results } = collector(width, visit);
+  const measured = pitches(ids, sizes, mark);
   const first = ids[0];
   let second, several = false;
   for (const id of ids) {
@@ -456,6 +501,6 @@ export function pixelFaults(ids, width, height, { palette = {}, ramps = [] } = {
   if (ramps.length || several) rampsIn(ids, width, height, palette, ramps, mark);
   if (second === undefined || (!several && repeatedField(ids, width, height, mark))) return results();
   if (several) ditherPanels(ids, width, height, mark);
-  geometry(ids, width, height, mark, !several && (!first || !second) ? first || second : 0);
+  geometry(ids, width, height, mark, !several && (!first || !second) ? first || second : 0, false, measured);
   return results();
 }

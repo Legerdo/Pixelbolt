@@ -97,7 +97,7 @@ export function patchAction(base, { changes, overlay, imageWhenUnchanged = false
 // Load the detectors only for a diagnostic request. The in-memory action remains synchronous, including
 // for browser-like callers that supply their own measurements or ask only for the original frame counts.
 export async function inspectCommand(recipe, options = {}) {
-  const measure = options.inspection?.diagnostics === true ? (await import('./pixel-faults.js')).pixelFaults : undefined;
+  const measure = options.inspection?.diagnostics === true ? await import('./pixel-faults.js') : undefined;
   return inspectAction(recipe, options, measure);
 }
 
@@ -106,14 +106,14 @@ export async function inspectCommand(recipe, options = {}) {
 export function inspectAction(recipe, { layers, walks = false, poseSheet, motion, inspection = {}, metadata, reference, beside = [], palette = false, full = false, call = 'mcp', label, formatBesideName, formatBesideError } = {}, pixelFaults) {
   const layerOptions = layers === undefined ? {} : { layers };
   const owners = walks || inspection.view === 'parts' || Boolean(motion) || palette === true;
-  const project = renderProject(recipe, { ...layerOptions, ...(owners && { owners: true }) });
+  const project = renderProject(recipe, { ...layerOptions, ...(owners && { owners: true }) }, pixelFaults?.cellOrigins(recipe));
   const comparison = reference === undefined ? null : compareProjects(renderProject(reference, layerOptions), project);
   const share = beside.length ? { sheets: Math.min(9, beside.length + 1) } : undefined;
   let view;
   if (walks) view = inspectWalks(project, inspection, metadata, recipe);
   else if (poseSheet !== undefined) view = inspectPoseSheet(project, poseSheet, inspection);
   else if (motion) view = inspectMotion(project, { ...motion, metadata }, recipe);
-  else view = inspectProject(project, inspection, pixelFaults ? { ...share, pixelFaults } : share);
+  else view = inspectProject(project, inspection, pixelFaults ? { ...share, pixelFaults: pixelFaults.pixelFaults } : share);
   let drawn = view;
   if (beside.length) {
     if (inspection.native || inspection.grid) {
@@ -129,6 +129,9 @@ export function inspectAction(recipe, { layers, walks = false, poseSheet, motion
     drawn = stackViews([{ ...view, name: label ?? project.name }, ...others]);
   }
   if (drawn.diagnostics && !full) drawn.diagnostics = briefDiagnostics(drawn.diagnostics);
+  if (view.guides && view.sheet.scale > 1 && !drawn.diagnostics?.findings.some(f => f.code === 'mixed-size')) {
+    project.warnings.push(overlayWarning);
+  }
   return { project, view, drawn, comparison, ...(palette === true && { palette: paletteUse(project) }) };
 }
 
@@ -146,7 +149,8 @@ export async function renderAction(sourceRecipe, { scale, columns, normal: norma
     ? { ...sourceRecipe, sheet: { ...sourceRecipe.sheet, ...forExport } }
     : sourceRecipe;
   const normal = normalDocument === undefined ? undefined : normalDocument?.format === 'pixelforge-normals' ? COMPILERS['pixelforge-normals'](normalDocument).recipe : normalDocument;
-  const bundle = await createBundle(recipe, { normal }).catch(error => { throw columns === undefined ? error : columnsOfCall(error, optionName(call, 'columns')); });
+  const measurements = reportGrid ? await import('./pixel-faults.js') : undefined;
+  const bundle = await createBundle(recipe, { normal, origins: measurements?.cellOrigins(recipe) }).catch(error => { throw columns === undefined ? error : columnsOfCall(error, optionName(call, 'columns')); });
   if (checkStillsAnimation && animation !== undefined && bundle.still) throw new PixelError('animation', stillsHaveNoAnimation('choose', bundle.project.stillTiles));
   const view = previewView ? inspectProject(bundle.project, { ...(animation !== undefined && { animation }), maxCells: 256 }) : null;
   if (columns !== undefined && columns > bundle.project.frames.length) {
@@ -169,11 +173,13 @@ export async function renderAction(sourceRecipe, { scale, columns, normal: norma
   }
   const gifs = wantsGif && !bundle.still ? Object.keys(bundle.project.animations).map(name => animationGIF(bundle.project, name, gif)) : [];
   const gifNotes = gifs.flatMap(item => item.notes.map(text => `${item.animation}: ${text}`)).slice(0, 16);
-  const gridFaults = reportGrid ? (await import('./pixel-faults.js')).gridFaults : undefined;
+  const gridFaults = measurements?.gridFaults;
   const check = checkDelivery(bundle.project, { recipe, gridFaults, gifs: (call === 'mcp' || wantsGif) && !bundle.still ? gifs : undefined, expect, animation, call, scale, recipeScale,
     getRevision: () => revisionIdFromText(JSON.stringify(recipe)) });
   return { recipe, bundle, view, gifs, gifNotes, check };
 }
+
+const overlayWarning = 'mixed-size: review marks use screen pixels over the enlarged artwork.';
 
 // Renders one frame and enlarged review image of a resolved scene document.
 export function sceneViewAction(document, { time = 0, lit = true, density = false, view = 'color', scale, guides, sourceWarnings } = {}) {
@@ -181,6 +187,7 @@ export function sceneViewAction(document, { time = 0, lit = true, density = fals
   const frame = renderScene(scene, { time, lit, density, depth: view === 'depth' });
   const resolvedScale = scale ?? Math.max(1, Math.min(8, Math.floor(768 / Math.max(frame.width, frame.height))));
   const image = sceneImage(frame, { mode: view, scale: resolvedScale, ...(guides !== undefined && { guides }) });
+  if (image.mixedSize && !frame.warnings.some(note => note.startsWith('mixed-size:'))) frame.warnings.push(overlayWarning);
   const summary = {
     name: document.name,
     width: frame.width,
@@ -215,7 +222,7 @@ export function importAction(bytes, { name, file, atlas, frame, padding, frames,
 }
 
 // Builds a numbered-PNG video frame sequence for a recipe, source format or scene.
-export function sequenceAction(document, settings, { stream = false, budget, command, animationPath, sourceWarnings } = {}) {
+export function sequenceAction(document, settings, { stream = false, budget, command, animationPath, sourceWarnings, measurements } = {}) {
   const format = document?.format;
   if (format === 'pixelforge-bodies') return createBodiesSequence(document, settings, { ...(stream && { stream }), ...(budget !== undefined && { budget }), ...(command !== undefined && { command }) });
   if (format === 'pixelforge-powder') return createPowderSequence(document, settings, { ...(stream && { stream }), ...(budget !== undefined && { budget }), ...(command !== undefined && { command }) });
@@ -223,5 +230,5 @@ export function sequenceAction(document, settings, { stream = false, budget, com
   const compiled = format === 'pixelforge-fx'
     ? compilePreset(document, { animation: settings.animation, ...(animationPath && { animationPath }) }).recipe
     : Object.hasOwn(COMPILERS, format ?? '') ? COMPILERS[format](document).recipe : document;
-  return createSequence(renderProject(compiled), settings);
+  return createSequence(renderProject(compiled, {}, measurements?.cellOrigins(compiled)), settings, measurements?.pitchNote);
 }

@@ -961,11 +961,13 @@ export function analyzeProject(project, pixelFaults) {
     // finished art most L-steps and specks are deliberate (highlight strokes, small rounded corners, texture).
     if (!cleanup.has(same?.name)) {
       const ids = visible ? idsOf(frame.data) : null;
-      if (ids && pixelFaults) observations.set(frame.name, pixelFaults(ids, width, height, project));
+      if (ids && pixelFaults) observations.set(frame.name, pixelFaults(ids, width, height, project, undefined, frame.cellSizes));
       cleanup.set(frame.name, ids ? { corners: cleanupIds(ids, width, height, { corners: true }).length, strays: cleanupIds(ids, width, height, { strays: true }).length } : { corners: 0, strays: 0 });
     } else cleanup.set(frame.name, cleanup.get(same.name));
     if (observations && visible) {
-      const faults = observations.get(same?.name ?? frame.name);
+      const faults = same && same.cellSizes !== frame.cellSizes
+        ? pixelFaults(idsOf(frame.data), width, height, project, undefined, frame.cellSizes)
+        : observations.get(same?.name ?? frame.name);
       for (const finding of faults) findings.push({ ...finding, frame: frame.name });
     }
     return { frame: frame.name, visible, colors: colors.size, ...cleanup.get(frame.name) };

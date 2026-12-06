@@ -845,7 +845,8 @@ try {
       const settings = { ...text('fps'), ...text('animation'), ...text('size'), ...numeric('scale'), ...text('fit'), ...text('align'), ...(options.offset !== undefined && { offset: options.offset.split(',').map(strictNumber) }), ...text('background'), ...numeric('loops'), ...numeric('seconds'), ...numeric('step') };
       // A match or a clip is simulated, drawn and written a frame at a time, so its length isn't bounded by memory.
       const { sequenceAction } = await import('../src/actions.js');
-      const sequence = sequenceAction(input.document, settings, { stream: true, animationPath: '--animation', sourceWarnings: input.resolution.warnings });
+      const measurements = await import('../src/pixel-faults.js');
+      const sequence = sequenceAction(input.document, settings, { stream: true, measurements, animationPath: '--animation', sourceWarnings: input.resolution.warnings });
       const files = await writeBundle(sequence, options.out, { force: options.force, inputs: inputsOf(input) }), { timing, figures, ...info } = sequence.info;
       // A match's every-frame figures stay in sequence.json; the reply carries their summary, after where the files went.
       const { figuresSummary } = await import('../src/sequence.js');
@@ -905,8 +906,11 @@ try {
         const cut = resizeWarning(resized, [recipe.width, recipe.height]);
         if (cut) warnings.push(cut);
       }
-      const project = renderProject(recipe), names = listed ?? Object.keys(project.animations);
+      const { cellOrigins, pitchNote } = await import('../src/pixel-faults.js');
+      const project = renderProject(recipe, {}, cellOrigins(recipe)), names = listed ?? Object.keys(project.animations);
       const { data, ...gif } = animationGIF(project, options.animation, { ...(options.scale !== undefined && { scale: Number(options.scale) }), ...(options.background !== undefined && { background: options.background }) });
+      const pitch = pitchNote(project.animations[gif.animation].frames.map(i => project.frames[i]));
+      if (pitch) gif.notes.push(pitch);
       // --sheet: the frames of that animation as a contact sheet, to look at before delivering, drawn as the GIF shows
       // them (blended onto --background, or with 1-bit transparency) so what is judged is what is delivered.
       const under = gifBackground(options.background, project.palette);

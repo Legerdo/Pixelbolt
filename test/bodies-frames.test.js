@@ -118,6 +118,8 @@ test('a sequence draws a match at the size it enlarges it to, and carries each n
   assert.equal(createBodiesSequence(free, { fps: 25, loops: 1 }).info.frames, plain.info.frames);
   assert.throws(() => createBodiesSequence(free, { fps: 25, loops: 2 }), error => error.path === 'sequence.loops' && /plays once/.test(error.message));
   assert.deepEqual([made.info.placement.scale, made.info.placement.drawn, made.info.width, plain.info.placement.drawn], [8, 8, 192, undefined]);
+  assert.equal(made.info.notes.filter(note => note.startsWith('mixed-size:')).length, 1);
+  assert.ok(!plain.info.notes.some(note => note.startsWith('mixed-size:')));
   // Larger than a still may be drawn, the frames are drawn as fine as one may and enlarged the rest of the way.
   const wide = { ...spinner, width: 256, height: 8, symbols: { tile: tile.slice(0, 4).map(row => row.slice(0, 4)) }, effects: { turn: { ...spinner.effects.turn, frames: 2, bodies: [{ ...spinner.effects.turn.bodies[0], size: [4, 4], at: [8, 4] }] } } };
   assert.deepEqual(createBodiesSequence(wide, { fps: 25, size: [4096, 512], fit: 'cover', scale: 32 }).info.placement.drawn, 16);

@@ -241,7 +241,7 @@ test('exported scene player/ folder matches the exact transitive modules of scen
     for (const [name, bytes] of player(entries)) hash.update(name).update('\0').update(bytes).update('\0');
     return hash.digest('hex');
   };
-  const original = '76f5451ad7e65b23ff39c11bbe2a3e95f9e17e42d47dfeaa59718ac8f3ce54a3';
+  const original = 'f210730ccfbac203890f164bd6069515c976d5463996481f963975c74f6b0790';
   assert.equal(digest(files), original);
   for (const [, bytes] of player(files)) bytes.fill(0);
   assert.equal(digest((await createSceneBundle(scene)).files), original);

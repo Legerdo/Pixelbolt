@@ -150,3 +150,55 @@ test('a diagnostic summary counts omitted and duplicate frames and locates the w
   assert.equal(full.findings.filter(f => f.code === 'line-weight').length, 10);
   assert.equal(full.findings.filter(f => f.code === 'duplicate').length, 8);
 });
+
+// Delivery evidence from the source, including authored enlargements that leave no isolated marks.
+test('only visible cell sizes contribute and identical pixels can have different operation histories', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-pitches-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const project = picture(['aaa', 'aaa']);
+  project.frames.push({ name: 'scaled', ops: [
+    { op: 'grid', rows: ['a'], scale: 2 }, { op: 'grid', x: 2, rows: ['a', 'a'] }
+  ] }, { name: 'covered', from: 'scaled', ops: [{ op: 'rect', w: 3, h: 2, color: 'a' }] });
+  const expected = [{ code: 'mixed-size', count: 1, frame: 'scaled', x: 0, y: 0 }];
+  const report = p => cli(p, 'inspect', '-', '--diagnostics').diagnostics.findings.filter(row => row.code === 'mixed-size');
+  assert.deepEqual(report(project), expected);
+  assert.deepEqual(cli(project, 'render', '-', '--scale', '3', '--out', path.join(dir, 'out')).check.findings, expected);
+  for (const reply of [cli(project, 'gif', '-', '--out', path.join(dir, 'out.gif')),
+    cli(project, 'sequence', '-', '--fps', '25', '--out', path.join(dir, 'clip'))]) {
+    assert.equal(reply.notes.filter(note => note.startsWith('mixed-size:')).length, 1);
+  }
+  const letter = { op: 'text', text: 'I', scale: 2, color: 'b' };
+  const label = { ...project, width: 30, height: 24, frames: [{ name: 'sign',
+    ops: [{ op: 'pixel', color: 'a' }], layers: [{ x: 3, y: 2, ops: [letter] }] }] };
+  const [finding] = report(label);
+  assert.equal(finding.count, 1);
+  assert.ok(finding.x >= 3 && finding.y >= 2);
+  label.frames[0].layers[0].visible = false;
+  assert.deepEqual(report(label), []);
+  label.frames[0].layers[0].visible = true;
+  label.frames[0].ops = [];
+  assert.deepEqual(report(label), []);
+});
+
+test('scene image, GIF, sequence and bundle name enlarged placements once, including when combined', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-pitch-scene-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const scene = { format: 'pixelforge-scene', name: 'pitch', version: 1, width: 16, height: 8, duration: 200,
+    assets: { dot: picture(['a']) }, instances: [1, 2, 3].map((scale, i) => ({ asset: 'dot', at: [i * 4, 1], scale })) };
+  const count = reply => (JSON.stringify(reply).match(/mixed-size/g) ?? []).length;
+  for (const [cmd, args] of [['scene', ['--image', 'view.png']], ['scene', ['--out', 'scene']],
+    ['sequence', ['--out', 'clip']], ['gif', ['--out', 'out.gif']]]) {
+    const timing = cmd === 'sequence' ? ['--fps', '10'] : [];
+    assert.equal(count(cli(scene, cmd, '-', args[0], path.join(dir, args[1]), ...timing)), 1, cmd);
+  }
+  const run = createToolRunner({ directory: dir, root: dir, version: '0.0.0' });
+  const call = async () => {
+    const result = await run('pixel_scene', { scene, export: true, gif: {}, sequence: { fps: 10 } });
+    assert.ok(!result.isError, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  assert.equal(count(await call()), 1);
+  scene.instances[1].hidden = true;
+  scene.instances[2].scale = 1;
+  assert.equal(count(await call()), 0);
+});

@@ -495,8 +495,8 @@ function sampleTrack({ keys, loop, easing }, time) {
   return a.scale.map((start, axis) => start + t * (b.scale[axis] - start));
 }
 
-export function renderProject(spec, options = {}) {
-  return renderFrames(spec, options, null);
+export function renderProject(spec, options = {}, Origins) {
+  return renderFrames(spec, options, null, false, Origins);
 }
 
 // Large FX reviews consume independent drawing operations as they are painted. Each visit
@@ -527,7 +527,7 @@ export function validateCompiledGrids(spec) {
 
 export { validateCompiledGrids as validateCompiledTiles };
 
-function renderFrames(spec, options, visit, checkGrids = false) {
+function renderFrames(spec, options, visit, checkGrids = false, Origins = BlendOrigins) {
   object(options, 'render', ['layers', 'stats', 'owners']);
   if (options.stats !== undefined) boolean(options.stats, 'render.stats');
   if (options.owners !== undefined) boolean(options.owners, 'render.owners');
@@ -539,7 +539,7 @@ function renderFrames(spec, options, visit, checkGrids = false) {
     for (const ref of options.layers) if (typeof ref !== 'string' || !known.has(ref)) fail('render.layers', `unknown layer ${JSON.stringify(ref)}`);
     const isolated = structuredClone(spec); isolated.background = 'transparent';
     for (const frame of isolated.frames) { delete frame.ops; delete frame.pixels; frame.layers = (frame.layers ?? []).filter(layer => options.layers.includes(layer.name)); }
-    return renderProject(isolated, { ...(options.stats && { stats: true }), ...(options.owners && { owners: true }) });
+    return renderProject(isolated, { ...(options.stats && { stats: true }), ...(options.owners && { owners: true }) }, Origins);
   }
   const { projectName, width, height, palette, ramps, background, projectAnchor, symbols } = readProject(spec);
   const parts = definitions(spec.parts, 'project.parts', (value, path) => readPart(value, path, palette));
@@ -735,6 +735,7 @@ function renderFrames(spec, options, visit, checkGrids = false) {
         if (rotate % 90) fail(`${p}.rotate`, 'expected 0, 90, 180 or 270 degrees clockwise');
         spend(w * h * scale * scale);
         if (checkGrids) return;
+        if (origins.sizes) origins.side = scale;
         const [dx, dy] = shift({ scale, rotate, flipY }), left = x + dx, top = y + dy;
         for (let gy = 0; gy < h; gy++) for (let gx = 0; gx < w; gx++) {
           const c = sample(gx, gy);
@@ -746,6 +747,7 @@ function renderFrames(spec, options, visit, checkGrids = false) {
           const mixed = mixedAt?.(gx, gy);
           for (let sy = 0; sy < scale; sy++) for (let sx = 0; sx < scale; sx++) put(left + px * scale + sx, top + py * scale + sy, c, false, mixed);
         }
+        if (origins.sizes) origins.side = 1;
       };
       // The canvas-anchored threshold field shared by dither and shade: a region from x/y (to the canvas edge unless w/h
       // say otherwise), a density or [from, to] ramp along a direction, and a pattern. The returned function visits
@@ -1136,13 +1138,13 @@ function renderFrames(spec, options, visit, checkGrids = false) {
     }
     const tile = frame.tile === undefined ? null : tileFacts(frame.tile, `${p}.tile`, width, height);
     let data = borrowed ? borrowed.fill(0) : new Uint8ClampedArray(width * height * 4), owner = ownerNames && new Uint16Array(width * height);
-    let origins = new BlendOrigins(width * height);
+    let origins = new Origins(width * height);
     taken = new Set();
     if (frame.from !== undefined) {
       if (typeof frame.from !== 'string' || !rendered.has(frame.from)) fail(`${p}.from`, 'must name an earlier frame');
       take(rendered.get(frame.from));
       data.set(rendered.get(frame.from).data);
-      origins = new BlendOrigins(width * height, rendered.get(frame.from).blendMask);
+      origins = new Origins(width * height, rendered.get(frame.from).blendMask, rendered.get(frame.from).cellSizes);
       owner?.set(rendered.get(frame.from).owners);
     } else if (!checkGrids && background.some(Boolean)) {
       fillColor(data, background);
@@ -1156,7 +1158,7 @@ function renderFrames(spec, options, visit, checkGrids = false) {
     const wrap = boolean(frame.wrap ?? false, `${p}.wrap`);
     if (dx || dy || flipX || flipY) {
       const transformed = new Uint8ClampedArray(data.length), moved = owner && new Uint16Array(owner.length);
-      const movedOrigins = new BlendOrigins(width * height);
+      const movedOrigins = new Origins(width * height);
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
         let px = (flipX ? width - 1 - x : x) + dx, py = (flipY ? height - 1 - y : y) + dy;
         if (wrap) { px = ((px % width) + width) % width; py = ((py % height) + height) % height; }
@@ -1164,6 +1166,7 @@ function renderFrames(spec, options, visit, checkGrids = false) {
           transformed.set(data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4), (py * width + px) * 4);
           if (moved) moved[py * width + px] = owner[y * width + x];
           if (origins.mask?.[y * width + x]) movedOrigins.set(py * width + px, true);
+          if (origins.sizes) movedOrigins.sizes[py * width + px] = origins.sizes[y * width + x];
         } else if (data[(y * width + x) * 4 + 3]) clip(`${p}.translate`);
       }
       data = transformed; owner = moved; origins = movedOrigins;
@@ -1182,7 +1185,7 @@ function renderFrames(spec, options, visit, checkGrids = false) {
     const framePalette = activePalette, layerPalettes = [];
     // Reuse a layer scratch buffer; clear only dirty rows after compositing. Empty layers allocate nothing extra.
     const pixels = (frame.layers ?? []).length ? new Uint8ClampedArray(data.length) : null;
-    const layerOrigins = new BlendOrigins(width * height);
+    const layerOrigins = new Origins(width * height);
     for (const [li, layer] of (frame.layers ?? []).entries()) {
       const lp = `${p}.layers[${li}]`;
       object(layer, lp, ['name', 'visible', 'opacity', 'x', 'y', 'group', 'palette', 'sort', 'ops', 'part', 'flipX', 'flipY', 'scale', 'delay']);
@@ -1234,6 +1237,7 @@ function renderFrames(spec, options, visit, checkGrids = false) {
               data[to] = pixels[i]; data[to + 1] = pixels[i + 1]; data[to + 2] = pixels[i + 2]; data[to + 3] = 255;
               origins.set(to / 4, layerOrigins.mask?.[i / 4]);
             } else origins.paint(data, to, pixels.subarray(i, i + 4), opacity, layerOrigins.mask?.[i / 4]);
+            if (origins.sizes) origins.sizes[to / 4] = layerOrigins.sizes[i / 4];
           } else clip(lp);
         }
         if (owner) {
@@ -1270,6 +1274,7 @@ function renderFrames(spec, options, visit, checkGrids = false) {
     }
     rendered.set(frameName, result);
     if (origins.mask?.includes(1)) result.blendMask = origins.mask;
+    if (origins.sizes) result.cellSizes = origins.sizes;
     return result;
   }));
   const animations = checked(() => readAnimations(spec, frames));

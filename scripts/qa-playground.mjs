@@ -1,6 +1,7 @@
 // Real browser recovery cases for the published playground. Serve the site's own modules and the tested package's
 // engine on loopback. Every readable path is named here and the fixture accepts only GET.
 import assert from 'node:assert/strict';
+import { checkCanvasGrid } from './qa-pixel-grid.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,6 +19,7 @@ async function playgroundServer(root, app) {
   }
   const modules = 'authoring autotile bodies cloth constraints core craft electric fluid fluid-bodies fluid-grid fluid-heat fluid-render fluid-solvers fluid-source font fx gif godot tiled inspect light motions pose-geometry recipe scene shapes slopes stack stack-facets stack-paths terrain territory wave';
   for (const name of modules.split(' ')) routes.set('/src/' + name + '.js', path.join(app, 'src', name + '.js'));
+  routes.set('/src/runtime.js', path.join(app, 'src/runtime.js'));
   for (const name of ['forest-spirit.json', 'four-way-knight.poses.json', 'four-way-mage.poses.json']) {
     routes.set('/examples/' + name, path.join(app, 'examples', name));
   }
@@ -252,5 +254,7 @@ export async function walkPlayground({ check, openPage, root, app, origins }) {
         assert.equal(await page.evaluate('location.href'), first);
       } finally { await page.close(); }
     });
+    await check('playground and runtime keep whole device pixels at whole and fractional display ratios',
+      () => checkCanvasGrid(openPage, url, tab => tab.until(rendered, 'the initial example'), true));
   } finally { site.close(); }
 }

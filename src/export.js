@@ -63,8 +63,8 @@ export function generateCSS(project, atlas) {
 // makes one). Its sheet is written beside the colour sheet on the same grid, as authored (+Y down) and with green
 // flipped as Godot and Unity read a normal map, with a Godot CanvasTexture pairing the two that the SpriteFrames then
 // draws through, so an AnimatedSprite2D with it takes light from Light2D nodes.
-export async function createBundle(spec, { normal } = {}) {
-  const project = renderProject(spec);
+export async function createBundle(spec, { normal, origins } = {}) {
+  const project = renderProject(spec, {}, origins);
   const { width, height, sheet, frames, name } = project;
   const atlas = buildAtlas(project);
   const tiles = godotTiles(spec, project, atlas);

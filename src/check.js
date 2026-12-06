@@ -517,7 +517,7 @@ export function checkDelivery(project, { recipe, gifs, expect, animation, call, 
   const grid = [];
   if (gridFaults) {
     for (const frame of frames) {
-      const measurements = gridFaults(idsOf(frame.data), width, height);
+      const measurements = gridFaults(idsOf(frame.data), width, height, frame.cellSizes);
       for (const finding of measurements) grid.push({ ...finding, frame: frame.name });
     }
   }

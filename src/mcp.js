@@ -619,10 +619,16 @@ export function createToolRunner({ directory, root, version, openExport, onCatal
           for (const key of Object.keys(args.gif)) if (!allowed.includes(key)) throw new PixelError(`gif.${key}`, `unknown option; use ${allowed.join(', ')}`);
         }
         const gif = args.gif === undefined ? null : sceneGIF(scene, args.gif);
+        // Each sidecar stands alone. In a combined reply the scene already names its enlarged placements.
+        const uniqueNotes = notes => notes.filter(note => !note.startsWith('mixed-size:') || !summary.warnings.includes(note));
+        if (gif) gif.notes = uniqueNotes(gif.notes);
         if (bundle || frames || gif) {
           const out = summary.directory = await newFolder(document.name);
           if (gif) { const { data, notes, ...facts } = gif; await writeFile(path.join(out, `${document.name}.gif`), data, { flag: 'wx' }); summary.gif = { file: path.join(out, `${document.name}.gif`), width: facts.width, height: facts.height, frames: facts.frames, fps: facts.fps.label, duration: facts.duration, colors: facts.colors, bytes: data.length, ...(notes.length && { notes }) }; }
-          if (frames) { await writeBundle(frames, path.join(out, 'sequence')); summary.sequence = sequenceSummary(frames.info); }
+          if (frames) {
+            await writeBundle(frames, path.join(out, 'sequence'));
+            summary.sequence = sequenceSummary({ ...frames.info, notes: uniqueNotes(frames.info.notes) });
+          }
           // The export's own warnings too (a shade placement left out of the planes, a tile set Godot or Tiled can't
           // take), each once.
           if (bundle) Object.assign(summary, { ...outputSummary(out, await writeBundle(bundle, out), false), playback: path.join(out, 'preview.html'), warnings: [...new Set([...frame.warnings, ...bundle.warnings])] });
