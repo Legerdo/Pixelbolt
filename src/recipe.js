@@ -527,6 +527,22 @@ export function validateCompiledGrids(spec) {
 
 export { validateCompiledGrids as validateCompiledTiles };
 
+// Keep the per-pixel loop separate from frame validation. Ordinary renders need
+// neither ownership nor cell-size tracking, even on a frame with many layers.
+function compositeLayer(data, origins, pixels, layerOrigins, bounds, width, height, lx, ly, opacity, clip, lp) {
+  for (let y = bounds[1]; y <= bounds[3]; y++) for (let x = bounds[0]; x <= bounds[2]; x++) {
+    const tx = x + lx, ty = y + ly, i = (y * width + x) * 4;
+    if (!pixels[i + 3]) continue;
+    if (tx >= 0 && tx < width && ty >= 0 && ty < height) {
+      const to = (ty * width + tx) * 4;
+      if (pixels[i + 3] === 255 && opacity === 1) {
+        data[to] = pixels[i]; data[to + 1] = pixels[i + 1]; data[to + 2] = pixels[i + 2]; data[to + 3] = 255;
+        origins.set(to / 4, layerOrigins.mask?.[i / 4]);
+      } else origins.paint(data, to, pixels.subarray(i, i + 4), opacity, layerOrigins.mask?.[i / 4]);
+    } else clip(lp);
+  }
+}
+
 function renderFrames(spec, options, visit, checkGrids = false, Origins = BlendOrigins) {
   object(options, 'render', ['layers', 'stats', 'owners']);
   if (options.stats !== undefined) boolean(options.stats, 'render.stats');
@@ -829,6 +845,7 @@ function renderFrames(spec, options, visit, checkGrids = false, Origins = BlendO
             const first = py * width + left;
             words.fill(ink, first, first + drawn);
             origins.mask?.fill(0, first, first + drawn);
+            origins.sizes?.fill(0, first, first + drawn);
             if (c[3]) { touch(left, py); touch(right - 1, py); }
           }
           return;
@@ -1228,23 +1245,15 @@ function renderFrames(spec, options, visit, checkGrids = false, Origins = BlendO
       if (visible && opacity > 0 && bounds[2] >= 0) {
         const area = (bounds[2] - bounds[0] + 1) * (bounds[3] - bounds[1] + 1);
         layerPixels += area; spend(area);
-        for (let y = bounds[1]; y <= bounds[3]; y++) for (let x = bounds[0]; x <= bounds[2]; x++) {
-          const tx = x + lx, ty = y + ly, i = (y * width + x) * 4;
-          if (!pixels[i + 3]) continue;
-          if (tx >= 0 && tx < width && ty >= 0 && ty < height) {
-            const to = (ty * width + tx) * 4;
-            if (pixels[i + 3] === 255 && opacity === 1) {
-              data[to] = pixels[i]; data[to + 1] = pixels[i + 1]; data[to + 2] = pixels[i + 2]; data[to + 3] = 255;
-              origins.set(to / 4, layerOrigins.mask?.[i / 4]);
-            } else origins.paint(data, to, pixels.subarray(i, i + 4), opacity, layerOrigins.mask?.[i / 4]);
-            if (origins.sizes) origins.sizes[to / 4] = layerOrigins.sizes[i / 4];
-          } else clip(lp);
-        }
-        if (owner) {
-          const id = ownerId(layer.name ?? `layers[${li}]`);
+        compositeLayer(data, origins, pixels, layerOrigins, bounds, width, height, lx, ly, opacity, clip, lp);
+        if (owner || origins.sizes) {
+          const id = owner && ownerId(layer.name ?? `layers[${li}]`);
           for (let y = bounds[1]; y <= bounds[3]; y++) for (let x = bounds[0]; x <= bounds[2]; x++) {
             const tx = x + lx, ty = y + ly;
-            if (pixels[(y * width + x) * 4 + 3] && tx >= 0 && tx < width && ty >= 0 && ty < height) owner[ty * width + tx] = id;
+            if (pixels[(y * width + x) * 4 + 3] && tx >= 0 && tx < width && ty >= 0 && ty < height) {
+              if (owner) owner[ty * width + tx] = id;
+              if (origins.sizes) origins.sizes[ty * width + tx] = layerOrigins.sizes[y * width + x];
+            }
           }
         }
       }

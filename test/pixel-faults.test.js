@@ -162,6 +162,15 @@ test('only visible cell sizes contribute and identical pixels can have different
   const expected = [{ code: 'mixed-size', count: 1, frame: 'scaled', x: 0, y: 0 }];
   const report = p => cli(p, 'inspect', '-', '--diagnostics').diagnostics.findings.filter(row => row.code === 'mixed-size');
   assert.deepEqual(report(project), expected);
+  // The renderer uses a bulk fill for opaque spans of 256 pixels or more. These
+  // must replace cell sizes as well as RGBA, including in a reused layer buffer.
+  const scaled = { op: 'grid', rows: ['a'], scale: 2 };
+  const fill = { op: 'rect', w: 16, h: 16, color: 'b' };
+  const large = { ...project, width: 16, height: 16, frames: [
+    { name: 'painted', ops: [scaled, fill] },
+    { name: 'layered', layers: [{ ops: [scaled] }, { ops: [fill] }] }
+  ] };
+  assert.deepEqual(report(large), []);
   assert.deepEqual(cli(project, 'render', '-', '--scale', '3', '--out', path.join(dir, 'out')).check.findings, expected);
   for (const reply of [cli(project, 'gif', '-', '--out', path.join(dir, 'out.gif')),
     cli(project, 'sequence', '-', '--fps', '25', '--out', path.join(dir, 'clip'))]) {
