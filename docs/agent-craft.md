@@ -33,6 +33,20 @@ Short checklists by subject, for the pixel art skill: read the one section the j
 - Read pacing with `inspect <recipe> --animation <name> --every 100`: one cell per 100 ms of playback, so holds and quick steps show as they play, and `timing.entries` count the pixels each step changes (0 is a hold).
 - Judge motion in playback. A still sheet can't show weight. `pixelbolt preview <recipe> --open` plays it for the user in a local studio, on this machine only.
 
+## Pixel faults
+
+Run `inspect --diagnostics` or set `diagnostics: true` for [MCP inspection](#mcp). Each finding gives a count, a frame and a native pixel location. Use `--grid --region x,y,w,h` to read the cells around it. The measurements are advisory. They never apply `cleanup` or change the recipe.
+
+| Finding | What was measured | Where to look |
+|---|---|---|
+| `off-grid` | Three or more matching square marks establish a grid. Another cell is displaced or missing a pixel. | The affected mark’s `x`, `y`, layer offset or imported grid. |
+| `mixed-size` | Visible operations use different cell sizes, or a square differs in size from the repeated grid. | `scale` on `grid`, `text`, `stamp`, `copy` or a scene placement. A uniform `sheet.scale` enlarges all cells together. |
+| `uneven-steps` | A thin line misses a sample in both directions of an ideal trace, or the matching sides of an outline reveal a gap. | Line endpoints, the bone angle, a turned part or the outline. |
+| `line-weight` | Extra ink widens a trace or outline locally, including a doubled elbow or knot. | Stroke width, overlapping joins and `outline` placement. |
+| `soft-ramp` | At least five changing samples in a row or column progress in small colour or alpha steps. Three alpha bands alone do not qualify. | Imported samples, light falloff, opacity and the thresholds in a look. |
+| `flat-ramp` | Four or more shades follow a straight RGB blend, or two neighbours in a declared ramp are nearly identical. | `palette`, `ramps` and the shades selected by `shade`. |
+| `dither` | A repeated two-colour pattern breaks phase or a checker uses cells larger than one pixel. A native pattern at one phase can fill the frame. | The `dither` region, pattern origin and scale of a repeated stamp. |
+
 ## Characters
 
 - For figures in motion, use a `pixelforge-poses` source: bones for limbs, masses for bodies, grid parts for heads, hands and props. Start from the example nearest in build: `examples/hero.poses.json` (slim, in cloth, a scarf that trails) or `examples/knight.poses.json` (stocky, in plate, a shield held still and a sword). A part without `attach` stands at the pose `origin` plus its `at`, an offset rather than a canvas position.
