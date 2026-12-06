@@ -22,7 +22,7 @@ import { PNG_BYTES } from './import.js';
 import { listPresets, briefListing, findListing, findPreset, loadPreset, presetNext, COMPILERS } from './presets.js';
 import { TOPICS, SECTIONED, helpText, jsonTopic, isSchema, resolveTopic } from './help.js';
 import { skillCommand } from './skill.js';
-import { validateAction, compileAction, patchAction, inspectAction, renderAction, sceneViewAction, importAction, sequenceAction } from './actions.js';
+import { validateAction, compileAction, patchAction, inspectCommand, renderAction, sceneViewAction, importAction, sequenceAction } from './actions.js';
 import { tools, sequenceInput, pictureTools, textContent, exportFolder } from './mcp-stdio.js';
 export { MAX_ARGUMENT_DEPTH, parseTextArguments, startMCP, TOOL_TIME_LIMIT, TOOL_MEMORY_LIMIT } from './mcp-stdio.js';
 
@@ -449,7 +449,7 @@ export function createToolRunner({ directory, root, version, openExport, onCatal
         };
         const besideItems = beside === undefined ? [] : await Promise.all(beside.map(async (id, i) => ({ id, recipe: await readRecipeRevision(id, `beside[${i}]`) })));
         const referenceDoc = reference === undefined ? undefined : await readRecipeRevision(reference, 'reference');
-        const inspected = inspectAction(recipe, {
+        const inspected = await inspectCommand(recipe, {
           layers,
           walks,
           poseSheet,
@@ -507,6 +507,7 @@ export function createToolRunner({ directory, root, version, openExport, onCatal
         // says so.
         const impliedGif = options.gif === undefined && saveAs !== null && typeof saveAs === 'object' && Object.keys(saveAs).some(key => key === 'gif' || key.startsWith('gifs/')) && !(isObject(from.recipe?.animations) && !Object.keys(from.recipe.animations).length);
         const { recipe, bundle, view, gifs, gifNotes, check } = await renderAction(from.recipe, {
+          reportGrid: true,
           scale: options.scale,
           columns: options.columns,
           normal: normalDoc,

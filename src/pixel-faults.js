@@ -13,9 +13,11 @@ import { colorDistanceSquared, colorOf, pixelId, traceLine } from './craft.js';
 import { parseColor } from './recipe.js';
 
 // Keep counts independent of the display limit. On a tie the first observation in scan order wins.
-function collector(width) {
+function collector(width, visit) {
   const kinds = new Map();
   function mark(code, index, severity = 1, box) {
+    // A contact sheet can mark every observation without enlarging the agent's coordinate sample.
+    if (visit) visit(code, index % width, Math.floor(index / width), box);
     let row = kinds.get(code);
     if (!row) {
       row = { code, count: 0, coordinates: [], severity: 0 };
@@ -377,7 +379,7 @@ function grid(marks, w, mark) {
 
 // Components use eight neighbours, so a one-pixel diagonal is a single stroke. The work queue is also
 // the component's coordinate list. Keep it bounded by the frame size even when the image is solid.
-function geometry(ids, w, h, mark, singleInk) {
+function geometry(ids, w, h, mark, singleInk, onlyGrid = false) {
   const seen = new Uint8Array(ids.length), queue = new Uint32Array(ids.length), marks = [];
   // A missing sample can split a stroke into two or three disjoint pieces. Fit across that gap only
   // when all the ink fits the same one-pixel corridor and both endpoints support the trace.
@@ -426,16 +428,24 @@ function geometry(ids, w, h, mark, singleInk) {
       marks.push({ x: left, y: top, side: width, hole });
       continue;
     }
-    if (size > 2 * (width + height) || size < 3) continue;
+    if (onlyGrid || size > 2 * (width + height) || size < 3) continue;
     const points = queue.subarray(0, size), box = { left, top, right, bottom };
     if (!stroke(ids, w, ink, points, box, mark)) outline(ids, w, ink, points, box, mark);
   }
   grid(marks, w, mark);
 }
 
-// The caller supplies idsOf(frame.data), which inspection already builds for its cleanup measurements.
-export function pixelFaults(ids, width, height, { palette = {}, ramps = [] } = {}) {
+// Render checks report only the grid evidence in the delivered picture. A native square cell stays
+// square under the common integer enlargement used for the PNG, APNG and GIF.
+export function gridFaults(ids, width, height) {
   const { mark, results } = collector(width);
+  geometry(ids, width, height, mark, 0, true);
+  return results();
+}
+
+// The caller supplies idsOf(frame.data), which inspection already builds for its cleanup measurements.
+export function pixelFaults(ids, width, height, { palette = {}, ramps = [] } = {}, visit) {
+  const { mark, results } = collector(width, visit);
   const first = ids[0];
   let second, several = false;
   for (const id of ids) {

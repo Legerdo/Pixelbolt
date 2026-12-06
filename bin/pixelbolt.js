@@ -796,8 +796,8 @@ try {
         ...(options.track !== undefined && { track: await readJSONOption(options.track, 'track', '{"part":"body","rects":[[4,5,2,1]]}') }),
         ...(options.background !== undefined && { background: options.background })
       } : undefined;
-      const { inspectAction } = await import('../src/actions.js');
-      const inspected = inspectAction(recipe, {
+      const { inspectCommand } = await import('../src/actions.js');
+      const inspected = await inspectCommand(recipe, {
         layers: layerOptions.layers,
         walks,
         poseSheet,
@@ -983,6 +983,7 @@ try {
         const askedGif = options.gif || gifScale !== undefined;
         const { renderAction } = await import('../src/actions.js');
         const { recipe, bundle, gifs, gifNotes: notes, check } = await renderAction(input.document, {
+          reportGrid: true,
           ...(options.scale !== undefined && { scale: Number(options.scale) }),
           ...(options.columns !== undefined && { columns: Number(options.columns) }),
           normal: lit?.document,

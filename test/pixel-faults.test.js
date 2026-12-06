@@ -1,6 +1,12 @@
 // Original matched pairs. Geometry lives in the pixels, independent of operation names and frame labels.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import path from 'node:path';
+import { createToolRunner } from '../src/mcp.js';
 import { renderProject } from '../src/core.js';
 import { idsOf } from '../src/craft.js';
 import { pixelFaults } from '../src/pixel-faults.js';
@@ -92,4 +98,55 @@ test('a deliberate hue turn and three alpha bands stay quiet', () => {
   assert.deepEqual(findings(picture(['aaaccccee'], haze)), []);
   const palette = { a: '#502c5c', b: '#964052', c: '#cf563e', d: '#fc9a5b', e: '#fddf83' };
   assert.deepEqual(findings(picture(['abcde'], palette, [['a', 'b', 'c', 'd', 'e']])), []);
+});
+
+const cliPath = fileURLToPath(new URL('../bin/pixelbolt.js', import.meta.url));
+function cli(recipe, ...args) {
+  const run = spawnSync(process.execPath, [cliPath, ...args], { input: JSON.stringify(recipe), encoding: 'utf8', windowsHide: true });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+test('both inspection calls name all seven faults in native coordinates and render checks carry only grid findings', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-faults-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const run = createToolRunner({ directory: dir, root: dir, version: '0.0.0' });
+  async function call(tool, args) {
+    const result = await run(tool, args);
+    assert.ok(!result.isError, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  }
+  for (const [code, [x, y], clean, project] of pairs) {
+    const inspected = cli(project, 'inspect', '-', '--diagnostics');
+    const viaTool = await call('pixel_inspect', { project, diagnostics: true });
+    assert.deepEqual(viaTool.diagnostics, inspected.diagnostics);
+    const reported = inspected.diagnostics.findings.filter(f => f.code === code);
+    assert.equal(reported.length, 1, code);
+    assert.ok(reported[0].count >= 1);
+    assert.deepEqual([reported[0].frame, reported[0].x, reported[0].y], ['a', x, y]);
+    assert.equal((await call('pixel_inspect', { project })).diagnostics, undefined);
+    const control = await call('pixel_inspect', { project: clean, diagnostics: true });
+    assert.ok(!control.diagnostics.findings.some(f => pairs.some(([kind]) => f.code === kind)));
+    const rendered = cli(project, 'render', '-', '--out', path.join(dir, code));
+    const saved = await call('pixel_render', { project, expect: { width: project.width } });
+    assert.equal(saved.check.ok, true);
+    const expected = code === 'off-grid' || code === 'mixed-size' ? reported : undefined;
+    assert.deepEqual(rendered.check.findings, expected);
+    assert.deepEqual(saved.check.findings, expected);
+  }
+});
+
+test('a diagnostic summary counts omitted and duplicate frames and locates the worst one', () => {
+  const recipe = picture(['.......', 'aaaaaaa', '.......']);
+  recipe.frames = Array.from({ length: 10 }, (_, i) => ({
+    name: 'hold-' + i,
+    ops: [{ op: 'grid', rows: ['.......', 'aaaaaaa', i === 8 ? '..aa...' : '....a..'] }]
+  }));
+  const read = (...extra) => cli(recipe, 'inspect', '-', '--frames', 'hold-0', '--diagnostics', ...extra).diagnostics;
+  const brief = read(), full = read('--full');
+  assert.deepEqual(brief.findings.filter(f => f.code === 'line-weight'), [
+    { code: 'line-weight', count: 11, frame: 'hold-8', x: 2, y: 2 }
+  ]);
+  assert.equal(full.findings.filter(f => f.code === 'line-weight').length, 10);
+  assert.equal(full.findings.filter(f => f.code === 'duplicate').length, 8);
 });

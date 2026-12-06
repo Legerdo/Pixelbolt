@@ -340,8 +340,18 @@ test('diagnostics of a long full-screen effect list findings only for the frames
   assert.ok(made.stdout.length < 4096, `${made.stdout.length} bytes`);
   const { diagnostics } = JSON.parse(made.stdout), kept = diagnostics.frames.map(row => row.frame);
   assert.deepEqual([diagnostics.frameTotals.frames, kept.length, diagnostics.omitted], [48, 3, 45]);
-  assert.ok(diagnostics.findings.every(finding => kept.includes(finding.frame)));
   const full = JSON.parse(cli('inspect', 'rain.json', '--diagnostics', '--full').stdout).diagnostics;
+  // Strays still give coordinates only for the three rows. Each stroke kind names its own worst
+  // frame, which can be one of the 45 omitted rows. Check that frame and the whole-animation sum.
+  const strokes = ['uneven-steps', 'line-weight'];
+  assert.ok(diagnostics.findings.filter(f => !strokes.includes(f.code)).every(f => kept.includes(f.frame)));
+  for (const code of strokes) {
+    const rows = full.findings.filter(f => f.code === code);
+    const worst = rows.reduce((a, b) => b.count > a.count ? b : a);
+    assert.deepEqual(diagnostics.findings.filter(f => f.code === code), [
+      { code, count: rows.reduce((n, f) => n + f.count, 0), frame: worst.frame, ...worst.coordinates[0] }
+    ]);
+  }
   const others = full.findings.filter(finding => finding.code === 'isolated' && !kept.includes(finding.frame));
   assert.equal(diagnostics.findingTotals.isolated, `${others.reduce((sum, finding) => sum + finding.count, 0)} pixels in ${others.length} frames`);
   assert.equal(full.findingTotals, undefined);

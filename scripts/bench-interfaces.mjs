@@ -61,20 +61,23 @@ function execute(state, memory) {
 
 function interfaceCase(kind, size) {
   const mcp = kind === 'mcp', help = kind === 'help';
+  const diagnostics = kind === 'diagnostics', largest = diagnostics && size === 'largest';
   return {
-    id: help ? 'cli/help' : (mcp ? 'mcp/validate' : 'cli/validate') + '/size-' + size,
-    area: mcp ? 'mcp' : 'cli', size, what: mcp ? 'stdio initialize and pixel_validate (' + size + ')' : help ? 'cold CLI help' : 'cold CLI validate (' + size + ')',
+    id: diagnostics ? 'diagnostics/' + size : help ? 'cli/help' : (mcp ? 'mcp/validate' : 'cli/validate') + '/size-' + size,
+    area: mcp ? 'mcp' : 'cli', size, what: diagnostics ? 'inspect --diagnostics on ' + (largest ? 'Lodekeeper' : 'coin') :
+      mcp ? 'stdio initialize and pixel_validate (' + size + ')' : help ? 'cold CLI help' : 'cold CLI validate (' + size + ')',
     setup: async (_load, root) => {
       const cwd = mkdtempSync(path.join(os.tmpdir(), 'pixelbolt-bench-interface-'));
       try {
-        const recipe = coin(size), cli = path.join(root, 'bin/pixelbolt.js');
-        const args = mcp ? ['mcp', '--root', '.', '--out', 'out', '--no-skill'] : help ? ['help'] : ['validate', 'coin.json'];
+        const recipe = largest ? null : coin(size), cli = path.join(root, 'bin/pixelbolt.js');
+        const args = diagnostics ? ['inspect', largest ? path.join(root, 'examples/lodekeeper-faceted.stack.json') : 'coin.json', '--diagnostics'] :
+          mcp ? ['mcp', '--root', '.', '--out', 'out', '--no-skill'] : help ? ['help'] : ['validate', 'coin.json'];
         const input = mcp ? [
           { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'bench', version: '1' } } },
           { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'pixel_validate', arguments: { project: recipe } } }
         ].map(message => JSON.stringify(message)).join('\n') + '\n' : '';
-        if (!mcp && !help) writeFileSync(path.join(cwd, 'coin.json'), JSON.stringify(recipe));
-        const state = { cwd, cli, args, input, mcp, frames: help ? 1 : recipe.frames.length };
+        if (!mcp && !help && !largest) writeFileSync(path.join(cwd, 'coin.json'), JSON.stringify(recipe));
+        const state = { cwd, cli, args, input, mcp, frames: help ? 1 : largest ? 72 : recipe.frames.length };
         const { peak, memoryTree } = execute(state, true);
         return { ...state, childPeakMB: peak, memoryTree };
       } catch (error) {
@@ -90,4 +93,5 @@ function interfaceCase(kind, size) {
   };
 }
 
-export const interfaceCases = () => [interfaceCase('help', 'shipped'), ...sizes.flatMap(size => ['validate', 'mcp'].map(kind => interfaceCase(kind, size)))];
+export const interfaceCases = () => [interfaceCase('help', 'shipped'), ...sizes.flatMap(size => ['validate', 'mcp'].map(kind => interfaceCase(kind, size))),
+  interfaceCase('diagnostics', 'shipped'), interfaceCase('diagnostics', 'largest')];

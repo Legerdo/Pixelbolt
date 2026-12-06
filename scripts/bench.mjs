@@ -276,6 +276,8 @@ const speedBudgets = {
   'cli/validate/size-shipped': [110, 95],
   'compile/shipped-serial': [40000, 59000],
   'crystal/size-double': [29, 36],
+  'diagnostics/shipped': [200, 240],
+  'diagnostics/largest': [1350, 1900],
   'export/bundle-full-total': [1800, 2500],
   'fx/cropped-particles': [650, 750],
   'powder/work-210000000': [800, 1100],

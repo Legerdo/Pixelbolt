@@ -622,7 +622,7 @@ function compositeSelection(frames, indices, stacks, under, width, height, diagn
 // beside's, how many sheets it draws in one image (1 to 9; stackViews refits the tallest when they pass it). `share`
 // is stackViews' own: the room a sheet stacked beside others is refitted to ({ maxHeight, maxWidth, stack, why }, and
 // `others`, the least each other sheet takes). `measure` is stackEvery's: the sheet laid out with no pixels drawn.
-export function inspectProject(project, options = {}, { sheets = 1, share, measure = false } = {}) {
+export function inspectProject(project, options = {}, { sheets = 1, share, measure = false, pixelFaults } = {}) {
   object(options, 'inspect', ['frames', 'animation', 'region', 'grid', 'scale', 'background', 'view', 'native', 'diagnostics', 'maxCells', 'step', 'offset', 'every', 'guides', 'stack', 'under']);
   // The project as given: stack and under replace `project` with their composites, and a refit starts again from this.
   const source = project, { width, height } = project;
@@ -832,7 +832,7 @@ export function inspectProject(project, options = {}, { sheets = 1, share, measu
   }
   if (every !== undefined) view.sampling = { total, shown: cells.length, every, positions, method: `${methods.join(', then ')}; a frame fills a cell for each ${every} ms it is held` };
   else if (total !== cells.length) view.sampling = { total, shown: cells.length, omitted: total - cells.length, positions, ...((step > 1 || offset > 0) && { step, offset }), method: `${methods.join(', then ')}; durations are original, not playback timing` };
-  if (diagnostics) view.diagnostics = analyzeProject(project);
+  if (diagnostics) view.diagnostics = analyzeProject(project, pixelFaults);
   if (options.animation !== undefined && !measure && (diagnostics || mode === 'onion' || every !== undefined)) {
     const a = project.animations[options.animation], fps = animationFps(project, options.animation); let start = 0;
     view.timing = {
@@ -916,8 +916,9 @@ export function onionPixels(project, animation, position) {
 }
 
 // Advisory evidence, not an aesthetic score. Never changes artwork or invalidates holds/sparks.
-export function analyzeProject(project) {
+export function analyzeProject(project, pixelFaults) {
   const { width, height, frames } = project, findings = [], hashes = new Map(), cleanup = new Map();
+  const observations = pixelFaults && new Map();
   const known = new Set(Object.values(project.palette).map(color => colorId(parseColor(color), 0)));
   const stats = frames.map(frame => {
     const colors = new Set(), outside = new Set(), blended = new Set(), isolated = [], unlisted = [], mixes = [];
@@ -940,8 +941,11 @@ export function analyzeProject(project) {
         }
       }
       let neighbor = false;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        if ((dx || dy) && x + dx >= 0 && x + dx < width && y + dy >= 0 && y + dy < height && frame.data[((y + dy) * width + x + dx) * 4 + 3]) neighbor = true;
+      for (let dy = -1; dy <= 1 && !neighbor; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if ((dx || dy) && x + dx >= 0 && x + dx < width && y + dy >= 0 && y + dy < height && frame.data[((y + dy) * width + x + dx) * 4 + 3]) {
+          neighbor = true;
+          break;
+        }
       }
       if (!neighbor) { isolatedCount++; if (isolated.length < 32) isolated.push({ x, y }); }
     }
@@ -957,8 +961,13 @@ export function analyzeProject(project) {
     // finished art most L-steps and specks are deliberate (highlight strokes, small rounded corners, texture).
     if (!cleanup.has(same?.name)) {
       const ids = visible ? idsOf(frame.data) : null;
+      if (ids && pixelFaults) observations.set(frame.name, pixelFaults(ids, width, height, project));
       cleanup.set(frame.name, ids ? { corners: cleanupIds(ids, width, height, { corners: true }).length, strays: cleanupIds(ids, width, height, { strays: true }).length } : { corners: 0, strays: 0 });
     } else cleanup.set(frame.name, cleanup.get(same.name));
+    if (observations && visible) {
+      const faults = observations.get(same?.name ?? frame.name);
+      for (const finding of faults) findings.push({ ...finding, frame: frame.name });
+    }
     return { frame: frame.name, visible, colors: colors.size, ...cleanup.get(frame.name) };
   });
   const difference = (a, b) => {
@@ -994,7 +1003,34 @@ export function analyzeProject(project) {
 // left out: a pose a cycle passes twice, or a hold, is no finding to act on, and two cold runs read the list as noise
 // (`--full` keeps everything). `analyzeProject` still measures every frame.
 export const DIAGNOSTIC_ROWS = 8;
+// A repeated fault still costs one row. Choose the frame with the most occurrences, taking the first
+// frame on a tie. Its first coordinate already names that frame's strongest observation.
+export function briefPixelFaults(faults) {
+  const byCode = new Map();
+  for (const finding of faults) {
+    const { code, count } = finding;
+    const group = byCode.get(code) ?? { total: 0, worst: finding };
+    group.total += count;
+    if (count > group.worst.count) group.worst = finding;
+    byCode.set(code, group);
+  }
+  return [...byCode.values()].map(({ total, worst }) => ({
+    code: worst.code, count: total, frame: worst.frame, ...worst.coordinates[0]
+  }));
+}
+
 export function briefDiagnostics(diagnostics) {
+  const measured = [], other = [];
+  for (const finding of diagnostics.findings) {
+    if (['off-grid', 'mixed-size', 'uneven-steps', 'line-weight', 'soft-ramp', 'flat-ramp', 'dither'].includes(finding.code)) measured.push(finding);
+    else other.push(finding);
+  }
+  const report = briefFrameDiagnostics({ ...diagnostics, findings: other });
+  if (measured.length) report.findings.push(...briefPixelFaults(measured));
+  return report;
+}
+
+function briefFrameDiagnostics(diagnostics) {
   const { frames, ...rest } = diagnostics;
   rest.findings = rest.findings.filter(finding => finding.code !== 'duplicate');
   if (frames.length <= DIAGNOSTIC_ROWS) return { advisory: rest.advisory, frames, ...(rest.animations && { animations: rest.animations }), findings: rest.findings };

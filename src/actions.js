@@ -94,9 +94,16 @@ export function patchAction(base, { changes, overlay, imageWhenUnchanged = false
   return { recipe, edits, rebased: Boolean(applied.rebased), before, after, image, report, comparison: briefComparison(report) };
 }
 
+// Load the detectors only for a diagnostic request. The in-memory action remains synchronous, including
+// for browser-like callers that supply their own measurements or ask only for the original frame counts.
+export async function inspectCommand(recipe, options = {}) {
+  const measure = options.inspection?.diagnostics === true ? (await import('./pixel-faults.js')).pixelFaults : undefined;
+  return inspectAction(recipe, options, measure);
+}
+
 // Renders a recipe and runs one of the four inspection modes (walks, poseSheet, motion, or contact sheet),
 // with optional beside stacking, reference comparison, diagnostics briefing and palette usage report.
-export function inspectAction(recipe, { layers, walks = false, poseSheet, motion, inspection = {}, metadata, reference, beside = [], palette = false, full = false, call = 'mcp', label, formatBesideName, formatBesideError } = {}) {
+export function inspectAction(recipe, { layers, walks = false, poseSheet, motion, inspection = {}, metadata, reference, beside = [], palette = false, full = false, call = 'mcp', label, formatBesideName, formatBesideError } = {}, pixelFaults) {
   const layerOptions = layers === undefined ? {} : { layers };
   const owners = walks || inspection.view === 'parts' || Boolean(motion) || palette === true;
   const project = renderProject(recipe, { ...layerOptions, ...(owners && { owners: true }) });
@@ -106,7 +113,7 @@ export function inspectAction(recipe, { layers, walks = false, poseSheet, motion
   if (walks) view = inspectWalks(project, inspection, metadata, recipe);
   else if (poseSheet !== undefined) view = inspectPoseSheet(project, poseSheet, inspection);
   else if (motion) view = inspectMotion(project, { ...motion, metadata }, recipe);
-  else view = inspectProject(project, inspection, share);
+  else view = inspectProject(project, inspection, pixelFaults ? { ...share, pixelFaults } : share);
   let drawn = view;
   if (beside.length) {
     if (inspection.native || inspection.grid) {
@@ -127,7 +134,7 @@ export function inspectAction(recipe, { layers, walks = false, poseSheet, motion
 
 // Prepares an export bundle, optional normal pass, optional GIFs (checking the 64 MP per-render GIF budget
 // before encoding any), optional contact-sheet view and delivery check — all in memory before writing files.
-export async function renderAction(sourceRecipe, { scale, columns, normal: normalDocument, animation, gif, gifScalePath, expect: rawExpect, call = 'mcp', checkStillsAnimation = false, previewView = false } = {}) {
+export async function renderAction(sourceRecipe, { scale, columns, normal: normalDocument, animation, gif, gifScalePath, expect: rawExpect, call = 'mcp', checkStillsAnimation = false, previewView = false, reportGrid = false } = {}) {
   const expect = rawExpect === undefined ? undefined : readExpect(rawExpect, sourceRecipe);
   if (columns !== undefined && sourceRecipe?.sheet?.trim === true) {
     refuse(call, 'columns', `${optionName(call, 'columns')} lays the sheet out as a grid, and this recipe's sheet.trim packs each frame by its visible bounds, which ignores columns; ${call === 'cli' ? 'set sheet.trim to false in the input recipe' : 'pixel_patch {"set": "sheet.trim", "value": false}'} first`);
@@ -162,7 +169,8 @@ export async function renderAction(sourceRecipe, { scale, columns, normal: norma
   }
   const gifs = wantsGif && !bundle.still ? Object.keys(bundle.project.animations).map(name => animationGIF(bundle.project, name, gif)) : [];
   const gifNotes = gifs.flatMap(item => item.notes.map(text => `${item.animation}: ${text}`)).slice(0, 16);
-  const check = checkDelivery(bundle.project, { recipe, gifs: (call === 'mcp' || wantsGif) && !bundle.still ? gifs : undefined, expect, animation, call, scale, recipeScale,
+  const gridFaults = reportGrid ? (await import('./pixel-faults.js')).gridFaults : undefined;
+  const check = checkDelivery(bundle.project, { recipe, gridFaults, gifs: (call === 'mcp' || wantsGif) && !bundle.still ? gifs : undefined, expect, animation, call, scale, recipeScale,
     getRevision: () => revisionIdFromText(JSON.stringify(recipe)) });
   return { recipe, bundle, view, gifs, gifNotes, check };
 }

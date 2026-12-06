@@ -263,7 +263,7 @@ function toolDefinitions() {
       view: { enum: ['color', 'silhouette', 'grayscale', 'onion', 'tile', 'parts', 'motion', 'walks'], default: 'color', description: 'walks reviews every rigid walk cycle in the pose source. onion and motion need animation; motion reports gait and loop joins. parts colours pixels by their owner. tile repeats each frame 3x3.' },
       native: { type: 'boolean', default: false, description: 'Also return a 1x contact sheet.' },
       palette: { type: 'boolean', default: false, description: 'Also list each palette key with its colour, pixels and the parts it colours.' },
-      diagnostics: { type: 'boolean', default: false, description: 'Advisory evidence: duplicate and empty frames, stray pixels, palette, loop joins, timing, cleanup counts.' },
+      diagnostics: { type: 'boolean', default: false, description: 'Advisory frame, palette, timing and cleanup checks plus grid, stroke, ramp and dither faults.' },
       maxCells: { type: 'integer', minimum: 1, maximum: 256, description: 'Show at most this many evenly spaced cells; step and offset pick positions instead.' },
       step: { type: 'integer', minimum: 1, maximum: 1024, default: 1, description: 'Keep every step-th cell from offset; step 2 shows the A frames of an A/B strobe.' },
       offset: { type: 'integer', minimum: 0, maximum: 2047, default: 0, description: 'First sampled position, counting from zero.' },
