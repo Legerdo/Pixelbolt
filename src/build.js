@@ -14,6 +14,7 @@ import { animationGIF, renderProject } from './index.js';
 import { COMPILERS, findPreset, loadPreset, PRESET_FOLDER } from './presets.js';
 import { assertInside, linkPalette, resolveReferences } from './resolve.js';
 import { readSize } from './resize.js';
+import { parseFrameRate } from './frame-rate.js';
 import { point } from './recipe.js';
 import { buildView, layerMap, nameList, selectors, withMetadata } from './build-views.js';
 
@@ -23,7 +24,7 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const INPUTS = ['file', 'preset', 'module'];
 export const OUTPUT_OPTIONS = {
   sheet: ['scale', 'columns', 'filename', 'background', 'godot', 'order', ...selectors],
-  bundle: ['scale', 'columns'], gif: ['scale', 'background', 'animation'],
+  bundle: ['scale', 'columns'], gif: ['scale', 'background', 'animation', 'fps'],
   still: ['frame', 'scale', 'background', ...selectors]
 };
 const OPTIONS = OUTPUT_OPTIONS;
@@ -87,7 +88,10 @@ function outputSpec(value, where) {
   }
   const options = Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
   for (const [key, val] of Object.entries(options)) {
-    if (key === 'filename') {
+    if (key === 'fps') {
+      if (!['string', 'number'].includes(typeof val)) fail(where + '.fps', 'expected a frame rate above 0 and up to 240');
+      parseFrameRate(val, where + '.fps');
+    } else if (key === 'filename') {
       if (typeof val !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.png$/.test(val) || /^(con|nul|prn|aux|com[1-9]|lpt[1-9])\./i.test(val))
         fail(where + '.filename', 'expected a portable PNG file name such as spark_8x2.png without a folder');
     } else if (key === 'godot') {
@@ -169,7 +173,7 @@ function readEntries(manifest) {
     if (kind === 'file' && !/\.json$/i.test(input)) fail(field, 'expected a .json recipe or compiler source');
     if (kind === 'module' && !/\.(js|mjs)$/i.test(input)) fail(field, 'expected a .js or .mjs module');
     const outputs = nonemptyArray(value.outputs, `${where}.outputs`).map((o, i) => outputSpec(o, `${where}.outputs[${i}]`));
-    const extended = Boolean(palette || layerGroups || metadata || outputs.some(o => o.view));
+    const extended = Boolean(palette || layerGroups || metadata || outputs.some(o => o.view || o.options.fps !== undefined));
     if (layerGroups || metadata) for (const out of outputs) if (out.kind === 'sheet') out.view = true;
     return { name, where, field, kind, input, palette, layerGroups, metadata, extended, compile: compileOptions(value.compile, `${where}.compile`), outputs };
   });
@@ -225,11 +229,11 @@ async function moduleValue(file, bytes) {
 }
 // When resolution fails partway, it cannot return the list of files it read. Reserve the named palettes and
 // recipe references in that input so another entry can still build safely, even under --force.
-async function protectReferences(value, baseDir, inputs, visited = new Set()) {
+async function protectReferences(value, baseDir, inputs, root, visited = new Set()) {
   if (!value || typeof value !== 'object') return;
   for (const [key, child] of Object.entries(value)) {
     if (typeof child !== 'string' || !['recipe', '$ref'].includes(key)) {
-      if (child && typeof child === 'object') await protectReferences(child, baseDir, inputs, visited);
+      if (child && typeof child === 'object') await protectReferences(child, baseDir, inputs, root, visited);
       continue;
     }
     const file = path.resolve(baseDir, child);
@@ -238,9 +242,10 @@ async function protectReferences(value, baseDir, inputs, visited = new Set()) {
       visited.add(file);
       let nested;
       try {
+        await assertInside(file, root, 'recipe');
         if ((await stat(file)).isFile()) nested = parseJSON(await readFile(file), file);
       } catch { continue; }
-      await protectReferences(nested, path.dirname(file), inputs, visited);
+      await protectReferences(nested, path.dirname(file), inputs, root, visited);
     }
   }
 }
@@ -264,15 +269,29 @@ async function loadInput(entry, directory, inputs) {
       original = JSON.parse(JSON.stringify(original));
     } else original = parseJSON(bytes, entry.field);
   }
-  if (original?.format === 'pixelforge-scene') fail(entry.field, 'scenes are not built from a manifest yet; use pixelbolt scene or pixelbolt gif');
+  const scene = original?.format === 'pixelforge-scene';
+  if (scene) {
+    if (original.version !== undefined) entry.extended = true;
+    for (const out of entry.outputs) {
+      if (!['gif', 'bundle'].includes(out.kind))
+        fail(out.where + '.' + out.kind, 'a scene takes bundle or gif. For a single export use pixelbolt scene or pixelbolt gif');
+      const bad = Object.keys(out.options).find(key => out.kind === 'bundle' || key === 'animation');
+      if (bad) fail(out.where + '.' + bad, out.kind === 'bundle' ? 'a scene bundle takes only its folder' : 'a scene GIF takes fps, scale and background');
+    }
+    for (const key of ['compile', 'layerGroups', 'metadata', 'palette']) if (entry[key] !== undefined)
+      fail(entry.where + '.' + key, 'set scene properties in the scene document and sprite properties on its assets');
+  } else for (const out of entry.outputs) if (out.options.fps !== undefined)
+    fail(out.where + '.fps', 'fps applies to scene GIFs. A sprite uses the durations of its frames.');
   if (!isObject(original)) fail(entry.field, 'expected a recipe or compiler source object');
   const compilers = original.format === 'pixelforge-normals' ? deferredCompilers : COMPILERS;
-  const resolution = await resolveReferences(original, { baseDir, compilers }).catch(async error => {
-    await protectReferences(original, baseDir, inputs);
+  const root = entry.kind === 'preset' ? PRESET_FOLDER : directory;
+  const resolution = await resolveReferences(original, { baseDir, compilers, root }).catch(async error => {
+    if (!scene) await protectReferences(original, baseDir, inputs, root);
     throw error;
   });
   for (const file of resolution.files) inputs.add(file);
   let document = resolution.document;
+  if (scene) return { document, scene, resolution, baseDir };
   if (entry.palette) {
     const where = entry.where + '.palette';
     const resolved = await resolveReferences({ palette: entry.palette }, { baseDir: directory, root: directory })
@@ -315,6 +334,7 @@ function sheetNames(name) { return [`${name}.png`, `${name}.atlas.json`]; }
 function knownFiles(out, loaded) {
   if (!folderOutput(out.kind)) return [out.dest];
   if (!loaded) return [];
+  if (loaded.scene) return ['scene.json', 'scene.png', 'alignment.json', 'unlit.png', 'preview.html'].map(file => path.posix.join(out.dest, file));
   const { document } = loaded, name = out.options.filename?.slice(0, -4) ?? loaded.name, names = sheetNames(name);
   if (out.options.godot) names.push(name + '.tres');
   if (out.kind === 'bundle') {
@@ -402,8 +422,7 @@ function fieldError(error, where, options = {}) {
 }
 function outputReport(result, list, out, files) {
   if (!files.length) return;
-  if (out.kind === 'bundle') result[list].push({ folder: out.dest, files: files.length });
-  else result[list].push(...files);
+  result[list].push(...files);
 }
 const refusal = (file, reason) => ({ file, reason, message: `${file} ${reason === 'edited' ? 'was changed by hand' : 'already exists without a matching build record'}; move it to keep it, or run pixelbolt build --force to replace it` });
 
@@ -502,7 +521,11 @@ async function examine(entry, out, version, locate) {
 }
 async function planOutput(entry, out, locate, version, options, result) {
   const { inputs, problems, files } = await examine(entry, out, version, locate);
-  if (options.check) { result.problems.push(...problems); return; }
+  if (options.check) {
+    result.problems.push(...problems);
+    if (!problems.length) outputReport(result, 'skipped', out, [...files]);
+    return;
+  }
   if (!problems.length) { outputReport(result, 'skipped', out, [...files]); return; }
   // With identical inputs/version the recorded hash already tells us the bytes a render would make.
   const edits = problems.filter(p => p.reason === 'edited');
@@ -513,9 +536,44 @@ async function planOutput(entry, out, locate, version, options, result) {
   out.inputs = inputs;
   return true;
 }
+// A kept compiled recipe can stay linked to its source palette. Rebase the reference
+// for the actual destination. Keep an existing, unchanged inline copy from an older build.
+function prepareKeep(entry, directory, recipe) {
+  const inline = Buffer.from(entry.loaded.scene ? json(recipe) : formatJSON(recipe));
+  entry.keepBytes = inline;
+  if (entry.kind === 'preset' || !entry.loaded.source || !entry.loaded.resolution.palettes.length) return;
+  const linked = linkPalette(recipe, entry.loaded, path.join(directory, entry.keep));
+  if (linked !== recipe) {
+    entry.legacyKeep = inline;
+    entry.keepBytes = Buffer.from(formatJSON(linked));
+  }
+}
+
 async function renderEntry(entry, directory, options, result) {
+  if (entry.loaded.scene) {
+    const { document, resolution } = entry.loaded;
+    const { createSceneBundle, sceneGIF } = await import('./scene-export.js');
+    const { prepareScene } = await import('./scene.js');
+    const settings = { sourceWarnings: resolution.warnings };
+    if (options.keep !== undefined) prepareKeep(entry, directory, document);
+    const pending = entry.outputs.filter(o => o.inputs);
+    let bundle, scene;
+    for (const out of pending.filter(o => o.kind === 'bundle')) {
+      bundle ??= await createSceneBundle(document, settings);
+      scene = bundle.scene;
+      out.bytes = new Map([...bundle.files].map(([key, data]) => [path.posix.join(out.dest, key), data]));
+    }
+    for (const out of pending.filter(o => o.kind === 'gif')) {
+      scene ??= prepareScene(document, settings);
+      const gif = sceneGIF(scene, out.options);
+      out.bytes = new Map([[out.dest, gif.data]]);
+    }
+    result.stats.rendered++;
+    result.rendered.push(entry.name);
+    return;
+  }
   const recipe = await makeRecipe(entry, directory, result.stats);
-  if (options.keep !== undefined) entry.keepBytes = Buffer.from(formatJSON(recipe));
+  if (options.keep !== undefined) prepareKeep(entry, directory, recipe);
   const cache = new Map();
   const map = entry.layerGroups || entry.outputs.some(o => o.options.layers)
     ? layerMap(recipe, entry.layerGroups, entry.where + '.layerGroups') : undefined;
@@ -677,6 +735,23 @@ function finish(result) {
   return result;
 }
 
+// Keep the programmatic list complete. The CLI counts untouched files and caps long
+// change lists, including files inside bundles. Validation and ownership errors stay actionable.
+export function briefBuild({ stats, manifest, record, ...result }, shown) {
+  if (stats) {
+    if (result.skipped) result.skipped = result.skipped.length;
+    if (result.ok && !result.written && !result.adopted && !result.removed && !result.orphaned) delete result.rendered;
+    for (const key of ['written', 'removed', 'adopted', 'rendered', 'orphaned']) {
+      const files = result[key];
+      if (files?.length > 20) {
+        result[key] = files.slice(0, 20);
+        result[key + 'Count'] = files.length;
+      }
+    }
+  }
+  return { ok: result.ok, ...(manifest && { manifest: shown(manifest) }), ...result, ...(record && { record: shown(record) }) };
+}
+
 // Build, check, or initialize a manifest. Supplying version lets a caller exercise version changes offline.
 export async function build(target = '.', options = {}, version = options.version) {
   if (options.adopt && (options.check || options.init || options.force)) fail('--adopt', 'cannot be combined with --check, --init or --force');
@@ -762,7 +837,7 @@ export async function build(target = '.', options = {}, version = options.versio
       catch (error) { result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, entry.compile ? `${entry.where}.compile` : entry.field, entry.compile)) }); }
     } else if (keep) {
       // --keep asks for every selected entry's recipe: a source whose outputs are current is compiled for it, not rendered.
-      try { entry.keepBytes = Buffer.from(formatJSON(await makeRecipe(entry, directory, result.stats))); }
+      try { prepareKeep(entry, directory, await makeRecipe(entry, directory, result.stats)); }
       catch (error) { result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, entry.compile ? `${entry.where}.compile` : entry.field, entry.compile)) }); }
     }
   }
@@ -797,7 +872,8 @@ export async function build(target = '.', options = {}, version = options.versio
       if (entry.keepBytes) {
         try {
           const disk = (await locate(entry.keep, '--keep')).disk, before = await readBytes(disk);
-          if (before && fileHash(entry.keep, before) === fileHash(entry.keep, entry.keepBytes)) result.skipped.push(entry.keep);
+          if (before && [entry.keepBytes, entry.legacyKeep].some(bytes => bytes && fileHash(entry.keep, before) === fileHash(entry.keep, bytes)))
+            result.skipped.push(entry.keep);
           else if (before && !options.force) result.refused.push({ file: entry.keep, reason: 'existing', message: 'a different kept recipe is there; choose another --keep folder or pass --force' });
           else {
             const change = { disk, before, after: entry.keepBytes };

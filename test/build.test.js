@@ -846,3 +846,81 @@ test('a pin-only upgrade preserves legacy outputs and the lock, while an input e
   assert.equal((await f.build({ version, check: true })).ok, false);
   assert.ok((await f.build({ version })).written.includes('first.png'));
 });
+
+test('scene documents build the CLI bundle and GIF, track assets and report bounded file lists', async t => {
+  const f = await fixture(t), scene = { format: 'pixelforge-scene', version: 1, name: 'room', width: 16, height: 16, duration: 320,
+    assets: { dot: 'art.json' }, instances: [{ asset: 'dot', at: [4, 4], animation: 'walk' }] };
+  await f.put('room.json', scene);
+  const outputs = [{ gif: 'loop.gif', fps: 25, scale: 2, background: '#123456' }, { bundle: 'level' }];
+  await f.manifest([entry(outputs, { file: 'room.json' })]);
+  const first = f.command(0, 'build');
+  assert.ok(first.written.includes('loop.gif') && first.written.includes('level/scene.png'));
+  assert.ok(first.written.length <= 20);
+  const names = await fileList(f.at('level'));
+  assert.equal(first.writtenCount, names.length + 1);
+  const clean = f.command(0, 'build');
+  assert.equal(clean.skipped, names.length + 1);
+  assert.equal(clean.rendered, undefined);
+  assert.equal(f.command(0, 'build', '--check').skipped, names.length + 1);
+  f.command(0, 'scene', 'room.json', '--out', 'ref');
+  f.command(0, 'gif', 'room.json', '--out', 'ref.gif', '--fps', '25', '--scale', '2', '--background', '#123456');
+  assert.deepEqual(await f.read('loop.gif'), await f.read('ref.gif'));
+  assert.deepEqual(names, await fileList(f.at('ref')));
+  for (const file of names) assert.deepEqual(await f.read('level/' + file), await f.read('ref/' + file), file);
+  await f.put('art.json', { ...recipe, palette: { k: '#eeaa22' } });
+  assert.equal((await f.build({ check: true })).ok, false);
+  const changes = f.command(0, 'build');
+  assert.ok(changes.written.includes('level/scene.png'));
+  assert.ok(!changes.written.some(p => p.endsWith('.js')));
+  await f.put('level/scene.png', 'hand edited');
+  await f.put('art.json', recipe);
+  const before = await f.read('loop.gif');
+  assert.equal((await f.build()).refused[0].reason, 'edited');
+  assert.deepEqual(await f.read('loop.gif'), before);
+  assert.equal((await f.build({ force: true })).ok, true);
+  await f.put('scene.mjs', 'export default ' + JSON.stringify(scene));
+  await f.manifest([{ name: 'room', module: 'scene.mjs', outputs: [{ ...outputs[0], gif: 'module.gif' }] }]);
+  assert.equal((await f.build()).ok, true);
+  assert.deepEqual(await f.read('loop.gif'), await f.read('module.gif'));
+});
+
+test('scene bundles protect dynamic file names, linked inputs and the manifest boundary', async t => {
+  const f = await fixture(t), outside = await fixture(t);
+  const scene = { format: 'pixelforge-scene', version: 1, name: 'room', width: 16, height: 16,
+    assets: { dot: 'art.json' }, instances: [{ asset: 'dot', at: [4, 4] }] };
+  await f.put('room.json', scene);
+  await f.manifest([entry([{ bundle: 'level' }], { file: 'room.json' }), entry([{ still: 'level/unlit.png' }], { name: 'sprite' })]);
+  await assert.rejects(f.build(), /two outputs/);
+  assert.equal(f.exists('level'), false);
+  await f.manifest([entry([{ gif: 'room.gif' }], { file: 'room.json' })]);
+  await f.put('room.json', { ...scene, assets: { dot: outside.at('art.json') } });
+  assert.match(JSON.stringify((await f.build()).failed), /inside/);
+  assert.equal(f.exists('room.gif'), false);
+  await f.put('room.json', scene);
+  for (const [out, key] of [[{ bundle: 'level', scale: 1 }, 'scale'], [{ gif: 'loop.gif', animation: 'walk' }, 'animation']]) {
+    await f.manifest([entry([out], { file: 'room.json' })]);
+    assert.equal((await f.build()).failed[0].path, 'entries.hero.outputs[0].' + key);
+    assert.equal(f.exists(lock), false);
+  }
+});
+
+test('a kept compiler source links its palette relative to the destination, preserving an existing inline copy', async t => {
+  const f = await fixture(t);
+  await f.put('src/actor.json', poses);
+  await f.put('src/colors.json', palette);
+  await f.manifest([entry([{ still: 'pose.png' }], { file: 'src/actor.json' })]);
+  const keep = 'saved/recipes', file = keep + '/hero.json';
+  assert.ok((await f.build({ keep })).ok);
+  const saved = await f.json(file);
+  assert.equal(saved.palette.$ref, '../../src/colors.json');
+  f.command(0, 'compile', 'src/actor.json', '--out', keep + '/reference.json');
+  assert.deepEqual(await f.read(file), await f.read(keep + '/reference.json'));
+  await rm(f.at(file));
+  assert.ok((await f.build({ keep })).ok);
+  assert.deepEqual(await f.json(file), saved);
+  const { resolveReferences } = await import('../src/resolve.js');
+  const inline = Buffer.from(formatJSON((await resolveReferences(saved, { baseDir: f.at(keep) })).document));
+  await f.put(file, inline);
+  assert.ok((await f.build({ keep })).ok);
+  assert.deepEqual(await f.read(file), inline);
+});

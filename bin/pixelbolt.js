@@ -184,6 +184,7 @@ one PNG holds. Without --frame the reply lists the recipe's first 12 frames and 
 Build reads pixelbolt.build.json and records the files it wrote in pixelbolt.build.lock.json. Commit both files.
 Files changed by hand stay in place unless you pass --force. A module entry runs as Node runs it.
 --adopt records matching unowned pictures without rewriting them. Pixel differences stay on disk.
+Scene files take a bundle folder or a GIF with optional fps, scale and background.
 Run pixelbolt build --check in CI to check the outputs without writing them.
 Sequence writes one PNG per video frame with alpha, plus sequence.json and a README with the ffmpeg command for a
 .mov. --size is 720p, 1080p, 1440p, 4k, vertical, square or WIDTHxHEIGHT; the sprite is enlarged by a whole number
@@ -574,9 +575,9 @@ try {
     }
     if (command === 'build') {
       // The counts of compiles and renders are for tests; `rendered` names the entries a reply needs.
-      const { build } = await import('../src/build.js');
-      const { stats, manifest, record, ...result } = await build(positional[0], options);
-      print({ ok: result.ok, ...(manifest && { manifest: shown(manifest) }), ...result, ...(record && { record: shown(record) }) }, result.ok ? process.stdout : process.stderr);
+      const { build, briefBuild } = await import('../src/build.js');
+      const result = briefBuild(await build(positional[0], options), shown);
+      print(result, result.ok ? process.stdout : process.stderr);
       if (!result.ok) process.exitCode = 1;
     } else if (command === 'init') {
       const file = positional[0] ?? 'sprite.pixel.json';
