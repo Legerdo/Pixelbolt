@@ -14,7 +14,8 @@ import { animationGIF, renderProject } from './index.js';
 import { COMPILERS, findPreset, loadPreset, PRESET_FOLDER } from './presets.js';
 import { assertInside, linkPalette, resolveReferences } from './resolve.js';
 import { readSize } from './resize.js';
-import { buildView, layerMap, nameList, selectors } from './build-views.js';
+import { point } from './recipe.js';
+import { buildView, layerMap, nameList, selectors, withMetadata } from './build-views.js';
 
 const MANIFEST = 'pixelbolt.build.json', RECORD = 'pixelbolt.build.lock.json';
 const NOTE = `Written by pixelbolt build: what it wrote, so it never replaces a file changed by hand. Commit it beside ${MANIFEST}; don't edit it.`;
@@ -124,8 +125,33 @@ function readEntries(manifest) {
     const where = `entries.${name}`;
     if (seen.has(name.toLowerCase())) fail(`${where}.name`, 'entry names must be unique ignoring case');
     seen.add(name.toLowerCase());
-    checkFields(value, ['name', ...INPUTS, 'compile', 'outputs', 'palette', 'layerGroups'], where);
-    const { palette, layerGroups } = value;
+    checkFields(value, ['name', ...INPUTS, 'compile', 'outputs', 'palette', 'layerGroups', 'metadata'], where);
+    const { palette, layerGroups, metadata } = value;
+    if (metadata !== undefined) {
+      const root = where + '.metadata';
+      checkFields(metadata, ['anchor', 'points', 'animations'], root);
+      if (!Object.keys(metadata).length) fail(root, 'expected anchor, points or animations');
+      if (metadata.anchor !== undefined) point(metadata.anchor, root + '.anchor');
+      if (metadata.points !== undefined) {
+        if (!isObject(metadata.points)) fail(root + '.points', 'expected frame names mapped to points');
+        for (const [name, points] of Object.entries(metadata.points)) {
+          const at = root + '.points.' + name;
+          if (!isObject(points)) fail(at, 'expected point names mapped to coordinate pairs');
+          for (const [key, pair] of Object.entries(points)) point(pair, at + '.' + key);
+        }
+      }
+      if (metadata.animations !== undefined) {
+        if (!isObject(metadata.animations)) fail(root + '.animations', 'expected named animations or {} for stills');
+        for (const [name, clip] of Object.entries(metadata.animations)) {
+          const at = root + '.animations.' + name;
+          checkFields(clip, ['frames', 'direction', 'loop'], at);
+          nonemptyArray(clip.frames, at + '.frames');
+          if (clip.loop !== undefined && typeof clip.loop !== 'boolean') fail(at + '.loop', 'expected true or false');
+          if (clip.direction !== undefined && !['forward', 'reverse', 'pingpong'].includes(clip.direction))
+            fail(at + '.direction', 'expected forward, reverse or pingpong');
+        }
+      }
+    }
     if (palette !== undefined) {
       if (!isObject(palette) || !Object.keys(palette).length) fail(where + '.palette', 'expected colour replacements by key or { "$ref": "colors.json" }');
       if (Object.hasOwn(palette, '$ref')) relative(palette.$ref, where + '.palette.$ref');
@@ -143,9 +169,9 @@ function readEntries(manifest) {
     if (kind === 'file' && !/\.json$/i.test(input)) fail(field, 'expected a .json recipe or compiler source');
     if (kind === 'module' && !/\.(js|mjs)$/i.test(input)) fail(field, 'expected a .js or .mjs module');
     const outputs = nonemptyArray(value.outputs, `${where}.outputs`).map((o, i) => outputSpec(o, `${where}.outputs[${i}]`));
-    const extended = Boolean(palette || layerGroups || outputs.some(o => o.view));
-    if (layerGroups) for (const out of outputs) if (out.kind === 'sheet') out.view = true;
-    return { name, where, field, kind, input, palette, layerGroups, extended, compile: compileOptions(value.compile, `${where}.compile`), outputs };
+    const extended = Boolean(palette || layerGroups || metadata || outputs.some(o => o.view));
+    if (layerGroups || metadata) for (const out of outputs) if (out.kind === 'sheet') out.view = true;
+    return { name, where, field, kind, input, palette, layerGroups, metadata, extended, compile: compileOptions(value.compile, `${where}.compile`), outputs };
   });
 }
 
@@ -263,7 +289,7 @@ async function loadInput(entry, directory, inputs) {
 }
 async function makeRecipe(entry, directory, stats) {
   const { document, source, baseDir, resolution } = entry.loaded;
-  if (!source) return document;
+  if (!source) return withMetadata(document, entry);
   let input = document;
   if (document.recipe?.[compileNested]) {
     stats.compiled++;
@@ -275,14 +301,15 @@ async function makeRecipe(entry, directory, stats) {
     recipe = linkPalette(recipe, { baseDir, resolution }, path.join(directory, MANIFEST));
     recipe = (await resolveReferences(recipe, { baseDir: directory, compilers: COMPILERS })).document;
   }
-  return JSON.parse(JSON.stringify(recipe));
+  return withMetadata(JSON.parse(JSON.stringify(recipe)), entry);
 }
 
 // Keep recipe object order: palettes, animations and the recipe JSON inside a bundle can all depend on it.
 function fingerprint(entry, out, version) {
   const { document, resolution, source } = entry.loaded;
   return sha(JSON.stringify([1, version, entry.kind, entry.input, document,
-    source && resolution.palettes.map(({ shared, sharedRamps }) => [shared, sharedRamps]), entry.compile, out.kind, out.dest, out.options, ...(entry.layerGroups ? [entry.layerGroups] : [])]));
+    source && resolution.palettes.map(({ shared, sharedRamps }) => [shared, sharedRamps]), entry.compile, out.kind, out.dest, out.options, ...(entry.layerGroups ? [entry.layerGroups] : []),
+    ...(entry.metadata ? [{ metadata: entry.metadata }] : [])]));
 }
 function sheetNames(name) { return [`${name}.png`, `${name}.atlas.json`]; }
 function knownFiles(out, loaded) {
@@ -447,8 +474,12 @@ async function checkClaims(entries, directory, inputs, locate, keep) {
 async function examine(entry, out, version, locate) {
   const inputs = fingerprint(entry, out, version), old = out.old, problems = [];
   const report = (reason, message, file) => problems.push({ entry: entry.name, ...(file ? { file } : { output: out.key }), reason, message });
-  if (old && old.pixelbolt !== version) report('version', `built by Pixelbolt ${old.pixelbolt}; running ${version}`);
-  else if (old && old.inputs !== inputs) report('stale', 'the inputs or output options changed; run pixelbolt build');
+  // A pin update leaves intact deliveries from 0.23.0 in place. Recompute with the
+  // recorded version to distinguish that single edit from a changed recipe or option.
+  const upgraded = entry.pinned && !entry.extended && old?.pixelbolt === '0.23.0' && old.pixelbolt !== version &&
+    old.inputs === fingerprint(entry, out, old.pixelbolt);
+  if (old && old.pixelbolt !== version && !upgraded) report('version', `built by Pixelbolt ${old.pixelbolt}; running ${version}`);
+  else if (old && old.inputs !== inputs && !upgraded) report('stale', 'the inputs or output options changed; run pixelbolt build');
   const files = withLeftovers(out.known, old?.files), hashes = recordedHashes(out), listings = new Map();
   for (const file of files) {
     const { disk } = await locate(file, out.where), bytes = await readBytes(disk);
@@ -691,6 +722,7 @@ export async function build(target = '.', options = {}, version = options.versio
   // Resolve inputs for ownership even with --only: another entry's shared palette must never become an output.
   for (const entry of entries) {
     entry.selected = selected.has(entry.name);
+    entry.pinned = spec.pixelbolt !== undefined;
     if (entry.kind !== 'preset') {
       const { disk, real } = await locate(entry.input, entry.field);
       inputs.add(disk);
@@ -730,7 +762,7 @@ export async function build(target = '.', options = {}, version = options.versio
       catch (error) { result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, entry.compile ? `${entry.where}.compile` : entry.field, entry.compile)) }); }
     } else if (keep) {
       // --keep asks for every selected entry's recipe: a source whose outputs are current is compiled for it, not rendered.
-      try { entry.keepBytes = Buffer.from(formatJSON(entry.loaded.source ? await makeRecipe(entry, directory, result.stats) : entry.loaded.document)); }
+      try { entry.keepBytes = Buffer.from(formatJSON(await makeRecipe(entry, directory, result.stats))); }
       catch (error) { result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, entry.compile ? `${entry.where}.compile` : entry.field, entry.compile)) }); }
     }
   }

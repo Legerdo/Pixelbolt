@@ -95,7 +95,7 @@ export function name(value, path) {
   return value;
 }
 export { name as portableName };
-function point(value, path) {
+export function point(value, path) {
   if (!Array.isArray(value) || value.length !== 2) fail(path, 'expected [x, y]');
   return [integer(value[0], `${path}[0]`), integer(value[1], `${path}[1]`)];
 }
@@ -1750,7 +1750,11 @@ export function buildAtlas(project, { trim } = {}) {
     entries[frame.name] = { frame: { x, y, w, h }, rotated: false, trimmed: false, spriteSourceSize: { x: 0, y: 0, w, h }, sourceSize: { w, h }, duration: frame.duration, ...extras(frame) };
   });
   const animations = Object.fromEntries(Object.entries(project.animations).map(([key, a]) => [key, { ...a, frames: a.frames.map(i => frames[i].name) }]));
-  const frameTags = Object.entries(project.animations).map(([key, a]) => frameTag(key, a.frames)).filter(Boolean);
+  const frameTags = [];
+  for (const [key, a] of Object.entries(project.animations)) {
+    const tag = frameTag(key, a.frames);
+    if (tag) frameTags.push({ ...tag, loop: a.loop });
+  }
   const meta = { app: 'Pixelbolt', version: '1', image: `${project.name}.png`, format: 'RGBA8888', size: { w: atlasWidth, h: atlasHeight }, scale: String(s), frameTags, ...(project.headings && { headings: project.headings }) };
   return { data, width: atlasWidth, height: atlasHeight, metadata: { frames: entries, animations, meta } };
 }

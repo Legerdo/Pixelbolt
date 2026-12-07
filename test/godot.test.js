@@ -39,15 +39,15 @@ test('the atlas carries Aseprite-style frame tags for animations that play one r
   assert.deepEqual(metadata.animations.bob, { frames: ['rest', 'rise', 'float', 'rise'], loop: true, duration: 740 });
   assert.deepEqual(Object.keys(metadata.frames.rest), ['frame', 'rotated', 'trimmed', 'spriteSourceSize', 'sourceSize', 'duration']);
   // bob is rest, rise, float as a ping-pong; idle and blink hold and skip frames, which a from/to range can't say.
-  assert.deepEqual(metadata.meta.frameTags, [{ name: 'bob', from: 0, to: 2, direction: 'pingpong' }]);
+  assert.deepEqual(metadata.meta.frameTags, [{ name: 'bob', from: 0, to: 2, direction: 'pingpong', loop: true }]);
   assert.deepEqual(buildAtlas(renderProject(GODOT_FIXTURE)).metadata.meta.frameTags, [
-    { name: 'walk', from: 0, to: 2, direction: 'forward' },
-    { name: 'flicker', from: 3, to: 4, direction: 'forward' },
-    { name: 'back', from: 0, to: 2, direction: 'reverse' },
-    { name: 'sway', from: 0, to: 2, direction: 'pingpong' }
+    { name: 'walk', from: 0, to: 2, direction: 'forward', loop: true },
+    { name: 'flicker', from: 3, to: 4, direction: 'forward', loop: true },
+    { name: 'back', from: 0, to: 2, direction: 'reverse', loop: true },
+    { name: 'sway', from: 0, to: 2, direction: 'pingpong', loop: true }
   ]);
   // A recipe without animations gets its default animation over every frame.
-  assert.deepEqual(buildAtlas(renderProject({ ...tiny, animations: undefined })).metadata.meta.frameTags, [{ name: 'default', from: 0, to: 1, direction: 'forward' }]);
+  assert.deepEqual(buildAtlas(renderProject({ ...tiny, animations: undefined })).metadata.meta.frameTags, [{ name: 'default', from: 0, to: 1, direction: 'forward', loop: true }]);
 });
 
 test('frame tags name a run forward, backward or ping-pong, and nothing else', () => {

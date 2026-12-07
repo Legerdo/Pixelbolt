@@ -56,7 +56,18 @@ export async function spriteDelivery(delivery, document, original, engines, id) 
   else delivery.restrictions.set('tile-resources', 'Engine tilesets require a tile declaration and an untrimmed grid.');
   assert.deepEqual([...files.keys()].sort(), expected.sort(), name + ' bundle members');
   assert.deepEqual(JSON.parse(files.get(name + '.pixel.json')), recipe);
-  assert.deepEqual(Object.keys(JSON.parse(files.get(name + '.atlas.json')).frames), frames.map(f => f.name));
+  const exported = JSON.parse(files.get(name + '.atlas.json'));
+  assert.deepEqual(Object.keys(exported.frames), frames.map(f => f.name));
+  for (const tag of exported.meta.frameTags ?? []) {
+    const animation = exported.animations[tag.name];
+    assert.equal(typeof animation.loop, 'boolean');
+    assert.equal(tag.loop, animation.loop);
+    const names = Object.keys(exported.frames).slice(tag.from, tag.to + 1);
+    if (tag.direction === 'reverse') names.reverse();
+    if (tag.direction === 'pingpong') names.push(...names.slice(1, -1).reverse());
+    assert.deepEqual(names, animation.frames);
+  }
+  delivery.atlas = exported;
   const resources = await engineInputs(engines, id, files);
   await delivery.bundle(files, pictures);
   const look = inspectProject(project).sheet;

@@ -124,7 +124,8 @@ assert.ok(names.length, 'No matching examples');
 const work = await mkdtemp(path.join(os.tmpdir(), 'pixelbolt-deliveries-'));
 const engines = path.join(work, 'engines');
 await mkdir(engines);
-const results = {}, resources = [], failures = [];
+const results = {}, resources = [], failures = [], atlases = [];
+const readers = process.env.PIXELBOLT_ATLAS_READERS;
 const python = process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
 try {
   for (const [i, name] of names.entries()) {
@@ -140,6 +141,7 @@ try {
       const scene = document.format === 'pixelforge-scene';
       const exported = await (scene ? sceneDelivery : spriteDelivery)(delivery, document, original, engines, id);
       await delivery.read(python);
+      if (readers && delivery.atlas) atlases.push(delivery.atlas);
       const row = matrix(Object.keys(delivery.plan.files), scene, delivery.restrictions);
       assert.ok(Object.entries(row).every(([key, value]) => typeof value === 'string' || value > 0),
         'unclassified kinds: ' + Object.entries(row).filter(([, value]) => !value).map(([key]) => key).join(', '));
@@ -150,6 +152,11 @@ try {
       failures.push(name + ': ' + error.stack);
       console.error(failures.at(-1));
     } finally { await rm(dir, { recursive: true, force: true }); }
+  }
+  if (atlases.length) {
+    const { readAtlasEngines } = await import('./read-build-browser.mjs');
+    assert.ok(process.env.PIXELBOLT_BROWSER, 'Set PIXELBOLT_BROWSER to the path of Chrome or Edge');
+    await readAtlasEngines(readers, process.env.PIXELBOLT_BROWSER, atlases);
   }
   if (resources.length) {
     const counts = await openResources(engines, resources);

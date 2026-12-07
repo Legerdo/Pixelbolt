@@ -794,3 +794,55 @@ test('animated adoption decodes every frame and distinguishes timing, loops and 
     assert.deepEqual(diff(original.subarray(0, -1)), { unreadable: true });
   }
 });
+
+test('sheet views preserve anchors, markers, playback and tag loops at every export scale', async t => {
+  const f = await fixture(t), scales = Array.from({ length: 16 }, (_, i) => i + 1);
+  const metadata = { anchor: [2, 3], points: { second: { handle: [1, 1] } },
+    animations: { step: { frames: idle, loop: false }, hold: { frames: ['second'] } } };
+  const layers = ['ink'];
+  await f.put('art.json', { ...recipe, frames: recipe.frames.map(({ ops, ...frame }) => ({ ...frame, layers: [{ name: 'ink', ops }] })) });
+  const outputs = scales.map(scale => ({ sheet: 'at-' + scale, filename: 'step.png', scale, order: ['step'],
+    keepColors: ['k'], layers, godot: true, background: '#221133' }));
+  await f.manifest([entry(outputs, { metadata, palette: { k: '#ffffff' } })]);
+  assert.ok((await f.build()).ok);
+  for (const scale of scales) {
+    const { meta, animations, frames } = await f.json('at-' + scale + '/step.atlas.json');
+    assert.equal(meta.frameTags[0].loop, false);
+    assert.equal(animations.step.loop, false);
+    assert.deepEqual(meta.playback, { canvas: [4, 4], animations: ['step', 'hold'], animationCount: 2,
+      count: 2, durations: [80, 80], durationMs: 160, fps: 12.5, fpsRounded: 12.5, seconds: 0.16 });
+    assert.deepEqual(frames.second.pivot, { x: 0.5, y: 0.75 });
+    assert.deepEqual(frames.second.anchor, frames.second.pivot);
+    assert.deepEqual(frames.second.anchorPx, { x: 2 * scale, y: 3 * scale });
+    assert.deepEqual(frames.second.points.handle, { x: scale, y: scale });
+    assert.deepEqual(frames.second.offsets.handle, { x: -scale, y: -2 * scale });
+  }
+  const { importPNG } = await import('../src/import.js');
+  const atlas = await f.json('at-1/step.atlas.json');
+  delete atlas.animations;
+  const src = importPNG(await f.read('at-1/step.png'), { atlas }).recipe;
+  assert.equal(src.animations.step.loop, false);
+  assert.deepEqual(src.frames[1].points.handle, [1, 1]);
+  assert.deepEqual(src.frames[1].anchor ?? src.anchor, metadata.anchor);
+  metadata.points.missing = {};
+  await f.manifest([entry(outputs, { metadata })]);
+  const reply = await f.build();
+  assert.match(JSON.stringify(reply.failed), /metadata\.points.*missing/);
+  assert.ok(!reply.written);
+});
+
+test('a pin-only upgrade preserves legacy outputs and the lock, while an input edit still invalidates them', async t => {
+  const f = await fixture(t), entries = [entry([{ sheet: 'legacy' }, { still: 'first.png' }, { gif: 'walk.gif', animation: 'walk' }])];
+  await f.manifest(entries, { pixelbolt: '0.23.0' });
+  assert.equal((await f.build({ version: '0.23.0' })).ok, true);
+  const files = [lock, 'first.png', 'walk.gif', 'legacy/sprite.atlas.json', 'legacy/sprite.png'];
+  const before = await Promise.all(files.map(f.read));
+  const version = '0.24.0';
+  await f.manifest(entries, { pixelbolt: version });
+  assert.equal((await f.build({ version, check: true })).ok, true);
+  assert.deepEqual((await f.build({ version })).stats, noWork);
+  assert.deepEqual(await Promise.all(files.map(f.read)), before);
+  await f.put('art.json', { ...recipe, palette: { k: '#000000' } });
+  assert.equal((await f.build({ version, check: true })).ok, false);
+  assert.ok((await f.build({ version })).written.includes('first.png'));
+});

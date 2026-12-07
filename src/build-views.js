@@ -81,6 +81,17 @@ function ordered(project, order, where) {
   return { ...project, frames, animations, headings: undefined };
 }
 
+// Add author-supplied game data after a compiler has named its frames. A reference to a
+// missing frame is an error, even if the selected output would never show that frame.
+export function withMetadata(recipe, entry) {
+  if (!entry.metadata) return recipe;
+  const { points, ...fields } = entry.metadata;
+  if (!points) return { ...recipe, ...fields };
+  requireNames(Object.keys(points), new Set(recipe.frames.map(f => f.name)), entry.where + '.metadata.points');
+  return { ...recipe, ...fields, frames: recipe.frames.map(f => Object.hasOwn(points, f.name)
+    ? { ...f, points: { ...f.points, ...points[f.name] } } : f) };
+}
+
 export function frameOf(project, frame, where) {
   if (frame === undefined) return project.frames[0];
   const found = project.frames.find(f => f.name === frame);
@@ -113,6 +124,18 @@ export function buildView(recipe, out, map, cache, stats) {
   const atlas = buildAtlas(view), metadata = exportAtlas(recipe, view, atlas.metadata);
   const stem = filename ? filename.slice(0, -4) : project.name;
   metadata.meta.image = stem + '.png';
+  if (background) metadata.meta.background = background;
+  if (order) {
+    const animations = Object.keys(cache.get(key).animations), durations = frames.map(f => f.duration);
+    const durationMs = durations.reduce((a, b) => a + b, 0), count = frames.length, fps = count * 1000 / durationMs;
+    metadata.meta.playback = { canvas: [width, height], animations, animationCount: animations.length,
+      count, durations, durationMs, fps, fpsRounded: Math.round(fps * 1000) / 1000, seconds: count / fps };
+  }
+  for (const frame of Object.values(metadata.frames)) {
+    const { anchorPx, points } = frame;
+    if (points && anchorPx) frame.offsets = Object.fromEntries(Object.entries(points).map(([name, p]) =>
+      [name, { x: p.x - anchorPx.x, y: p.y - anchorPx.y }]));
+  }
   if (map?.groups.size) metadata.meta.layerGroups = Object.fromEntries([...map.groups].map(([name, members]) => [name, [...members]]));
   const at = file => out.dest === '.' ? file : out.dest + '/' + file;
   const files = new Map([[at(metadata.meta.image), png(atlas.data, atlas.width, atlas.height)],

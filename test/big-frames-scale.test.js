@@ -131,7 +131,15 @@ test('small renders are byte for byte what they were before the refusal changed'
     const recipe = JSON.parse(await readFile(path.join(root, 'examples', file), 'utf8'));
     if (sheet) recipe.sheet = { ...recipe.sheet, ...sheet };
     const bundle = await createBundle(recipe), name = bundle.project.name;
-    assert.deepEqual([sha(bundle.files.get(`${name}.png`)), sha(bundle.files.get(`${name}.atlas.json`)), sha(animationGIF(bundle.project, undefined, { scale: 2 }).data)], expected, file);
+    // Verify the added tag field independently, then compare every pre-existing byte with the original pins.
+    const text = bundle.files.get(`${name}.atlas.json`).toString(), atlas = JSON.parse(text);
+    assert.equal(text, JSON.stringify(atlas, null, 2) + '\n');
+    for (const tag of atlas.meta.frameTags) {
+      assert.equal(tag.loop, bundle.project.animations[tag.name].loop);
+      delete tag.loop;
+    }
+    const legacy = JSON.stringify(atlas, null, 2) + '\n';
+    assert.deepEqual([sha(bundle.files.get(`${name}.png`)), sha(legacy), sha(animationGIF(bundle.project, undefined, { scale: 2 }).data)], expected, file);
   }
 });
 

@@ -154,6 +154,6 @@ test('the game integration guide shows the atlas the forest spirit actually expo
   assert.deepEqual(shown.animations, atlas.animations);
   for (const [key, value] of Object.entries(shown.meta)) assert.deepEqual(value, atlas.meta[key], `meta.${key}`);
   // The text says idle holds, skips and reorders frames, so it has no tag; bob is one pingpong run.
-  assert.deepEqual(atlas.meta.frameTags, [{ name: 'bob', from: 0, to: 2, direction: 'pingpong' }]);
+  assert.deepEqual(atlas.meta.frameTags, [{ name: 'bob', from: 0, to: 2, direction: 'pingpong', loop: true }]);
   assert.match(guide, /such as the forest spirit's `idle`, has none/);
 });

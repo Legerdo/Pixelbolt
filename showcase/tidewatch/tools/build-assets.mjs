@@ -38,6 +38,12 @@ for (const name of RECIPES) {
   const project = renderProject(recipe), atlas = buildAtlas(project);
   if (project.warnings.length) console.warn(`${name}: ${project.warnings.join(' ')}`);
   emit(path.join(out, `${name}.png`), encodePNG(atlas.data, atlas.width, atlas.height));
+  // Keep the shipped game's compact JSON contract. Its player takes loop from animations.
+  // The public atlas now repeats that flag on each representable tag.
+  for (const tag of atlas.metadata.meta.frameTags) {
+    if (tag.loop !== atlas.metadata.animations[tag.name].loop) throw new Error('Inconsistent playback for ' + tag.name);
+    delete tag.loop;
+  }
   emit(path.join(out, `${name}.json`), JSON.stringify(atlas.metadata) + '\n');
   manifest[name] = { width: project.width, height: project.height, frames: project.frames.length, animations: Object.keys(project.animations) };
   if (GALLERY[name]) {

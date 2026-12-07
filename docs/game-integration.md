@@ -310,7 +310,7 @@ The forest spirit's atlas, with the first of its six frames:
   },
   "meta": {
     "image": "forest-spirit.png", "size": { "w": 156, "h": 26 }, "scale": "1",
-    "frameTags": [{ "name": "bob", "from": 0, "to": 2, "direction": "pingpong" }]
+    "frameTags": [{ "name": "bob", "from": 0, "to": 2, "direction": "pingpong", "loop": true }]
   }
 }
 ```

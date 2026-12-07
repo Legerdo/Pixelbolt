@@ -206,7 +206,8 @@ function atlasAnimations(atlas, frames, name, renamed) {
     const sequence = frames.slice(tag.from, tag.to + 1).map(frame => frame.name);
     // Back and forth from the far end is the reversed run played back and forth.
     if (direction === 'reverse' || direction === 'pingpong_reverse') sequence.reverse();
-    return [names[i], { frames: sequence, ...(direction.startsWith('pingpong') && { direction: 'pingpong' }), loop }];
+    if (tag.loop !== undefined && typeof tag.loop !== 'boolean') fail(p + '.loop: expected true or false');
+    return [names[i], { frames: sequence, ...(direction.startsWith('pingpong') && { direction: 'pingpong' }), loop: tag.loop ?? loop }];
   }));
 }
 
