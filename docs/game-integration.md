@@ -285,6 +285,8 @@ The CI step, with the version the manifest pins:
 
 `--check` exits 0 when every output is present and as the build would leave it, and 1 otherwise. A file problem names its path in `file`. A changed input or output option marks the whole output group stale, so `output` names the group (for example, `sheet public/sprites`). Run `pixelbolt build` to rebuild it. Only files whose bytes change are rewritten. The reported reasons are `missing`, `stale`, `edited`, `unrecorded` (there, but not written by `pixelbolt build`), `version`, `orphaned` (an output the record holds and the manifest no longer names) or `case` (where the file system ignores letter case, a folder on disk spelt otherwise than the manifest's path, which a case-sensitive checkout would not find: rename one of them).
 
+A whole project to copy is in [showcase/branding](../showcase/branding/): a favicon, app and maskable icons, a 1200 × 630 share image and an animated README banner, from three recipes, one shared palette and one manifest.
+
 ## Atlas contract
 
 The forest spirit's atlas, with the first of its six frames:
