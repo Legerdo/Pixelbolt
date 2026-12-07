@@ -11,7 +11,7 @@ export function crc32(data) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-function chunk(type, data = Buffer.alloc(0)) {
+export function chunk(type, data = Buffer.alloc(0)) {
   const bytes = Buffer.alloc(data.length + 12);
   bytes.writeUInt32BE(data.length, 0); bytes.write(type, 4, 4, 'ascii'); bytes.set(data, 8);
   bytes.writeUInt32BE(crc32(bytes.subarray(4, bytes.length - 4)), bytes.length - 4);

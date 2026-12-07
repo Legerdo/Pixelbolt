@@ -521,8 +521,8 @@ async function applyChanges(changes, groups) {
     throw error;
   }
 }
-async function deliver(out, locate, force, result, version, groups, planned) {
-  const changes = [], skipped = [], removed = [], files = Object.create(null), refused = [];
+async function deliver(out, locate, { force, adopt }, result, version, groups, planned) {
+  const changes = [], skipped = [], adopted = [], removed = [], files = Object.create(null), refused = [];
   const hashes = recordedHashes(out), listings = new Map();
   for (const file of withLeftovers(out.bytes.keys(), out.old?.files)) {
     const disk = (await locate(file, out.where)).disk, before = await readBytes(disk);
@@ -539,8 +539,28 @@ async function deliver(out, locate, force, result, version, groups, planned) {
     } else {
       const hash = fileHash(file, after), key = fileKey(file), known = hashes.has(key) || out.owned.has(key);
       files[file] = hash;
-      if (hash === previous && !respell) skipped.push(file);
-      else if (hash !== previous && before && !force && !ownedBy(out, key, previous)) refused.push(refusal(file, known ? 'edited' : 'unrecorded'));
+      if (hash === previous && !respell) {
+        if (adopt && !known && /\.(png|gif)$/i.test(file)) adopted.push(file);
+        else skipped.push(file);
+      }
+      else if (hash !== previous && before && !force && !ownedBy(out, key, previous)) {
+        const problem = refusal(file, known ? 'edited' : 'unrecorded');
+        if (!known && !respell && /\.(png|gif)$/i.test(file)) {
+          const { compareOutput } = await import('./build-compare.js');
+          const diff = compareOutput(file, before, after, out.bytes);
+          if (diff?.differentPixels === 0 && !diff.timingChanged) {
+            if (adopt) { files[file] = previous; adopted.push(file); continue; }
+            Object.assign(problem, diff);
+            problem.message = file + ' has identical pixels. Use pixelbolt build --adopt to keep these bytes.';
+          } else if (diff && !diff.unreadable) {
+            Object.assign(problem, diff);
+            const at = diff.firstFrame === undefined ? '' : ' starting at frame ' + diff.firstFrame;
+            problem.message = file + ' differs by ' + diff.differentPixels + ' pixels' + at +
+              (diff.timingChanged ? ' and has different timing' : '') + '. Move it aside or pass --force to replace it.';
+          }
+        }
+        refused.push(problem);
+      }
       else changes.push({ disk, before, after, file, respell });
     }
   }
@@ -548,6 +568,7 @@ async function deliver(out, locate, force, result, version, groups, planned) {
   if (planned) planned.push(...changes);
   else await applyChanges(changes, groups);
   outputReport(result, 'written', out, changes.filter(c => c.after !== null).map(c => c.file));
+  result.adopted.push(...adopted);
   outputReport(result, 'skipped', out, skipped);
   result.removed.push(...removed);
   return { pixelbolt: version, inputs: out.inputs, files };
@@ -615,6 +636,11 @@ function orphans(entries, oldEntries, only) {
   return found;
 }
 function finish(result) {
+  const unowned = result.refused.filter(r => r.reason === 'unrecorded');
+  if (unowned.length && !result.adopted.length && unowned.some(r => /\.(png|gif)$/i.test(r.file))) {
+    const same = unowned.filter(r => r.differentPixels === 0 && !r.timingChanged).length;
+    result.adoption = `${same} of ${unowned.length} unrecorded files have matching pixels and playback. Use pixelbolt build --adopt to keep matching images.`;
+  }
   result.ok = !(result.problems.length || result.refused.length || result.failed.length);
   for (const [key, value] of Object.entries(result)) if (Array.isArray(value) && !value.length) delete result[key];
   return result;
@@ -622,6 +648,7 @@ function finish(result) {
 
 // Build, check, or initialize a manifest. Supplying version lets a caller exercise version changes offline.
 export async function build(target = '.', options = {}, version = options.version) {
+  if (options.adopt && (options.check || options.init || options.force)) fail('--adopt', 'cannot be combined with --check, --init or --force');
   if (options.init && (options.check || options.only !== undefined || options.keep !== undefined)) fail('--init', 'cannot be combined with --check, --only or --keep');
   if (options.check && (options.force || options.keep !== undefined)) fail('--check', 'cannot be combined with --force or --keep');
   const absolute = path.resolve(target), info = await stat(absolute).catch(missing);
@@ -641,7 +668,7 @@ export async function build(target = '.', options = {}, version = options.versio
   if (!bytes) fail(MANIFEST, `missing in ${directory}; run pixelbolt build --init`);
   const spec = parseJSON(bytes, MANIFEST);
   checkFields(spec, ['pixelbolt', 'entries'], MANIFEST);
-  const result = { ok: true, manifest, written: [], skipped: [], refused: [], removed: [], orphaned: [], failed: [],
+  const result = { ok: true, manifest, written: [], skipped: [], adopted: [], refused: [], removed: [], orphaned: [], failed: [],
     problems: [], rendered: [], record, stats: { compiled: 0, rendered: 0 } };
   if (spec.pixelbolt !== undefined && (typeof spec.pixelbolt !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(spec.pixelbolt))) fail('pixelbolt', 'expected an exact Pixelbolt version such as "0.22.0"');
   if (spec.pixelbolt !== undefined && spec.pixelbolt !== version) {
@@ -715,7 +742,7 @@ export async function build(target = '.', options = {}, version = options.versio
   if (result.rendered.length) await checkClaims(entries, directory, inputs, locate, keep);
   // Extended manifests validate every output and its ownership before the first disk write.
   // Old manifests retain their documented independent-entry recovery behavior.
-  const atomic = entries.some(entry => entry.extended);
+  const atomic = options.adopt || entries.some(entry => entry.extended);
   if (atomic && (result.failed.length || result.refused.length)) return finish(result);
   return withFileGroups(async groups => {
     const planned = atomic ? [] : undefined;
@@ -729,7 +756,7 @@ export async function build(target = '.', options = {}, version = options.versio
       for (const out of entry.outputs) {
         let saved = out.old;
         if (out.bytes) {
-          try { saved = await deliver(out, locate, options.force, result, version, groups, planned) ?? saved; }
+          try { saved = await deliver(out, locate, options, result, version, groups, planned) ?? saved; }
           catch (error) { result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, out.where)) }); }
         }
         if (saved) outputs[out.key] = saved;
@@ -753,8 +780,10 @@ export async function build(target = '.', options = {}, version = options.versio
     // An orphaned output leaves the record only in a run where nothing was refused or failed: until then its files are
     // still known as the build's, so renaming an entry while a file is refused never turns its outputs into strangers.
     const clean = !result.refused.length && !result.failed.length;
-    if (planned && !clean) {
-      result.written.length = result.removed.length = 0;
+    // Adoption is a partial match operation. Only unrecorded differences may coexist
+    // with independent matches. A malformed input or an edited recorded file aborts it.
+    if (planned && !clean && !(options.adopt && !result.failed.length && result.refused.every(r => r.reason === 'unrecorded'))) {
+      result.written.length = result.removed.length = result.adopted.length = 0;
       return finish(result);
     }
     if (planned?.length) await applyChanges(planned, groups);

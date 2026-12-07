@@ -494,6 +494,7 @@ Shell `build`
 | `--check` | flag | — | — | Write changed outputs. |
 | `--force` | flag | — | — | Refuse to replace existing files. |
 | `--only` | name list | — | — | Build every manifest entry. |
+| `--adopt` | flag | — | — | Refuse unrecorded files with different bytes. |
 | `--keep` | directory | — | — | Keep only the manifest outputs and lock. |
 | `--init` | flag | — | — | Build from the existing manifest. |
 

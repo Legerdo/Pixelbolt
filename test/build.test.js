@@ -724,3 +724,73 @@ test('invalid views and conflicting or edited destinations cannot leave a partia
   assert.equal(f.exists(lock), false);
   assert.equal(String(await f.read('icon.png')), 'mine');
 });
+
+test('adoption preserves original bytes and distinguishes identical pixels from edited recorded files', async t => {
+  const f = await fixture(t), file = 'out/hero.png';
+  const { chunk } = await import('../src/png.js');
+  await f.manifest([entry([{ sheet: 'out', filename: 'hero.png', columns: 2 }])]);
+  assert.ok((await f.build()).ok);
+  const original = await f.read(file);
+  const local = Buffer.concat([original.subarray(0, 33), chunk('tEXt', Buffer.from('example\0kept')), original.subarray(33)]);
+  await f.put(file, local);
+  assert.equal((await f.build({ adopt: true })).refused[0].reason, 'edited');
+  await rm(f.at(lock));
+  const plain = f.command(1, 'build');
+  assert.match(plain.adoption, /1 of 1.*--adopt/);
+  assert.equal(f.exists(lock), false);
+  assert.deepEqual(f.command(0, 'build', '--adopt').adopted, [file]);
+  assert.deepEqual(await f.read(file), local);
+  assert.equal((await f.build({ check: true })).ok, true);
+  assert.deepEqual((await f.build()).stats, noWork);
+  for (const arg of ['check', 'init', 'force']) await assert.rejects(f.build({ adopt: true, [arg]: true }), /--adopt/);
+  await rm(f.at(lock));
+  await f.put(file, 'not a PNG');
+  assert.equal((await f.build({ adopt: true })).refused[0].reason, 'unrecorded');
+  assert.equal(f.exists(lock), false);
+  assert.equal(String(await f.read(file)), 'not a PNG');
+  assert.equal((await f.build({ force: true })).ok, true);
+  assert.deepEqual(await f.read(file), original);
+});
+
+test('adoption counts changed pixels and locates the first affected scaled atlas frame', async t => {
+  const f = await fixture(t), file = 'out/sprite.png';
+  await f.manifest([entry([{ sheet: 'out', scale: 3, columns: 2 }])]);
+  assert.ok((await f.build()).ok);
+  const original = await f.read(file);
+  await rm(f.at(lock));
+  const changed = structuredClone(recipe);
+  changed.frames[1].ops[0].x++;
+  await f.put('art.json', changed);
+  const reply = await f.build({ adopt: true });
+  assert.equal(reply.ok, false);
+  assert.equal(reply.refused[0].differentPixels, 18);
+  assert.equal(reply.refused[0].firstFrame, 1);
+  assert.equal(reply.refused[0].frameName, 'second');
+  assert.equal(f.exists(lock), false);
+  assert.deepEqual(await f.read(file), original);
+});
+
+test('animated adoption decodes every frame and distinguishes timing, loops and malformed streams', async () => {
+  const { compareOutput } = await import('../src/build-compare.js');
+  const { encodeAPNG, chunk } = await import('../src/png.js');
+  const { encodeGIF } = await import('../src/gif.js');
+  const frames = [0, 1].map(i => {
+    const data = new Uint8ClampedArray(16 * 16 * 4);
+    for (let p = i; p < 256; p += 3) data.set([p, 20, 30, 255], p * 4);
+    return { data, duration: 100 };
+  });
+  for (const name of ['walk.gif', 'walk.png']) {
+    const gif = name.endsWith('.gif');
+    const encode = (values, loop = true) => gif ? encodeGIF(values, 16, 16, { loop }).data : encodeAPNG(values, 16, 16, loop);
+    const original = encode(frames);
+    const at = gif ? original.length - 1 : 33;
+    const note = gif ? Buffer.from([33, 254, 1, 65, 0]) : chunk('tEXt', Buffer.from('example\0note'));
+    const local = Buffer.concat([original.subarray(0, at), note, original.subarray(at)]);
+    const diff = bytes => compareOutput(name, local, bytes, new Map());
+    assert.deepEqual(diff(original), { differentPixels: 0 });
+    assert.deepEqual(diff(encode(frames, false)), { differentPixels: 0, timingChanged: true });
+    assert.deepEqual(diff(encode([frames[0], { ...frames[1], duration: 200 }])), { differentPixels: 0, timingChanged: true });
+    assert.deepEqual(diff(encode([frames[0], frames[0]])), { differentPixels: 171, firstFrame: 1 });
+    assert.deepEqual(diff(original.subarray(0, -1)), { unreadable: true });
+  }
+});

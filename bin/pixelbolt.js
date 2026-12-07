@@ -24,7 +24,7 @@ const HELP = `Pixelbolt — text to pixels, without dependencies
 
   pixelbolt version                        Print the package version (also --version)
   pixelbolt init [file.json]               Create an editable example
-  pixelbolt build [folder | pixelbolt.build.json] [--check] [--only a,b] [--force] [--keep folder]
+  pixelbolt build [folder | pixelbolt.build.json] [--check] [--only a,b] [--force | --adopt] [--keep folder]
                                            Rebuild what changed among the outputs a project's manifest lists;
                                            --check writes nothing and exits 1 when one is missing or out of date
   pixelbolt build --init [folder]          Write a first manifest from the folder's recipes and sources
@@ -183,6 +183,7 @@ Default scale: the recipe's sheet.scale; --scale (1 to 16) sets that one frame's
 one PNG holds. Without --frame the reply lists the recipe's first 12 frames and counts the rest.
 Build reads pixelbolt.build.json and records the files it wrote in pixelbolt.build.lock.json. Commit both files.
 Files changed by hand stay in place unless you pass --force. A module entry runs as Node runs it.
+--adopt records matching unowned pictures without rewriting them. Pixel differences stay on disk.
 Run pixelbolt build --check in CI to check the outputs without writing them.
 Sequence writes one PNG per video frame with alpha, plus sequence.json and a README with the ffmpeg command for a
 .mov. --size is 720p, 1080p, 1440p, 4k, vertical, square or WIDTHxHEIGHT; the sprite is enlarged by a whole number
@@ -198,9 +199,9 @@ Checkout: node bin/pixelbolt.js <command>. Portable build folder: .\\pixelbolt (
 
 // The options each command takes: the one place an option is listed. One named in FLAGS takes no value; every other
 // takes the argument after it.
-const FLAGS = new Set(['force', 'grid', 'native', 'diagnostics', 'palette', 'open', 'expand', 'embed-recipe', 'embedded', 'project', 'list-files', 'full', 'gif', 'look', 'slices', 'check', 'init', 'no-skill']);
+const FLAGS = new Set(['force', 'grid', 'native', 'diagnostics', 'palette', 'open', 'expand', 'embed-recipe', 'embedded', 'project', 'list-files', 'full', 'gif', 'look', 'slices', 'check', 'adopt', 'init', 'no-skill']);
 const OPTIONS = {
-  build: ['check', 'force', 'only', 'keep', 'init'],
+  build: ['check', 'force', 'only', 'keep', 'init', 'adopt'],
   init: ['force'],
   validate: ['fps'],
   inspect: ['pin', 'rotate', 'pose-sheet', 'frames', 'animation', 'region', 'grid', 'scale', 'background', 'out', 'force', 'view', 'native', 'diagnostics', 'full', 'max-cells', 'step', 'offset', 'every', 'layers', 'reference', 'beside', 'palette', 'guides', 'motion', 'speed', 'ground', 'metadata', 'track', 'stack', 'under'],
