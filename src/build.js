@@ -16,7 +16,7 @@ import { assertInside, linkPalette, resolveReferences } from './resolve.js';
 import { readSize } from './resize.js';
 import { parseFrameRate } from './frame-rate.js';
 import { point } from './recipe.js';
-import { buildView, layerMap, nameList, selectors, withMetadata } from './build-views.js';
+import { buildView, frameOf, layerMap, nameList, selectRecipe, selectors, withMetadata } from './build-views.js';
 
 const MANIFEST = 'pixelbolt.build.json', RECORD = 'pixelbolt.build.lock.json';
 const NOTE = `Written by pixelbolt build: what it wrote, so it never replaces a file changed by hand. Commit it beside ${MANIFEST}; don't edit it.`;
@@ -25,7 +25,8 @@ const INPUTS = ['file', 'preset', 'module'];
 export const OUTPUT_OPTIONS = {
   sheet: ['scale', 'columns', 'filename', 'background', 'godot', 'order', ...selectors],
   bundle: ['scale', 'columns'], gif: ['scale', 'background', 'animation', 'fps'],
-  still: ['frame', 'scale', 'background', ...selectors]
+  still: ['frame', 'scale', 'background', ...selectors],
+  ico: ['frame', 'sizes'], svg: ['frame', 'blink']
 };
 const OPTIONS = OUTPUT_OPTIONS;
 const folderOutput = kind => kind === 'sheet' || kind === 'bundle';
@@ -35,6 +36,7 @@ const json = value => JSON.stringify(value, null, 2) + '\n';
 const sha = data => 'sha256:' + createHash('sha256').update(data).digest('hex');
 const fileHash = (file, bytes) => sha(/\.(json|tres|tsx|css|html|txt|js)$/i.test(file)
   ? Buffer.from(bytes.toString('latin1').replaceAll('\r\n', '\n'), 'latin1') : bytes);
+const canCompare = file => /\.(png|gif|ico|svg)$/i.test(file);
 const missing = error => { if (error.code !== 'ENOENT') throw error; return null; };
 const readBytes = file => readFile(file).catch(missing);
 function parseJSON(bytes, where) {
@@ -78,9 +80,11 @@ function outputSpec(value, where) {
   }
   const kind = oneOf(value, kinds, where), keys = OPTIONS[kind];
   const dest = relative(value[kind], `${where}.${kind}`, folderOutput(kind));
+  if ((kind === 'ico' || kind === 'svg') && !dest.toLowerCase().endsWith('.' + kind))
+    fail(where + '.' + kind, 'expected a .' + kind + ' file');
   if (kind === 'gif' && !/\.gif$/i.test(dest)) fail(`${where}.gif`, 'pixelbolt gif requires a .gif file');
   if (kind === 'still' && !/\.png$/i.test(dest)) fail(`${where}.still`, 'expected a .png file');
-  if (folderOutput(kind) && /\.(png|apng|gif|jpe?g|webp|json|tres|tsx|tmx|mov|mp4)$/i.test(dest)) fail(`${where}.${kind}`, 'pixelbolt render takes an output folder');
+  if (folderOutput(kind) && /\.(png|apng|gif|ico|svg|jpe?g|webp|json|tres|tsx|tmx|mov|mp4)$/i.test(dest)) fail(`${where}.${kind}`, 'pixelbolt render takes an output folder');
   for (const key of Object.keys(value)) if (key !== kind && !keys.includes(key)) {
     if (!Object.values(OPTIONS).flat().includes(key)) fail(where + '.' + key, unknown(key, keys));
     const command = kind === 'gif' ? 'pixelbolt gif' : `a ${kind} output`;
@@ -88,7 +92,20 @@ function outputSpec(value, where) {
   }
   const options = Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
   for (const [key, val] of Object.entries(options)) {
-    if (key === 'fps') {
+    if (key === 'sizes') {
+      const seen = new Set();
+      for (const [i, item] of nonemptyArray(val, where + '.sizes').entries()) {
+        const field = where + '.sizes[' + i + ']';
+        if (isObject(item)) {
+          checkFields(item, ['size', 'entry', 'frame'], field);
+          for (const k of ['entry', 'frame']) if (item[k] !== undefined && (typeof item[k] !== 'string' || !item[k].trim()))
+            fail(field + '.' + k, 'expected a non-empty name');
+        }
+        const size = isObject(item) ? item.size : item;
+        if (!Number.isInteger(size) || size < 1 || size > 256 || seen.has(size)) fail(field, 'choose distinct whole sizes from 1 to 256');
+        seen.add(size);
+      }
+    } else if (key === 'fps') {
       if (!['string', 'number'].includes(typeof val)) fail(where + '.fps', 'expected a frame rate above 0 and up to 240');
       parseFrameRate(val, where + '.fps');
     } else if (key === 'filename') {
@@ -96,7 +113,7 @@ function outputSpec(value, where) {
         fail(where + '.filename', 'expected a portable PNG file name such as spark_8x2.png without a folder');
     } else if (key === 'godot') {
       if (typeof val !== 'boolean') fail(where + '.godot', 'expected true or false for a SpriteFrames file');
-    } else if (selectors.includes(key) || key === 'order') nameList(val, where + '.' + key);
+    } else if (selectors.includes(key) || key === 'order' || key === 'blink') nameList(val, where + '.' + key);
     else if (key === 'scale') {
       if (!Number.isInteger(val) || val < 1 || val > 16) fail(`${where}.scale`, '--scale expects a whole number from 1 to 16');
     } else if (key === 'columns') {
@@ -173,7 +190,7 @@ function readEntries(manifest) {
     if (kind === 'file' && !/\.json$/i.test(input)) fail(field, 'expected a .json recipe or compiler source');
     if (kind === 'module' && !/\.(js|mjs)$/i.test(input)) fail(field, 'expected a .js or .mjs module');
     const outputs = nonemptyArray(value.outputs, `${where}.outputs`).map((o, i) => outputSpec(o, `${where}.outputs[${i}]`));
-    const extended = Boolean(palette || layerGroups || metadata || outputs.some(o => o.view || o.options.fps !== undefined));
+    const extended = Boolean(palette || layerGroups || metadata || outputs.some(o => o.view || o.kind === 'ico' || o.kind === 'svg' || o.options.fps !== undefined));
     if (layerGroups || metadata) for (const out of outputs) if (out.kind === 'sheet') out.view = true;
     return { name, where, field, kind, input, palette, layerGroups, metadata, extended, compile: compileOptions(value.compile, `${where}.compile`), outputs };
   });
@@ -306,7 +323,10 @@ async function loadInput(entry, directory, inputs) {
   const name = portableName(outputName(document), `${entry.field}.name`);
   return { document, name, source, baseDir, resolution };
 }
-async function makeRecipe(entry, directory, stats) {
+function makeRecipe(entry, directory, stats) {
+  return entry.recipe ??= compileRecipe(entry, directory, stats);
+}
+async function compileRecipe(entry, directory, stats) {
   const { document, source, baseDir, resolution } = entry.loaded;
   if (!source) return withMetadata(document, entry);
   let input = document;
@@ -328,7 +348,28 @@ function fingerprint(entry, out, version) {
   const { document, resolution, source } = entry.loaded;
   return sha(JSON.stringify([1, version, entry.kind, entry.input, document,
     source && resolution.palettes.map(({ shared, sharedRamps }) => [shared, sharedRamps]), entry.compile, out.kind, out.dest, out.options, ...(entry.layerGroups ? [entry.layerGroups] : []),
-    ...(entry.metadata ? [{ metadata: entry.metadata }] : [])]));
+    ...(entry.metadata ? [{ metadata: entry.metadata }] : []),
+    ...(out.references ? [...out.references.values()].map(ref => fingerprint(ref, { kind: 'reference' }, version)) : [])]));
+}
+
+// References consume recipes, never generated files. They can point forward or across
+// --only selections. The fingerprint follows the source without following its outputs.
+function connectReferences(entries) {
+  const byName = new Map(entries.map(e => [e.name, e]));
+  for (const entry of entries) for (const out of entry.outputs) {
+    for (const [index, item] of (out.options.sizes ?? []).entries()) {
+      if (!item.entry) continue;
+      const ref = byName.get(item.entry), where = out.where + '.sizes[' + index + '].entry';
+      if (!ref || ref.loaded?.scene) fail(where, 'choose a sprite entry from ' + entries.filter(e => !e.loaded?.scene).map(e => e.name).join(', '));
+      if (!ref.loaded && entry.selected) fail(where, 'could not load the referenced entry ' + ref.name);
+      (out.references ??= new Map()).set(ref.name, ref);
+    }
+  }
+}
+
+function projectFor(recipe, cache, stats) {
+  if (!cache.has('project')) { stats.rendered++; cache.set('project', renderProject(recipe)); }
+  return cache.get('project');
 }
 function sheetNames(name) { return [`${name}.png`, `${name}.atlas.json`]; }
 function knownFiles(out, loaded) {
@@ -350,8 +391,28 @@ function knownFiles(out, loaded) {
   return names.map(name => path.posix.join(out.dest, name));
 }
 
-async function renderOutput(recipe, out, cache, stats, map) {
-  if (out.view) {
+async function renderOutput(recipe, out, cache, stats, map, directory) {
+  if (out.kind === 'ico' || out.kind === 'svg') {
+    const { options, where, dest } = out, project = projectFor(recipe, cache, stats);
+    if (out.kind === 'svg') {
+      const { frameSVG } = await import('./svg.js');
+      const first = frameOf(project, options.frame, where + '.frame');
+      let alt;
+      if (options.blink) {
+        const masked = selectRecipe(recipe, { omitColors: options.blink }, where + '.blink');
+        stats.rendered++;
+        alt = frameOf(renderProject(masked), options.frame, where + '.frame');
+      }
+      return new Map([[dest, Buffer.from(frameSVG(project, first, alt))]]);
+    }
+    const { icon } = await import('./ico.js');
+    const reference = async name => {
+      const ref = out.references.get(name);
+      return projectFor(await makeRecipe(ref, directory, stats), ref.cache ??= new Map(), stats);
+    };
+    return new Map([[dest, await icon(project, options, where, reference)]]);
+  }
+  if (out.view || out.kind === 'still') {
     const files = buildView(recipe, out, map, cache, stats);
     return new Map([...files].map(([file, data]) => [file, Buffer.from(data.buffer, data.byteOffset, data.byteLength)]));
   }
@@ -368,11 +429,6 @@ async function renderOutput(recipe, out, cache, stats, map) {
     cache.set(key, (await renderAction(recipe, { scale, columns, call: 'cli' })).bundle);
   }
   const { files, project } = cache.get(key);
-  if (kind === 'still') {
-    const frame = options.frame ?? project.frames[0].name, png = files.get(`frames/${frame}.png`);
-    if (!png) fail(`${out.where}.frame`, `no frame named "${frame}"; choose from ${project.frames.slice(0, 12).map(f => f.name).join(', ')}`);
-    return new Map([[dest, png]]);
-  }
   const names = kind === 'sheet' ? sheetNames(project.name) : files.keys();
   return new Map(Array.from(names, name => [path.posix.join(dest, name), files.get(name)]));
 }
@@ -574,12 +630,12 @@ async function renderEntry(entry, directory, options, result) {
   }
   const recipe = await makeRecipe(entry, directory, result.stats);
   if (options.keep !== undefined) prepareKeep(entry, directory, recipe);
-  const cache = new Map();
+  const cache = entry.cache ??= new Map();
   const map = entry.layerGroups || entry.outputs.some(o => o.options.layers)
     ? layerMap(recipe, entry.layerGroups, entry.where + '.layerGroups') : undefined;
   for (const out of entry.outputs.filter(out => out.inputs)) {
     try {
-      out.bytes = await renderOutput(recipe, out, cache, result.stats, map);
+      out.bytes = await renderOutput(recipe, out, cache, result.stats, map, directory);
     } catch (error) {
       // Rendering can discover a bad recipe for the first time. Check the unmodified input
       // on this error path so a scale or column override that alone broke export keeps its own path.
@@ -629,12 +685,12 @@ async function deliver(out, locate, { force, adopt }, result, version, groups, p
       const hash = fileHash(file, after), key = fileKey(file), known = hashes.has(key) || out.owned.has(key);
       files[file] = hash;
       if (hash === previous && !respell) {
-        if (adopt && !known && /\.(png|gif)$/i.test(file)) adopted.push(file);
+        if (adopt && !known && canCompare(file)) adopted.push(file);
         else skipped.push(file);
       }
       else if (hash !== previous && before && !force && !ownedBy(out, key, previous)) {
         const problem = refusal(file, known ? 'edited' : 'unrecorded');
-        if (!known && !respell && /\.(png|gif)$/i.test(file)) {
+        if (!known && !respell && canCompare(file)) {
           const { compareOutput } = await import('./build-compare.js');
           const diff = compareOutput(file, before, after, out.bytes);
           if (diff?.differentPixels === 0 && !diff.timingChanged) {
@@ -726,7 +782,7 @@ function orphans(entries, oldEntries, only) {
 }
 function finish(result) {
   const unowned = result.refused.filter(r => r.reason === 'unrecorded');
-  if (unowned.length && !result.adopted.length && unowned.some(r => /\.(png|gif)$/i.test(r.file))) {
+  if (unowned.length && !result.adopted.length && unowned.some(r => canCompare(r.file))) {
     const same = unowned.filter(r => r.differentPixels === 0 && !r.timingChanged).length;
     result.adoption = `${same} of ${unowned.length} unrecorded files have matching pixels and playback. Use pixelbolt build --adopt to keep matching images.`;
   }
@@ -819,6 +875,7 @@ export async function build(target = '.', options = {}, version = options.versio
       entry.loaded = loaded;
     } catch (error) { if (entry.selected) result.failed.push({ entry: entry.name, ...errorReply(fieldError(error, entry.field)) }); }
   }
+  connectReferences(entries);
   // Module factories have now finished. Check paths against the current filesystem.
   locate = locations(directory);
   const realRecord = (await locate(RECORD, RECORD)).real;

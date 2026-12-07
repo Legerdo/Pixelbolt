@@ -3,7 +3,7 @@
 // A malformed image, unsupported encoding or changed playback stays unowned.
 import { decodePNG } from './import.js';
 import { chunk, crc32 } from './png.js';
-import { blend } from './core.js';
+import { blend, parseColor } from './core.js';
 
 function requireImage(ok) {
   if (!ok) throw new Error('invalid or unsupported image');
@@ -151,6 +151,54 @@ function* gifFrames(bytes) {
   requireImage(false);
 }
 
+function* iconFrames(bytes) {
+  const count = bytes.readUInt16LE(4);
+  requireImage(bytes.readUInt32LE() === 65536 && count && count <= 256);
+  const entries = new Map();
+  for (let i = 0; i < count; i++) {
+    const pos = 6 + i * 16, size = bytes[pos] || 256;
+    const length = bytes.readUInt32LE(pos + 8), offset = bytes.readUInt32LE(pos + 12);
+    requireImage(bytes[pos] === bytes[pos + 1] && !entries.has(size) && offset >= 6 + 16 * count && offset + length <= bytes.length);
+    const png = bytes.subarray(offset, offset + length);
+    requireImage(png.readUInt32BE(16) === size && png.readUInt32BE(20) === size);
+    entries.set(size, png);
+  }
+  for (const size of [...entries.keys()].sort((a, b) => a - b)) yield decodePNG(entries.get(size));
+}
+
+// Only our passive rectangle vocabulary and the writer's exact blink style can establish
+// equivalence. Never evaluate XML entities, CSS, URLs or code in an unowned file.
+function* svgFrames(bytes) {
+  requireImage(bytes.length <= 64 * 1024 * 1024);
+  const text = bytes.toString('utf8').replace(/<!--(?:(?!--)[\s\S])*-->/g, '').trim();
+  const match = /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="(\d+)" height="(\d+)" viewBox="0 0 \1 \2" shape-rendering="crispEdges">([\s\S]*)<\/svg>$/.exec(text);
+  requireImage(match);
+  const width = Number(match[1]), height = Number(match[2]);
+  function image(rectangles, delay) {
+    const data = canvas(width, height);
+    const run = /\s*<rect x="(\d+)" y="(\d+)" width="(\d+)" height="1" fill="(#[a-fA-F0-9]{6}(?:[a-fA-F0-9]{2})?)"\s*\/>/y;
+    let at = 0, end = 0;
+    rectangles = rectangles.trim();
+    while (at < rectangles.length) {
+      const r = run.exec(rectangles);
+      requireImage(r);
+      const x = Number(r[1]), y = Number(r[2]), w = Number(r[3]), start = y * width + x;
+      requireImage(w && x + w <= width && y < height && start >= end);
+      const color = parseColor(r[4]);
+      end = start + w;
+      for (let i = start; i < end; i++) data.set(color, i * 4);
+      at = run.lastIndex;
+    }
+    return { data, width, height, delay };
+  }
+  const content = match[3].trim();
+  if (!content.startsWith('<style>')) { yield image(content); return; }
+  const groups = /^(<style>[^<]+<\/style>)\s*<g class="first">([\s\S]*?)<\/g>\s*<g class="second">([\s\S]*?)<\/g>$/.exec(content);
+  requireImage(groups);
+  yield image(groups[2], groups[1]);
+  yield image(groups[3], groups[1]);
+}
+
 // The atlas uses scaled, zero-based rectangles. A mismatch in padding has no frame.
 // Find the first *frame* in atlas order, not merely the first differing scanline.
 function rects(file, files) {
@@ -160,7 +208,7 @@ function rects(file, files) {
 }
 
 export function compareOutput(file, before, after, files) {
-  const decode = /\.png$/i.test(file) ? pngFrames : /\.gif$/i.test(file) ? gifFrames : undefined;
+  const decode = { png: pngFrames, gif: gifFrames, ico: iconFrames, svg: svgFrames }[file.split('.').at(-1).toLowerCase()];
   if (!decode) return;
   try {
     const read = bytes => decode(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));

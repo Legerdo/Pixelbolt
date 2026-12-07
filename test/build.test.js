@@ -924,3 +924,72 @@ test('a kept compiler source links its palette relative to the destination, pres
   assert.ok((await f.build({ keep })).ok);
   assert.deepEqual(await f.read(file), inline);
 });
+
+test('ICO directories and SVG runs use named frames, and a referenced design invalidates only its consumers', async t => {
+  const f = await fixture(t), icon = { ico: 'app.ico', frame: 'first', sizes: [4, { size: 8, entry: 'other', frame: 'second' }, 16] };
+  const entries = [entry([icon, { svg: 'icon.svg', frame: 'first' }, { svg: 'blink.svg', frame: 'first', blink: ['k'] }]),
+    entry([{ still: 'other.png' }], { name: 'other', file: 'other.json' })];
+  await f.put('other.json', recipe);
+  await f.manifest(entries);
+  const first = await f.build({ only: 'hero' });
+  assert.ok(first.ok, JSON.stringify(first.failed));
+  assert.equal(f.exists('other.png'), false);
+  assert.equal((await f.build({ only: 'hero', check: true })).ok, true);
+  const bytes = await f.read('app.ico');
+  assert.deepEqual([...bytes.subarray(0, 6)], [0, 0, 1, 0, 3, 0]);
+  const { decodePNG } = await import('../src/import.js');
+  for (const [i, size] of [4, 8, 16].entries()) {
+    const at = 6 + 16 * i, n = bytes.readUInt32LE(at + 8), offset = bytes.readUInt32LE(at + 12);
+    assert.equal(bytes[at], size);
+    assert.equal(bytes[at + 1], size);
+    const { data, width, height } = decodePNG(bytes.subarray(offset, offset + n));
+    assert.deepEqual([width, height], [size, size]);
+    const pos = 4 * (size * size / 4 + (i === 1 ? size / 4 : 0));
+    assert.deepEqual([...data.slice(pos, pos + 4)], [17, 34, 51, 255]);
+  }
+  const svg = String(await f.read('icon.svg'));
+  assert.match(svg, /shape-rendering="crispEdges"/);
+  assert.match(svg, /<rect x="0" y="1" width="1" height="1" fill="#112233"/);
+  assert.doesNotMatch(svg, /script|style/);
+  assert.match(String(await f.read('blink.svg')), /prefers-reduced-motion.*160ms/);
+  await f.put('other.json', { ...recipe, palette: { k: '#00ffff' } });
+  const stale = await f.build({ check: true, only: 'hero' });
+  assert.deepEqual(stale.problems.map(p => p.output), ['ico app.ico']);
+  assert.deepEqual((await f.build({ only: 'hero' })).written, ['app.ico']);
+  assert.notDeepEqual(await f.read('app.ico'), bytes);
+});
+
+test('invalid icon dimensions, names and references leave every sibling alone', async t => {
+  const f = await fixture(t);
+  for (const [out, field] of [
+    [{ ico: 'bad.png' }, 'ico'], [{ svg: 'bad.gif' }, 'svg'], [{ ico: 'x.ico', sizes: [4, 4] }, 'sizes'],
+    [{ ico: 'x.ico', sizes: [257] }, 'sizes'], [{ ico: 'x.ico', sizes: [{ size: 8, entri: 'x' }] }, 'did you mean'],
+    [{ ico: 'x.ico', sizes: [{ entry: 'missing', size: 8 }] }, 'entry'], [{ ico: 'x.ico', sizes: [7] }, 'sizes'],
+    [{ svg: 'x.svg', blink: ['missing'] }, 'blink'], [{ ico: 'x.ico', frame: 'unknown' }, 'frame']
+  ]) {
+    await f.manifest([entry([{ still: 'ok.png' }, out])]);
+    const message = await f.build().then(r => JSON.stringify(r.failed), e => e.message);
+    assert.ok(message.includes(field), message);
+    assert.equal(f.exists('ok.png'), false);
+    assert.equal(f.exists(lock), false);
+  }
+});
+
+test('icon adoption reads directory members and passive SVG runs without evaluating an unowned document', async t => {
+  const f = await fixture(t);
+  await f.manifest([entry([{ ico: 'app.ico', sizes: [4, 8] }, { svg: 'logo.svg', blink: ['k'] }, { svg: 'mark.svg' }])]);
+  assert.ok((await f.build()).ok);
+  await rm(f.at(lock));
+  const ico = Buffer.concat([await f.read('app.ico'), Buffer.from('trailing note')]);
+  await f.put('app.ico', ico);
+  for (const file of ['logo.svg', 'mark.svg']) await f.put(file, '<!--local-->\n' + await f.read(file));
+  const report = await f.build({ adopt: true });
+  assert.deepEqual(report.adopted, ['app.ico', 'logo.svg', 'mark.svg']);
+  assert.deepEqual(await f.read('app.ico'), ico);
+  assert.ok((await f.build({ check: true })).ok);
+  await rm(f.at(lock));
+  const untrusted = String(await f.read('mark.svg')).replace('</svg>', '<script>throw 1</script></svg>');
+  await f.put('mark.svg', untrusted);
+  assert.equal((await f.build({ adopt: true })).refused[0].file, 'mark.svg');
+  assert.equal(String(await f.read('mark.svg')), untrusted);
+});
