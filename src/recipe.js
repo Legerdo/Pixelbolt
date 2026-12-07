@@ -1527,7 +1527,7 @@ function readHeadings(spec, frames, animations) {
   return headings;
 }
 
-function readSheet(spec, frames, width, height, boxes = null) {
+export function readSheet(spec, frames, width, height, boxes = null) {
   const sheet = object(spec.sheet ?? {}, 'project.sheet', ['columns', 'padding', 'scale', 'trim']);
   const columns = integer(sheet.columns ?? sheetColumns(frames.length, width), 'project.sheet.columns', 1, 256);
   const padding = integer(sheet.padding ?? 0, 'project.sheet.padding', 0, 16);

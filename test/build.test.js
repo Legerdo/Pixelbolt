@@ -656,3 +656,71 @@ test('Node CommonJS default exports reload and replacing a hard-linked output ch
   assert.deepEqual(await f.read('copy.png'), first);
   assert.notDeepEqual(await f.read('ten.png'), first);
 });
+
+test('named sheets filter equal colours by key, retain layers and order playback after rendering', async t => {
+  const f = await fixture(t);
+  const { decodePNG } = await import('../src/import.js');
+  const frame = (name, x) => ({ name, duration: 90, anchor: [1, 2], points: { foot: [2, 1] }, layers: [
+    { name: 'ground', ops: [{ op: 'pixel', x, color: 'a' }] },
+    { name: 'petal', ops: [{ op: 'pixel', x: 1, color: 'b' }] }
+  ] });
+  await f.put('art.json', { ...recipe, palette: { a: '#fed', b: '#fed' },
+    frames: [frame('first', 0), frame('second', 2)] });
+  const sheet = (stem, options) => ({ sheet: 'art', filename: stem + '.png', columns: 2, ...options });
+  await f.manifest([entry([
+    sheet('rose', { scale: 2, godot: true, order: ['walk', 'rest'] }),
+    sheet('front', { layers: ['blossom'] }), sheet('light', { keepColors: ['b'] }),
+    sheet('base', { omitColors: ['b'] }), { still: 'card.png', frame: 'second', background: '#345' }
+  ], { layerGroups: { blossom: ['petal'] } })]);
+  const r = await f.build();
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const atlas = await f.json('art/rose.atlas.json');
+  assert.equal(atlas.meta.image, 'rose.png');
+  assert.deepEqual(atlas.meta.layerGroups, { blossom: ['petal'] });
+  assert.deepEqual(atlas.frames.first.anchorPx, { x: 2, y: 4 });
+  assert.deepEqual(atlas.frames.first.points.foot, { x: 4, y: 2 });
+  assert.deepEqual(atlas.animations.rest.frames, ['first_2']);
+  assert.match(String(await f.read('art/rose.tres')), /path="rose.png"/);
+  assert.deepEqual(await f.read('art/front.png'), await f.read('art/light.png'));
+  const base = decodePNG(await f.read('art/base.png'));
+  assert.deepEqual([...base.data.slice(0, 8)], [255, 238, 221, 255, 0, 0, 0, 0]);
+  assert.deepEqual([...decodePNG(await f.read('card.png')).data.slice(0, 4)], [51, 68, 85, 255]);
+  assert.deepEqual((await f.build({ check: true })).stats, noWork);
+  assert.equal((await f.build({ check: true })).ok, true);
+});
+
+test('manifest recolours use the shared palette resolver and do not leak across entries', async t => {
+  const f = await fixture(t);
+  const { decodePNG } = await import('../src/import.js');
+  await f.put('theme.json', { palette: { k: '#aabbcc80' } });
+  await f.manifest([entry([{ sheet: '.', filename: 'dusk.png', background: '#000' }], { palette: { $ref: 'theme.json' } }),
+    entry([{ still: 'day.png' }], { name: 'day', palette: { k: '#f00' } })]);
+  const r = await f.build();
+  assert.ok(r.ok, JSON.stringify(r));
+  const first = async name => [...decodePNG(await f.read(name)).data.slice(16, 20)];
+  assert.deepEqual(await first('day.png'), [255, 0, 0, 255]);
+  const image = decodePNG(await f.read('dusk.png'));
+  assert.deepEqual([...image.data.slice(image.width * 4, image.width * 4 + 4)], [85, 94, 102, 255]);
+  await f.put('theme.json', { k: '#000' });
+  assert.equal((await f.build({ check: true })).problems[0].reason, 'stale');
+  assert.deepEqual((await f.build()).rendered, ['hero']);
+});
+
+test('invalid views and conflicting or edited destinations cannot leave a partial build', async t => {
+  const f = await fixture(t);
+  for (const option of [{ layers: ['missing'] }, { keepColors: ['missing'] }, { order: ['missing'] }, { background: 'unknown' }]) {
+    await f.manifest([entry([{ still: 'new/icon.png' }, { sheet: '.', ...option }])]);
+    const r = await f.build();
+    assert.equal(r.failed[0].path, 'entries.hero.outputs[1].' + Object.keys(option)[0]);
+    assert.equal(f.exists('new'), false);
+    assert.equal(f.exists(lock), false);
+  }
+  await f.manifest([entry([{ sheet: 'out', filename: 'a.png' }, { still: 'out/a.png' }])]);
+  await assert.rejects(f.build({ force: true }), /two outputs/);
+  await f.manifest([entry([{ sheet: 'out', filename: 'a.png' }, { still: 'icon.png' }])]);
+  await f.put('icon.png', 'mine');
+  assert.equal((await f.build()).ok, false);
+  assert.equal(f.exists('out'), false);
+  assert.equal(f.exists(lock), false);
+  assert.equal(String(await f.read('icon.png')), 'mine');
+});
