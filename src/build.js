@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compileAction, renderAction } from './actions.js';
-import { errorReply, exportsStill, fail, isObject, isStills, meant, paletteOverride, PixelError, portableName } from './core.js';
+import { errorReply, exportsStill, fail, isObject, isStills, meant, paletteOverride, parseColor, PixelError, portableName } from './core.js';
 import { formatJSON, sameFiles } from './export.js';
 import { withFileGroups, writeFailure, writeFileGroup } from './write-group.js';
 import { animationGIF, renderProject } from './index.js';
@@ -26,7 +26,7 @@ export const OUTPUT_OPTIONS = {
   sheet: ['scale', 'columns', 'filename', 'background', 'godot', 'order', ...selectors],
   bundle: ['scale', 'columns'], gif: ['scale', 'background', 'animation', 'fps'],
   still: ['frame', 'scale', 'background', ...selectors],
-  ico: ['frame', 'sizes'], svg: ['frame', 'blink']
+  ico: ['frame', 'sizes'], svg: ['frame', 'blink'], aseprite: ['layers', 'swatches']
 };
 const OPTIONS = OUTPUT_OPTIONS;
 const folderOutput = kind => kind === 'sheet' || kind === 'bundle';
@@ -80,11 +80,11 @@ function outputSpec(value, where) {
   }
   const kind = oneOf(value, kinds, where), keys = OPTIONS[kind];
   const dest = relative(value[kind], `${where}.${kind}`, folderOutput(kind));
-  if ((kind === 'ico' || kind === 'svg') && !dest.toLowerCase().endsWith('.' + kind))
+  if (['ico', 'svg', 'aseprite'].includes(kind) && !dest.toLowerCase().endsWith('.' + kind))
     fail(where + '.' + kind, 'expected a .' + kind + ' file');
   if (kind === 'gif' && !/\.gif$/i.test(dest)) fail(`${where}.gif`, 'pixelbolt gif requires a .gif file');
   if (kind === 'still' && !/\.png$/i.test(dest)) fail(`${where}.still`, 'expected a .png file');
-  if (folderOutput(kind) && /\.(png|apng|gif|ico|svg|jpe?g|webp|json|tres|tsx|tmx|mov|mp4)$/i.test(dest)) fail(`${where}.${kind}`, 'pixelbolt render takes an output folder');
+  if (folderOutput(kind) && /\.(png|apng|gif|ico|svg|aseprite|jpe?g|webp|json|tres|tsx|tmx|mov|mp4)$/i.test(dest)) fail(`${where}.${kind}`, 'pixelbolt render takes an output folder');
   for (const key of Object.keys(value)) if (key !== kind && !keys.includes(key)) {
     if (!Object.values(OPTIONS).flat().includes(key)) fail(where + '.' + key, unknown(key, keys));
     const command = kind === 'gif' ? 'pixelbolt gif' : `a ${kind} output`;
@@ -92,7 +92,32 @@ function outputSpec(value, where) {
   }
   const options = Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
   for (const [key, val] of Object.entries(options)) {
-    if (key === 'sizes') {
+    if (key === 'swatches') {
+      if (nonemptyArray(val, where + '.swatches').length > 65535) fail(where + '.swatches', 'choose at most 65535 palette entries');
+      val.forEach((color, i) => parseColor(color, {}, where + '.swatches[' + i + ']'));
+    } else if (key === 'layers' && kind === 'aseprite') {
+      if (nonemptyArray(val, where + '.layers').length > 64) fail(where + '.layers', 'choose at most 64 layers');
+      const names = new Set();
+      for (const [i, layer] of val.entries()) {
+        const at = where + '.layers[' + i + ']';
+        checkFields(layer, ['name', ...selectors, 'entry', 'frames', 'visible'], at);
+        if (typeof layer.name !== 'string' || !layer.name.trim() || layer.name.length > 128 || names.has(layer.name))
+          fail(at + '.name', 'choose distinct layer names of 1 to 128 characters');
+        names.add(layer.name);
+        if (layer.visible !== undefined && typeof layer.visible !== 'boolean') fail(at + '.visible', 'expected true or false');
+        if (layer.entry !== undefined) {
+          if (typeof layer.entry !== 'string' || !NAME.test(layer.entry)) fail(at + '.entry', 'expected a sprite entry name');
+          if (selectors.some(k => layer[k] !== undefined)) fail(at, 'choose entry or local layer and colour selections');
+        }
+        if (layer.frames !== undefined) {
+          if (!layer.entry) fail(at + '.frames', 'frame mapping requires an entry');
+          for (const name of nonemptyArray(layer.frames, at + '.frames'))
+            if (typeof name !== 'string' || !name.trim()) fail(at + '.frames', 'choose a non-empty list of frame names');
+        }
+        for (const k of selectors) if (layer[k] !== undefined) nameList(layer[k], at + '.' + k);
+        if (layer.keepColors && layer.omitColors) fail(at + '.omitColors', 'choose keepColors or omitColors');
+      }
+    } else if (key === 'sizes') {
       const seen = new Set();
       for (const [i, item] of nonemptyArray(val, where + '.sizes').entries()) {
         const field = where + '.sizes[' + i + ']';
@@ -190,7 +215,7 @@ function readEntries(manifest) {
     if (kind === 'file' && !/\.json$/i.test(input)) fail(field, 'expected a .json recipe or compiler source');
     if (kind === 'module' && !/\.(js|mjs)$/i.test(input)) fail(field, 'expected a .js or .mjs module');
     const outputs = nonemptyArray(value.outputs, `${where}.outputs`).map((o, i) => outputSpec(o, `${where}.outputs[${i}]`));
-    const extended = Boolean(palette || layerGroups || metadata || outputs.some(o => o.view || o.kind === 'ico' || o.kind === 'svg' || o.options.fps !== undefined));
+    const extended = Boolean(palette || layerGroups || metadata || outputs.some(o => o.view || ['ico', 'svg', 'aseprite'].includes(o.kind) || o.options.fps !== undefined));
     if (layerGroups || metadata) for (const out of outputs) if (out.kind === 'sheet') out.view = true;
     return { name, where, field, kind, input, palette, layerGroups, metadata, extended, compile: compileOptions(value.compile, `${where}.compile`), outputs };
   });
@@ -357,9 +382,10 @@ function fingerprint(entry, out, version) {
 function connectReferences(entries) {
   const byName = new Map(entries.map(e => [e.name, e]));
   for (const entry of entries) for (const out of entry.outputs) {
-    for (const [index, item] of (out.options.sizes ?? []).entries()) {
+    const key = out.kind === 'aseprite' ? 'layers' : 'sizes';
+    for (const [index, item] of (out.options[key] ?? []).entries()) {
       if (!item.entry) continue;
-      const ref = byName.get(item.entry), where = out.where + '.sizes[' + index + '].entry';
+      const ref = byName.get(item.entry), where = out.where + '.' + key + '[' + index + '].entry';
       if (!ref || ref.loaded?.scene) fail(where, 'choose a sprite entry from ' + entries.filter(e => !e.loaded?.scene).map(e => e.name).join(', '));
       if (!ref.loaded && entry.selected) fail(where, 'could not load the referenced entry ' + ref.name);
       (out.references ??= new Map()).set(ref.name, ref);
@@ -392,7 +418,7 @@ function knownFiles(out, loaded) {
 }
 
 async function renderOutput(recipe, out, cache, stats, map, directory) {
-  if (out.kind === 'ico' || out.kind === 'svg') {
+  if (['ico', 'svg', 'aseprite'].includes(out.kind)) {
     const { options, where, dest } = out, project = projectFor(recipe, cache, stats);
     if (out.kind === 'svg') {
       const { frameSVG } = await import('./svg.js');
@@ -405,11 +431,15 @@ async function renderOutput(recipe, out, cache, stats, map, directory) {
       }
       return new Map([[dest, Buffer.from(frameSVG(project, first, alt))]]);
     }
-    const { icon } = await import('./ico.js');
     const reference = async name => {
       const ref = out.references.get(name);
       return projectFor(await makeRecipe(ref, directory, stats), ref.cache ??= new Map(), stats);
     };
+    if (out.kind === 'aseprite') {
+      const { aseprite } = await import('./aseprite.js');
+      return new Map([[dest, await aseprite(recipe, project, out, map, reference, stats)]]);
+    }
+    const { icon } = await import('./ico.js');
     return new Map([[dest, await icon(project, options, where, reference)]]);
   }
   if (out.view || out.kind === 'still') {
@@ -577,6 +607,12 @@ async function examine(entry, out, version, locate) {
 }
 async function planOutput(entry, out, locate, version, options, result) {
   const { inputs, problems, files } = await examine(entry, out, version, locate);
+  if (out.kind === 'aseprite' && problems.some(p => p.reason === 'edited' || p.reason === 'unrecorded')) {
+    // A hand-finished source belongs to the artist, even with --force. Leave its original
+    // record alone so subsequent checks continue to distinguish it from a generated file.
+    result.kept.push(out.dest);
+    return;
+  }
   if (options.check) {
     result.problems.push(...problems);
     if (!problems.length) outputReport(result, 'skipped', out, [...files]);
@@ -683,6 +719,10 @@ async function deliver(out, locate, { force, adopt }, result, version, groups, p
       } else { changes.push({ disk, before, after: null }); removed.push(file); }
     } else {
       const hash = fileHash(file, after), key = fileKey(file), known = hashes.has(key) || out.owned.has(key);
+      if (out.kind === 'aseprite' && before && !ownedBy(out, key, previous)) {
+        result.kept.push(file);
+        return;
+      }
       files[file] = hash;
       if (hash === previous && !respell) {
         if (adopt && !known && canCompare(file)) adopted.push(file);
@@ -797,7 +837,7 @@ export function briefBuild({ stats, manifest, record, ...result }, shown) {
   if (stats) {
     if (result.skipped) result.skipped = result.skipped.length;
     if (result.ok && !result.written && !result.adopted && !result.removed && !result.orphaned) delete result.rendered;
-    for (const key of ['written', 'removed', 'adopted', 'rendered', 'orphaned']) {
+    for (const key of ['written', 'removed', 'adopted', 'kept', 'rendered', 'orphaned']) {
       const files = result[key];
       if (files?.length > 20) {
         result[key] = files.slice(0, 20);
@@ -830,7 +870,7 @@ export async function build(target = '.', options = {}, version = options.versio
   if (!bytes) fail(MANIFEST, `missing in ${directory}; run pixelbolt build --init`);
   const spec = parseJSON(bytes, MANIFEST);
   checkFields(spec, ['pixelbolt', 'entries'], MANIFEST);
-  const result = { ok: true, manifest, written: [], skipped: [], adopted: [], refused: [], removed: [], orphaned: [], failed: [],
+  const result = { ok: true, manifest, written: [], skipped: [], adopted: [], kept: [], refused: [], removed: [], orphaned: [], failed: [],
     problems: [], rendered: [], record, stats: { compiled: 0, rendered: 0 } };
   if (spec.pixelbolt !== undefined && (typeof spec.pixelbolt !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(spec.pixelbolt))) fail('pixelbolt', 'expected an exact Pixelbolt version such as "0.22.0"');
   if (spec.pixelbolt !== undefined && spec.pixelbolt !== version) {
