@@ -7,6 +7,8 @@ import path from 'node:path';
 import { encodePNG } from '../src/png.js';
 import { runCLI, rejectedPreview, mcpRequest, mcpRequests } from './check-cli.mjs';
 
+import { buildOptionCases } from './build-cases.mjs';
+
 const dir = await mkdtemp(path.join(await realpath(os.tmpdir()), 'pixelbolt-options-'));
 const failures = [];
 let count = 0;
@@ -302,6 +304,7 @@ try {
   await cliOptions();
   await mcpOptions();
   await conditionalOptions();
+  await buildOptionCases(dir, check);
   if (failures.length) {
     process.stderr.write(failures.join('\n\n') + '\n');
     process.exitCode = 1;

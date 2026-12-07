@@ -44,7 +44,13 @@ function parseJSON(bytes, where) {
   catch (error) { fail(where, `expected valid JSON (${error.message})`); }
 }
 function unknown(key, keys) {
-  const guess = meant(key, keys);
+  const guess = meant(key, keys) ?? keys.find(name => {
+    // Also recognise two adjacent letters typed in the other order.
+    if (name.length !== key.length) return false;
+    let i = 0;
+    while (i < name.length && key[i] === name[i]) i++;
+    return key[i] === name[i + 1] && key[i + 1] === name[i] && key.slice(i + 2) === name.slice(i + 2);
+  });
   return `unknown ${JSON.stringify(key)}${guess ? `; did you mean "${guess}"?` : ''}; choose from ${keys.join(', ')}`;
 }
 function checkFields(value, keys, where) {
@@ -382,6 +388,7 @@ function fingerprint(entry, out, version) {
 function connectReferences(entries) {
   const byName = new Map(entries.map(e => [e.name, e]));
   for (const entry of entries) for (const out of entry.outputs) {
+    if (!entry.loaded) continue;
     const key = out.kind === 'aseprite' ? 'layers' : 'sizes';
     for (const [index, item] of (out.options[key] ?? []).entries()) {
       if (!item.entry) continue;

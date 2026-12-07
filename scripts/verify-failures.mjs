@@ -9,6 +9,7 @@ import { createBundle } from '../src/export.js';
 import { revisionFile } from '../src/revisions.js';
 import { encodePNG } from '../src/png.js';
 import path from 'node:path';
+import { buildFailureCases } from './build-cases.mjs';
 const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'pixelbolt-failures-'));
 const failures = [];
 let cases = 0;
@@ -93,6 +94,7 @@ function toolFailure(name, args, cwd, ...details) {
 }
 
 try {
+  await buildFailureCases(check);
   const help = run(['help'], root);
   assert.equal(help.status, 0, help.stderr);
   const commands = new Set([...help.stdout.matchAll(/^  pixelbolt ([a-z][a-z-]*)\b/gm)].map(match => match[1]));

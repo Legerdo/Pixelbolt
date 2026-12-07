@@ -101,6 +101,8 @@ jobs:
           echo "TILED=$PWD/delivery-tiled" >> "$GITHUB_ENV"
       - name: Open every supported example delivery
         run: xvfb-run -a node scripts/verify-deliveries.mjs --report "$RUNNER_TEMP/example-deliveries.json"
+      - name: Verify manifest builds with Pillow, Chrome, Godot and Tiled
+        run: xvfb-run -a node scripts/verify-build.mjs --engines
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: example-delivery-matrix
@@ -141,6 +143,16 @@ jobs:
           TMPDIR="$PWD/output/test-tmp-link" npm test
       - run: npm test
         if: runner.os != 'Linux' || matrix.node != 22
+      - name: Verify manifest builds with Pillow and the installed browser
+        if: runner.os != 'Linux' && matrix.node == 24
+        shell: pwsh
+        run: |
+          $envPath = Join-Path $env:RUNNER_TEMP 'build-readers'
+          $launcher = if ($IsWindows) { 'python' } else { 'python3' }
+          & $launcher -m venv $envPath
+          $env:PYTHON = Join-Path $envPath $(if ($IsWindows) { 'Scripts/python.exe' } else { 'bin/python' })
+          & $env:PYTHON -m pip install Pillow==12.0.0
+          node scripts/verify-build.mjs
       - name: Check for undeclared identifiers (no-undef)
         if: runner.os == 'Linux' && matrix.node == 24
         run: |

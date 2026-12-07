@@ -421,6 +421,22 @@ export async function verifyGodot({ godot = findGodot(), keep = false, log = con
       const run = Object.fromEntries(Object.entries(atlas.animations).map(([key, animation]) => [key, animation.loop ? animation.duration * 2 + 5 : animation.duration + 10]));
       cases.push({ key: name, tres: `res://${folder}/${name}.tres`, frames: `res://${folder}/frames`, names: Object.fromEntries(Object.entries(atlas.animations).map(([key, a]) => [key, a.frames])), run });
       expected[name] = { atlas, run, warnings: bundle.project.warnings };
+      if (recipe === spirit) {
+        // Read the three-file build delivery on its own. Frame PNGs in the bundle above
+        // are the pixel oracle only. The resource has to find the renamed texture itself.
+        const { build } = await import('../src/build.js');
+        const here = path.join(dir, 'standalone');
+        await mkdir(here);
+        await writeFile(path.join(here, 'sprite.json'), JSON.stringify(spirit));
+        await writeFile(path.join(here, 'pixelbolt.build.json'), JSON.stringify({ entries: [
+          { name: 'solo', file: 'sprite.json', outputs: [{ sheet: 'art', filename: 'single.png', godot: true }] }
+        ] }));
+        const built = await build(here);
+        assert.ok(built.ok, JSON.stringify(built));
+        assert.deepEqual(built.written.sort(), ['art/single.atlas.json', 'art/single.png', 'art/single.tres']);
+        cases.push({ ...cases.at(-1), key: 'standalone', tres: 'res://standalone/art/single.tres' });
+        expected.standalone = { ...expected[name], texture: 'res://standalone/art/single.png', atlas: JSON.parse(await readFile(path.join(here, 'art/single.atlas.json'))) };
+      }
     }
     await writeFile(path.join(dir, 'cases.json'), JSON.stringify(cases));
     await writeFile(path.join(dir, 'check.gd'), CHECK);
@@ -446,7 +462,7 @@ export async function verifyGodot({ godot = findGodot(), keep = false, log = con
         played.frames.forEach((frame, i) => {
           const source = atlas.frames[animation.frames[i]], { x, y, w, h } = source.frame, offset = source.spriteSourceSize;
           assert.equal(frame.class, 'AtlasTexture', `${where}[${i}]: texture class`);
-          assert.equal(frame.atlas, `res://sprites/${name}/${name}.png`, `${where}[${i}]: the sheet beside the .tres`);
+          assert.equal(frame.atlas, expected[name].texture ?? `res://sprites/${name}/${name}.png`, `${where}[${i}]: the sheet beside the .tres`);
           assert.deepEqual(frame.region, [x, y, w, h], `${where}[${i}]: region`);
           assert.deepEqual(frame.margin, source.trimmed ? [offset.x, offset.y, source.sourceSize.w - w, source.sourceSize.h - h] : [0, 0, 0, 0], `${where}[${i}]: margin`);
           assert.deepEqual(frame.size, [source.sourceSize.w, source.sourceSize.h], `${where}[${i}]: texture size`);

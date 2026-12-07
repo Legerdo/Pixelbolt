@@ -47,6 +47,7 @@ export async function readAtlasEngines(directory, program, atlases) {
     scripts.push(file);
   }
   const result = await browserRead(program, async values => {
+    const { document, Phaser, PIXI } = globalThis;
     let frames = 0, clips = 0;
     for (const data of values) {
       const canvas = document.createElement('canvas');
