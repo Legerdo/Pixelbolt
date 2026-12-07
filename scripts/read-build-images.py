@@ -16,7 +16,10 @@ for path in sorted(root.rglob('*')):
             side = png.width
             assert image.ico.sizes() == {(side, side), (2 * side, 2 * side)}
             for size in image.ico.sizes():
-                expected = png.resize(size, Image.Resampling.NEAREST)
+                # The guide also exports a separately drawn variant at its intended size.
+                variant = path.with_name(f"{path.stem}-{size[0]}.png")
+                expected = Image.open(variant).convert('RGBA') if variant.exists() else png.resize(size, Image.Resampling.NEAREST)
+                assert expected.size == size
                 assert image.ico.getimage(size).convert('RGBA').tobytes() == expected.tobytes(), path
         else:
             assert image.format == ('GIF' if path.suffix == '.gif' else 'PNG')

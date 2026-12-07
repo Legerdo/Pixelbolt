@@ -16,19 +16,12 @@ import { assertInside, linkPalette, resolveReferences } from './resolve.js';
 import { readSize } from './resize.js';
 import { parseFrameRate } from './frame-rate.js';
 import { point } from './recipe.js';
-import { buildView, frameOf, layerMap, nameList, selectRecipe, selectors, withMetadata } from './build-views.js';
+import { buildView, frameOf, layerMap, nameList, selectRecipe, withMetadata } from './build-views.js';
+import { INPUTS, OUTPUT_OPTIONS as OPTIONS, VERSION, selectors } from './build-options.js';
 
 const MANIFEST = 'pixelbolt.build.json', RECORD = 'pixelbolt.build.lock.json';
 const NOTE = `Written by pixelbolt build: what it wrote, so it never replaces a file changed by hand. Commit it beside ${MANIFEST}; don't edit it.`;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const INPUTS = ['file', 'preset', 'module'];
-export const OUTPUT_OPTIONS = {
-  sheet: ['scale', 'columns', 'filename', 'background', 'godot', 'order', ...selectors],
-  bundle: ['scale', 'columns'], gif: ['scale', 'background', 'animation', 'fps'],
-  still: ['frame', 'scale', 'background', ...selectors],
-  ico: ['frame', 'sizes'], svg: ['frame', 'blink'], aseprite: ['layers', 'swatches']
-};
-const OPTIONS = OUTPUT_OPTIONS;
 const folderOutput = kind => kind === 'sheet' || kind === 'bundle';
 const folded = process.platform === 'win32' || process.platform === 'darwin';
 const fileKey = file => folded ? file.toLowerCase() : file;
@@ -876,10 +869,12 @@ export async function build(target = '.', options = {}, version = options.versio
   const bytes = await readBytes(manifest);
   if (!bytes) fail(MANIFEST, `missing in ${directory}; run pixelbolt build --init`);
   const spec = parseJSON(bytes, MANIFEST);
-  checkFields(spec, ['pixelbolt', 'entries'], MANIFEST);
+  checkFields(spec, ['$schema', 'pixelbolt', 'entries'], MANIFEST);
+  if (spec.$schema !== undefined && (typeof spec.$schema !== 'string' || !spec.$schema.trim()))
+    fail('$schema', 'expected a schema location for your editor');
   const result = { ok: true, manifest, written: [], skipped: [], adopted: [], kept: [], refused: [], removed: [], orphaned: [], failed: [],
     problems: [], rendered: [], record, stats: { compiled: 0, rendered: 0 } };
-  if (spec.pixelbolt !== undefined && (typeof spec.pixelbolt !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(spec.pixelbolt))) fail('pixelbolt', 'expected an exact Pixelbolt version such as "0.22.0"');
+  if (spec.pixelbolt !== undefined && (typeof spec.pixelbolt !== 'string' || !VERSION.test(spec.pixelbolt))) fail('pixelbolt', 'expected an exact Pixelbolt version such as "0.22.0"');
   if (spec.pixelbolt !== undefined && spec.pixelbolt !== version) {
     const message = `manifest pins Pixelbolt ${spec.pixelbolt}, running ${version}; run npx pixelbolt@${spec.pixelbolt} build or change the pin`;
     if (!options.check) fail('pixelbolt', message);

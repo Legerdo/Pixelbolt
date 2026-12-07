@@ -9,7 +9,8 @@ import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from '
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build, OUTPUT_OPTIONS } from '../src/build.js';
+import { build } from '../src/build.js';
+import { OUTPUT_OPTIONS } from '../src/build-options.js';
 import { readAseprite } from '../test/read-aseprite.js';
 import { browserRead } from './read-build-browser.mjs';
 import { buildInputs } from './build-cases.mjs';
@@ -93,7 +94,7 @@ async function showcases(work) {
   return n;
 }
 
-function matrix() {
+export function matrix() {
   const entries = [];
   for (const name of ['file', 'module', 'preset']) {
     const preset = name === 'preset', size = preset ? 32 : 8;

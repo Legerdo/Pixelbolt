@@ -1,3 +1,4 @@
+import { INPUTS, OUTPUT_OPTIONS, VERSION } from '../src/build-options.js';
 import { generatedWriter } from './generated-files.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1076,7 +1077,55 @@ const normals = {
   description: 'Derives a lighting normal pass from a colour recipe and compiles it to an ordinary recipe aligned with it (same size, frame names and durations, animations and atlas layout), ready for a scene asset\'s normal and editable like any recipe. Each separate shape is rounded from its silhouette, lighter colours can be raised by detail, and every pixel takes the nearest of 17 directions: palette key 5 faces the viewer, the keypad digits 1–4 and 6–9 lean 30° the way they sit around 5, and q w e a d z x c lean 60° the same way.',
   ...object(normalsFields, ['format', 'version', 'recipe']), $defs: { ...schema.$defs, recipe: recipeSchema }
 };
+// Keep the editor's allowed output fields in lockstep with the CLI. Names and paths
+// that depend on the project's files are checked when the build resolves its inputs.
+function manifestSchema() {
+  const word = { type: 'string', pattern: '\\S' };
+  const list = items => ({ type: 'array', minItems: 1, items });
+  const names = { ...list(word), uniqueItems: true };
+  const entryName = { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' };
+  const relative = { ...word, not: { pattern: '^(?:[/\\\\]|[A-Za-z]:)|(?:^|[/\\\\])\\.\\.(?:[/\\\\]|$)|\\u0000' } };
+  const extension = kind => '\\.' + kind.replace(/[a-z]/g, c => '[' + c + c.toUpperCase() + ']') + '$';
+  const file = kind => ({ ...relative, pattern: extension(kind) });
+  const exclusive = { not: { required: ['keepColors', 'omitColors'] } };
+  const selection = { keepColors: ref('names'), omitColors: ref('names'), layers: ref('names') };
+  const layer = { ...object({ name: { ...word, maxLength: 128 }, visible: bool, ...selection,
+    entry: entryName, frames: list(word) }, ['name']), ...exclusive, dependentRequired: { frames: ['entry'] },
+    if: { required: ['entry'] }, then: { not: { anyOf: Object.keys(selection).map(key => ({ required: [key] })) } } };
+  const size = int(1, 256);
+  const options = { ...selection, scale: int(1, 16), columns: int(1, 999), frame: word, animation: word, godot: bool,
+    background: { ...color, pattern: '\\S' }, order: ref('names'), blink: ref('names'),
+    filename: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\\.png$',
+      not: { pattern: fileId.not.pattern.slice(0, -1) + '\\.' } },
+    fps: { oneOf: [{ type: 'number', exclusiveMinimum: 0, maximum: 240 },
+      { type: 'string', pattern: '^\\s*(?:[0-9]{1,3}(?:\\.[0-9]{1,3})?|[0-9]{1,7}/[0-9]{1,7})\\s*$' }] },
+    sizes: { ...list({ oneOf: [size, object({ size, entry: entryName, frame: word }, ['size'])] }), maxItems: 256, uniqueItems: true },
+    swatches: { ...list({ type: 'string', pattern: hex }), maxItems: 65535 } };
+  const outputs = Object.entries(OUTPUT_OPTIONS).map(([kind, keys]) => {
+    const folder = kind === 'sheet' || kind === 'bundle';
+    const fields = { [kind]: folder ? ref('folder') : file(kind === 'still' ? 'png' : kind) };
+    for (const key of keys) {
+      if (!options[key]) throw Error('Missing build schema for ' + key);
+      fields[key] = kind === 'aseprite' && key === 'layers' ? { ...list(ref('layer')), maxItems: 64 } : options[key];
+    }
+    return { ...object(fields, [kind]), ...(keys.includes('keepColors') ? exclusive : {}) };
+  });
+  const entry = { ...object({ name: entryName, file: file('json'), module: file('m?js'), preset: word,
+    compile: object({ size: { type: 'string', pattern: '^\\s*[0-9]{1,4}[xX×][0-9]{1,4}\\s*$' },
+      frames: int(1, 256), animation: { oneOf: [word, list(word)] } }),
+    palette: { type: 'object', minProperties: 1, properties: { $ref: relative }, additionalProperties: word },
+    layerGroups: { type: 'object', minProperties: 1, propertyNames: fileId, additionalProperties: ref('names') },
+    metadata: { ...object({ anchor: point, points: { type: 'object', propertyNames: fileId,
+      additionalProperties: { type: 'object', propertyNames: id, additionalProperties: point } },
+      animations: schema.properties.animations }), minProperties: 1 },
+    outputs: list(ref('output')) }, ['name', 'outputs']), oneOf: INPUTS.map(key => ({ required: [key] })) };
+  return { $schema: schema.$schema, title: 'Pixelbolt project build',
+    ...object({ $schema: word, pixelbolt: { type: 'string', pattern: VERSION.source }, entries: list(ref('entry')) }, ['entries']),
+    $defs: { entry, output: { oneOf: outputs }, names, layer, folder: { ...relative,
+      allOf: [{ not: { pattern: extension('(?:png|apng|gif|ico|svg|aseprite|jpe?g|webp|json|tres|tsx|tmx|mov|mp4)') } }] } } };
+}
 export const SCHEMAS = [
+  ['pixelbolt.build.schema.json', manifestSchema()],
   ['schema.json', schema], ['stack.schema.json', stack], ['poses.schema.json', poses], ['scene.schema.json', scene],
   ['autotile.schema.json', autotile], ['fx.schema.json', fx], ['fluid.schema.json', fluid], ['wave.schema.json', wave],
   ['crystal.schema.json', crystal], ['powder.schema.json', powder], ['bodies.schema.json', bodies], ['normals.schema.json', normals]

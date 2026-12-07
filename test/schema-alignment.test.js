@@ -107,6 +107,10 @@ test('an invalid coordinate identifies its axis and an invalid pair identifies t
 test('all published root names distinguish device names from portable lookalikes', async () => {
   for (const [file] of SCHEMAS) {
     const { properties: { name } } = await read(file);
+    if (file === 'pixelbolt.build.schema.json') {
+      assert.equal(name, undefined, 'a project names individual entries');
+      continue;
+    }
     assert.ok(name.not?.pattern, file);
     const reserved = new RegExp(name.not.pattern);
     for (const word of ['con', 'AuX', 'Nul', 'PRN', 'lPt9', 'COM1']) assert.ok(reserved.test(word), file + ' ' + word);

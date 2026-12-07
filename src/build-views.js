@@ -6,8 +6,7 @@ import { readSheet } from './recipe.js';
 import { asGIFShows, gifBackground } from './gif.js';
 import { spriteFrames } from './godot.js';
 import { encodePNG } from './png.js';
-
-export const selectors = ['keepColors', 'omitColors', 'layers'];
+import { selectors } from './build-options.js';
 
 export function nameList(value, where) {
   if (!Array.isArray(value) || !value.length || value.some(key => typeof key !== 'string' || !key.trim()) ||

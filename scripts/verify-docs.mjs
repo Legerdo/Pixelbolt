@@ -1943,6 +1943,10 @@ async function runQuickStep(item, cwd, supplied, products) {
 }
 
 export async function runPage(page, text, tmp, skipsSeen) {
+  if (page === 'docs/game-integration.md') {
+    const { documentedBuilds } = await import('./verify-build.mjs');
+    await documentedBuilds(await mkdtemp(path.join(tmp, 'manifests-')));
+  }
   const cases = examples(page, text);
   if (!cases.length) return 0;
   const supplied = await mkdtemp(path.join(tmp, 'inputs-'));

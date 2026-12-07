@@ -12,6 +12,7 @@ import { createBundle } from '../src/export.js';
 import { decodePNG } from '../src/import.js';
 import { prepareScene, renderScene } from '../src/scene.js';
 import { createSceneBundle } from '../src/scene-export.js';
+import { matrix } from './verify-build.mjs';
 import { recipeCases, SEEDS } from './recipe-cases.mjs';
 
 function checkImage(bytes, image) {
@@ -108,6 +109,17 @@ for (const c of input) {
   }
   assert.equal(JSON.stringify(c.doc), original, label + ' changed its input');
 }
+// Build manifests describe projects, so they have no compiler. verify-build exercises
+// their runtime. Validate the same complete matrix and structural mistakes here.
+const project = matrix();
+requests.push({ label: 'build matrix', type: 'pixelbolt.build', doc: project, schemaExpected: true });
+for (const output of [{ sheet: 'img', filname: 'a.png' }, { ico: 'x.ico', sizes: [0] },
+  { still: '../x.png' }, { gif: 'x.png' }, { svg: 'x.svg', blink: true },
+  { aseprite: 'x.aseprite', layers: [{ name: 'x', frames: ['up'] }] },
+  { sheet: '.', keepColors: ['a'], omitColors: ['k'] }, { bundle: 'app', godot: true }]) {
+  requests.push({ label: JSON.stringify(output), type: 'pixelbolt.build', schemaExpected: false,
+    doc: { entries: [{ name: 'a', file: 'art.json', outputs: [output] }] } });
+}
 const checker = fileURLToPath(new URL('./check-recipe-schemas.py', import.meta.url));
 const python = process.argv[2] ?? (process.platform === 'win32' ? 'python' : 'python3');
 const checked = spawnSync(python, [checker], { input: JSON.stringify(requests.map(r => [r.type, r.doc])),
@@ -115,7 +127,7 @@ const checked = spawnSync(python, [checker], { input: JSON.stringify(requests.ma
 if (checked.error) throw checked.error;
 assert.equal(checked.status, 0, checked.stderr);
 const { formats: published, results } = JSON.parse(checked.stdout);
-assert.deepEqual(published, formats);
+assert.deepEqual(published, [...formats, 'pixelbolt.build'].sort());
 assert.equal(results.length, requests.length);
 for (const [i, request] of requests.entries()) {
   const schema = results[i] === null;
