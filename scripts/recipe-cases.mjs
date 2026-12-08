@@ -62,6 +62,11 @@ function sources(seed) {
   };
 }
 
+// Valid, independently generated starting points for the checkout comparison.
+export function sampleDocuments(seed) {
+  return Object.fromEntries(Object.entries(sources(seed)).map(([kind, [doc]]) => [kind, doc]));
+}
+
 const REMOVE = Symbol('remove');
 function changed(original, path, value) {
   const doc = structuredClone(original);

@@ -26,8 +26,22 @@ export function resultHash(value) {
       put(item.constructor.name + ':' + item.byteLength + ':');
       flush();
       digest.update(Buffer.from(item.buffer, item.byteOffset, item.byteLength));
-    } else if (Array.isArray(item) || item instanceof Set) {
-      put(Array.isArray(item) ? '[' : 'set[');
+    } else if (item instanceof ArrayBuffer) {
+      put('ArrayBuffer:' + item.byteLength + ':');
+      flush();
+      digest.update(Buffer.from(item));
+    } else if (item instanceof Date) {
+      put('date:' + item.getTime());
+    } else if (Array.isArray(item)) {
+      put('[');
+      for (let i = 0; i < item.length; i++) {
+        if (Object.hasOwn(item, i)) visit(item[i]);
+        else put('hole');
+        put(',');
+      }
+      put(']');
+    } else if (item instanceof Set) {
+      put('set[');
       for (const entry of item) { visit(entry); put(','); }
       put(']');
     } else if (item instanceof Map) {
