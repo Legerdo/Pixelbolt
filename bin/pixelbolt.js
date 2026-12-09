@@ -115,6 +115,8 @@ const HELP = `Pixelbolt — text to pixels, without dependencies
                                            an image given neither is one frame (a still up to 4096 a side)
                     [--cutout cuts.json]  Save a pose source with named feet, optional arms and generated walks
                     [--embedded]         Recover the recipe carried inside the PNG instead of its pixels
+  pixelbolt import <enlarged.png> --out recipe.json --pixelize [--colors 16] [--pitch 3.5] [--frames N] [--name imported]
+                                           Pixel art at several screen pixels to an art pixel becomes its true pixels
   pixelbolt preview [file.json] [--port N] [--open]
                                            Studio for a recipe or scene; sources open as their compiled recipe.
                                            Port 4747, or a free one when it is in use; --open starts your browser
@@ -132,6 +134,10 @@ render and scene reply with their folder once and the files in it to deliver, wi
 for each frame (and, past 16, animations/<animation name>.png for each animation) and without what the preview page
 runs on (its scripts, README.txt); --list-files lists every file.
 compile, autotile and import save their metadata only with --metadata <new.json>.
+import --pixelize takes pixel art that is not at its own size (an image model's sheet, an enlarged export: several
+screen pixels to an art pixel, soft edges, thousands of colours) and imports the true pixels: it finds the grid,
+keeps at most --colors colours (16) and cuts the sprites into equal frames, reporting each in notes. Give --pitch,
+the width of one art pixel in the picture's pixels, when it finds no grid, and --frames when it counts them wrong.
 Palette references ({"$ref": "palette.json"}), scene asset files and a normals source's recipe resolve from the
 input file's folder.
 Inspect: --frames a,b or --animation name (one or the other) picks cells (* and ? in a name match frames: --frames 'flash-*');
@@ -200,7 +206,7 @@ Checkout: node bin/pixelbolt.js <command>. Portable build folder: .\\pixelbolt (
 
 // The options each command takes: the one place an option is listed. One named in FLAGS takes no value; every other
 // takes the argument after it.
-const FLAGS = new Set(['force', 'grid', 'native', 'diagnostics', 'palette', 'open', 'expand', 'embed-recipe', 'embedded', 'project', 'list-files', 'full', 'gif', 'look', 'slices', 'check', 'adopt', 'init', 'no-skill']);
+const FLAGS = new Set(['force', 'grid', 'native', 'diagnostics', 'palette', 'open', 'expand', 'embed-recipe', 'embedded', 'project', 'list-files', 'full', 'gif', 'look', 'slices', 'check', 'adopt', 'init', 'no-skill', 'pixelize']);
 const OPTIONS = {
   build: ['check', 'force', 'only', 'keep', 'init', 'adopt'],
   init: ['force'],
@@ -220,7 +226,7 @@ const OPTIONS = {
   autotile: ['out', 'metadata', 'preview', 'force'],
   scene: ['out', 'force', 'image', 'time', 'view', 'scale', 'guides', 'list-files', 'embed-recipe'],
   overlay: ['changes', 'selections', 'out', 'force'],
-  import: ['out', 'name', 'atlas', 'frame', 'padding', 'frames', 'metadata', 'force', 'embedded', 'cutout'],
+  import: ['out', 'name', 'atlas', 'frame', 'padding', 'frames', 'pixelize', 'colors', 'pitch', 'metadata', 'force', 'embedded', 'cutout'],
   presets: ['full', 'find', 'out', 'force'],
   share: [],
   skill: ['project', 'dir', 'force']
@@ -246,7 +252,7 @@ function asksForHelp(args) {
 }
 // The notes under the usage list, by the words each starts with, and the commands each is about (null: every one).
 const NOTES = [['Options:', null], ['--force allows', Object.keys(OPTIONS).filter(command => OPTIONS[command].includes('force'))],
-['--embed-recipe on render', ['render', 'scene']], ['render and scene reply', ['render', 'scene']], ['compile, autotile and import save', ['compile', 'autotile', 'import']],
+['--embed-recipe on render', ['render', 'scene']], ['render and scene reply', ['render', 'scene']], ['compile, autotile and import save', ['compile', 'autotile', 'import']], ['import --pixelize takes', ['import']],
 ['Palette references', null], ['Inspect:', ['inspect']], ['Patch accepts', ['patch']], ['GIF keeps', ['gif', 'render']], ['gif-frames reads', ['gif-frames']], ['still writes', ['still']],
 ['Sequence writes', ['sequence']], ['Command results', null], ['Patch: --changes', ['patch']], ['Build reads', ['build']]];
 function unknownCommand(command) {
@@ -657,7 +663,7 @@ try {
     } else if (command === 'import' && options.embedded) {
       if (!options.out || !/\.json$/i.test(options.out)) throw new Error('import requires --out <new.json>');
       if (!positional[0] || positional[0] === '-') throw new Error('import requires a PNG filename');
-      for (const key of ['name', 'atlas', 'frame', 'padding', 'frames', 'metadata', 'cutout']) if (options[key] !== undefined) throw new Error(`--${key} cannot be combined with --embedded`);
+      for (const key of ['name', 'atlas', 'frame', 'padding', 'frames', 'pixelize', 'colors', 'pitch', 'metadata', 'cutout']) if (options[key] !== undefined) throw new Error(`--${key} cannot be combined with --embedded`);
       const embedded = await readEmbeddedRecipe(await readInput(positional[0]));
       if (!embedded) throw new Error('This PNG carries no Pixelbolt recipe; drop --embedded to import its pixels.');
       const { version, kind, recipe } = embedded;
@@ -699,7 +705,10 @@ try {
           ...(options.cutout !== undefined && { cutout: await readProject(options.cutout, '--cutout') }),
           ...(options.frame !== undefined && { frame: options.frame, framePath: '--frame' }),
           ...(options.padding !== undefined && { padding: Number(options.padding) }),
-          ...(options.frames !== undefined && { frames: Number(options.frames) })
+          ...(options.frames !== undefined && { frames: Number(options.frames) }),
+          ...(options.pixelize && { pixelize: true }),
+          ...(options.colors !== undefined && { colors: Number(options.colors) }),
+          ...(options.pitch !== undefined && { pitch: Number(options.pitch) })
         });
         value = imported.source ?? imported.recipe; metadata = imported.provenance; notes = imported.notes;
         if (imported.source) {

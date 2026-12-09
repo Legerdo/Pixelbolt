@@ -15,6 +15,7 @@ import { createBundle } from '../src/export.js';
 import { BLOB_MASKS } from '../src/autotile.js';
 import { readEmbeddedRecipe, readShareLink } from '../src/share.js';
 import { decodePNG } from '../src/import.js';
+import { encodePNG } from '../src/png.js';
 import { HELP_TOPICS, isSchema, SECTIONED } from '../src/help.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -122,7 +123,7 @@ function remainingCli(page, text, found) {
     [/^inspect --view parts --animation <name>$/, 'examples/hero.poses.json', ''],
     [/^inspect --(?:scale \d+|diagnostics)$/, 'sample-for-options.json', '']
   ];
-  const incomplete = /^(?:inspect --(?:pin|rotate|region|reference|motion)|compile --(?:size|preset|draft-views)|import --cutout|gif --sheet|patch --(?:image|out)|scene --(?:out|image)|sequence --size|presets --find)$/;
+  const incomplete = /^(?:inspect --(?:pin|rotate|region|reference|motion)|compile --(?:size|preset|draft-views)|import --(?:cutout|pixelize)|gif --sheet|patch --(?:image|out)|scene --(?:out|image)|sequence --size|presets --find)$/;
   let fenced = false;
   for (const [i, line] of text.split('\n').entries()) {
     if (line.startsWith('\x60\x60\x60')) { fenced = !fenced; continue; }
@@ -142,6 +143,7 @@ function remainingCli(page, text, found) {
       else if (!cmd.includes(' ')) {
         if (!launcher || !['version', '--version'].includes(cmd)) item.skip = 'command name used as a reference, without an example invocation';
       }
+      else if (cmd === 'import sheet.png --pixelize --out sprite.json') Object.assign(item, { optionExample: true, kind: 'pixelize', option: '' });
       else if (incomplete.test(cmd)) item.skip = 'option name only, without its value or input';
       else assert.fail(page + ':' + (i + 1) + ' unhandled documented CLI example: ' + span);
       found.push(item);
@@ -414,6 +416,7 @@ function referenceToolExamples(page, line) {
     add('pixel_import', 'path');
     add('pixel_import', 'data');
   }
+  if (page === 'docs/agent-guide.md' && line.includes('`pixel_import` with `pixelize: true`')) add('pixel_import', 'pixelize');
   if (['docs/art-workflow.md', 'docs/agent-craft.md'].includes(page) && line.includes('\x60pixel_scene\x60') && line.includes('\x60{"revision": id}\x60')) {
     add('pixel_validate', 'project');
     add('pixel_scene', 'revision-asset');
@@ -584,6 +587,7 @@ function optionFragments(page, line) {
     else if (span.startsWith('--normal ')) kind = 'normal';
     else if (/^--(?:expect|columns|gif-scale) /.test(span)) kind = 'render';
     else if (/^--(?:only|keep) /.test(span)) kind = 'build';
+    else if (span.startsWith('--pitch ') || span === '--frames N' && line.includes('pixelize')) kind = 'pixelize';
     else if (/^--(?:frame|atlas|name) /.test(span) || span === '--frames N' && /(PNG|import|sheet takes)/.test(line)) kind = 'import';
     else if (/^--(?:loops|seconds|fit) /.test(span) || span === '--offset x,y' || (page === 'README.md' && span === '--step 2')) kind = 'sequence';
     else if (span.startsWith('--port ')) kind = 'preview';
@@ -1077,7 +1081,7 @@ function inlineCommand(command) {
     '<command>': 'validate', '<recipe.json>': 'sample.json', '<new-recipe.json>': 'patched.json', '<changes.json>': 'changes.json',
     '<sheet.png>': 'contact.png', '<new.json>': 'patched.json', '<diff.png>': 'diff.png', '<new.gif>': 'sprite.gif', '<new.png>': 'still.png',
     '<new folder>': 'assets', '<fresh-directory>': 'assets', '<source.json>': command.startsWith('autotile ') ? 'examples/meadow.autotile.json' : 'actor.poses.json',
-    '<map.png>': 'map.png', '<scene.json>': 'room.scene.json', '<start.png>': 'start.png', '<end.png>': 'end.png', '<view.png>': 'view.png', '<image.png>': 'examples/sprite-walk.png',
+    '<map.png>': 'map.png', '<scene.json>': 'room.scene.json', '<start.png>': 'start.png', '<end.png>': 'end.png', '<view.png>': 'view.png', '<image.png>': command.includes(' --pixelize') ? 'enlarged.png' : 'examples/sprite-walk.png',
     '<source.poses.json>': 'examples/hero.poses.json', '<template.json>': 'examples/meadow.autotile.json',
     '<source>': (command.includes('--draft-views') || command.includes('--motion')) ? 'actor.poses.json' : 'examples/forest-spirit.normals.json', '<name>': command.includes('--animation <name>') ? 'run' : 'smoke-puff',
     '<topic>': 'craft', '<heading>': 'Operations', '<word>': command.startsWith('presets ') ? 'smoke' : 'text',
@@ -1347,6 +1351,7 @@ async function runShell(page, item, cwd, supplied, saved, products) {
     if (name.startsWith('examples/') || name.startsWith('showcase/diorama/art/')) await copy(inside(root, path.dirname(name)), inside(cwd, path.dirname(name)));
     const prior = products.get(name);
     if (prior && (!outputs.includes(name) || prior.block === item.block)) await copy(prior.file, inside(cwd, name));
+    if (name === 'enlarged.png' && argv.includes('--pixelize')) await writeFile(inside(cwd, name), await enlargedSheet());
   }
   const reply = await executeCommand(page, item, cwd, argv, helper ? inside(cwd, script) : cli);
   for (const name of outputs) {
@@ -1719,6 +1724,9 @@ async function runReferenceExample(item, cwd, products) {
     const src = path.join(root, 'examples/sprite-walk.png');
     if (item.input === 'data') args.data = (await readFile(src)).toString('base64');
     else { args.path = 'sprite-walk.png'; await copyFile(src, inside(cwd, args.path)); }
+  } else if (item.input === 'pixelize') {
+    Object.assign(args, { path: 'sheet.png', pixelize: true });
+    await writeFile(inside(cwd, args.path), await enlargedSheet());
   } else if (item.input === 'project') args.project = project;
   else if (item.input === 'preset') args.preset = 'smoke-puff';
   else {
@@ -1741,6 +1749,9 @@ async function runReferenceExample(item, cwd, products) {
       products.set('reference-example', { id: info.revision, file });
     }
     if (item.tool === 'pixel_patch' && item.input === 'revision') products.set('reference-example', { id: info.revision, file });
+  } else if (item.input === 'pixelize') {
+    assert.deepEqual([info.frames, info.provenance.lossless, info.provenance.pixelize.pitch], [6, false, 4]);
+    assert.match(info.notes[0], /^pixelize: 4 pixels to an art pixel/);
   } else if (item.tool === 'pixel_import') {
     const recipe = await jsonFile(await exampleRevisionFile(cwd, info.revision));
     const png = decodePNG(await readFile(path.join(root, 'examples/sprite-walk.png')));
@@ -1785,6 +1796,17 @@ async function runPatchTable(item, cwd, products) {
     assert.deepEqual(await jsonFile(await exampleRevisionFile(cwd, report.revision)), products.get(key));
     assert.equal(report.edits.length, item.changes.length);
   }
+}
+
+// The forest spirit's six frames in a row, four screen pixels to each art pixel: what import --pixelize is for.
+async function enlargedSheet() {
+  const spirit = renderProject(JSON.parse(await readFile(path.join(root, 'examples/forest-spirit.json'), 'utf8'))), scale = 4, cell = spirit.width + 4;
+  const across = spirit.frames.length * cell * scale, down = spirit.height * scale, big = new Uint8ClampedArray(across * down * 4);
+  for (let y = 0; y < down; y++) for (let x = 0; x < across; x++) {
+    const column = Math.floor(x / scale) % cell, from = (Math.floor(y / scale) * spirit.width + column) * 4;
+    if (column < spirit.width) big.set(spirit.frames[Math.floor(x / scale / cell)].data.subarray(from, from + 4), (y * across + x) * 4);
+  }
+  return encodePNG(big, across, down);
 }
 
 // One input exposes every selector in the inspection syntax. Auxiliary examples live in
@@ -1846,6 +1868,15 @@ async function runOptionExample(item, cwd) {
       await writeFile(inside(cwd, file), bundle.files.get(key));
     argv = ['import', 'sheet.png', '--out', 'restored.json'];
     if (flags.includes('--frames')) argv.push('--frame', '24x24');
+  } else if (kind === 'pixelize') {
+    await writeFile(inside(cwd, 'sheet.png'), await enlargedSheet());
+    argv = ['import', 'sheet.png', '--pixelize', '--out', 'sprite.json'];
+    if (!flags.length) {
+      const reply = call(argv);
+      assert.match(reply.notes[0], /^pixelize: 4 pixels to an art pixel, .* 6 frames of /, item.command);
+      assert.equal((await jsonFile(inside(cwd, 'sprite.json'))).frames.length, 6);
+      return;
+    }
   } else if (kind === 'patch') {
     const changes = [{ paint: 'frames[a]', value: [{ x: 7, y: 7, color: 'm' }] }];
     argv = ['patch', sprite];

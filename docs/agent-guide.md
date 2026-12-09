@@ -435,6 +435,17 @@ A normals source derives a lighting normal pass from a colour recipe given inlin
 
 `pixel_import` turns a base64 PNG (`data`) or a file inside the root (`path`) into a lossless recipe revision.
 
+### Enlarged or generated pixel art
+
+A picture from an image model, or pixel art exported enlarged, is not pixel art yet: each art pixel is several screen pixels wide (often not a whole number: 3.5 or 5.25), edges are soft and one flat colour is thousands of near-equal ones. `pixelbolt import sheet.png --pixelize --out sprite.json` (MCP `pixel_import` with `pixelize: true`) imports the true pixels instead. It is the one lossy import and runs only when asked for:
+
+- **Grid.** It finds how many screen pixels make an art pixel and where the grid begins, and takes one colour from the middle of each cell. A picture with no clear grid (smooth, blurred, or already at its own size) is refused with the nearest pitch it saw: pass that or your own as `--pitch 2.8` (MCP `pitch`). `--pitch 1` keeps every pixel and only reduces the colours and cuts the frames apart.
+- **Colours.** Near-equal colours gather round the commonest, so clean art returns to the palette it was drawn in; more than `--colors` (MCP `colors`, 2–256, default 16) are joined, closest first. Raise it when shading bands or a highlight vanishes.
+- **Alpha** comes out fully on or off: a pixel under half opaque is empty. A soft shadow or glow is dropped; draw it again in the recipe.
+- **Frames.** Sprites are cut apart where empty columns and rows separate them, read left to right and top to bottom, and each becomes a frame of one size with a transparent pixel round the largest. Sprites on one row keep their heights against each other, so a jump still rises, and each is centred on its weight, so a swinging tail does not push the body aside. `--frames N` (MCP `frames`) says how many sprites the sheet holds when it counts wrong: the narrowest gaps close first.
+
+The reply's `notes` give the pitch, the canvas, the frames and their size, and the colours before and after; a faint grid is noted too. `--frame`, `--atlas` and `--padding` do not apply. Inspect the frames before building on them; `patch` with a `cleanup` change removes stray pixels, and a single generated character can go on to [cutout walks](#cutout-walks-from-a-png) once it is true pixels. When asking a model for a sheet, ask for a transparent background, one row of frames and clear empty space between them.
+
 For an interactive web page, `createLiveFluid(source, { effect, warmup })` from `pixelbolt/fluid` runs one effect of a fluid source live, a frame at a time, instead of baking a recipe. `step(n)` advances it; `push({ x, y, vx, vy, radius })` stirs the flow; `puff({ x, y, radius, density, temperature })` adds or takes away smoke, heat or water; `boost(name, strength, frames)` scales a named emitter for a while; and `render()` returns `{ rgba, keys, fluid }`, drawn with the effect's own look (`fluid` marks the pixels the fluid itself is drawn on, apart from an outline or decoration in its key). It makes the same checks as `compileFluid` before simulating (only its warm-up counts against the work budget, since it steps a frame at a time) and runs the same simulation, so the same calls give the same pixels in every engine. A 128 × 60 steam plume steps in about 8 ms on a desktop CPU. See [live fluids](art-workflow.md#live-fluids).
 
 ## Exports
@@ -793,6 +804,9 @@ Shell `import` · MCP `pixel_import`
 | `--frame` | WxH | `frame` | string | Import the supplied atlas or one still. |
 | `--padding` | integer | `padding` | integer (0–64) | Detect padding when slicing by frame size. |
 | `--frames` | integer | `frames` | integer (1–256) | Use the importer’s automatic cell count. |
+| `--pixelize` | flag | `pixelize` | boolean | Import the pixels as they are, losslessly. |
+| `--colors` | integer | `colors` | integer (2–256) | Keep at most 16 colours when pixelizing. |
+| `--pitch` | number | `pitch` | number (1–64) | Find the width of one art pixel when pixelizing. |
 | `--metadata` | JSON path | — | — | No separate cutout metadata file. |
 | `--force` | flag | — | — | Refuse to replace existing files. |
 | `--embedded` | flag | — | — | Import the visible pixels. |

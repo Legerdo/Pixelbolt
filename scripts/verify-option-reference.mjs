@@ -222,7 +222,7 @@ async function shellOperands(reference) {
     preview: () => ['dot.json'], mcp: () => [],
     compile: (flag, out) => ['--preset', 'coin', '--out', out + '.json'],
     scene: (flag, out) => ['animated.json', '--image', out + '.png'],
-    import: (flag, out) => ['numbered/dot-default_0001.png', '--out', out + '.json', ...(flag === 'frame' ? [] : ['--frame', '6x5'])]
+    import: (flag, out) => ['numbered/dot-default_0001.png', '--out', out + '.json', ...(flag === 'frame' ? [] : ['colors', 'pitch'].includes(flag) ? ['--pixelize', ...(flag === 'pitch' ? [] : ['--pitch', '1'])] : ['--frame', '6x5'])]
   };
   let count = 0;
   for (const { command, rows } of reference.sections) {
@@ -231,7 +231,7 @@ async function shellOperands(reference) {
       if (!Object.hasOwn(samples, type)) continue;
       const flag = switchCell.slice(3, -1);
       const [sample, invalid] = samples[type], value = command === 'preview' ? '0' : command === 'import' && flag === 'frame' ? '6x5'
-        : command === 'import' && flag === 'padding' ? '0' : flag === 'offset' && command === 'inspect' ? '0' : sample;
+        : command === 'import' && flag === 'padding' ? '0' : command === 'import' && flag === 'colors' ? '2' : flag === 'offset' && command === 'inspect' ? '0' : sample;
       for (const [valid, operand] of [[true, value], [false, invalid]]) {
         const args = [command, ...plans[command](flag, [command, flag, valid].join('-')), '--' + flag, operand];
         if (command === 'preview' && valid) {

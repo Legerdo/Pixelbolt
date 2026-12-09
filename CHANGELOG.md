@@ -4,6 +4,10 @@ Releases before 0.9.0 are described on [GitHub Releases](https://github.com/skul
 
 ## Unreleased
 
+### Pixel art from an image model
+
+- `pixelbolt import <image.png> --pixelize --out <recipe.json>` (MCP `pixel_import` with `pixelize: true`) imports pixel art that is not at its own size, such as a sheet from an image model or an enlarged export. It finds the pixel grid (whole or not: 3.5 and 5.25 screen pixels to an art pixel are common), takes one colour per art pixel, gathers the thousands of near-equal colours into at most `--colors` (16), makes alpha fully on or off, and cuts the sprites apart into equal frames that keep their heights against each other. The reply's `notes` say what it found. A picture with no clear grid is refused with the nearest pitch named; `--pitch` sets it and `--frames` sets how many sprites the sheet holds. A plain import stays lossless. See `help guide "Enlarged or generated pixel art"`.
+
 ### Performance
 
 - Body matches collect first-frame overlap warnings in contact order, with one lookup per penetrating contact.

@@ -4,6 +4,7 @@
 import { inflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { crc32 } from './png.js';
+import { pixelize } from './pixelize.js';
 import { PixelError, renderProject, isObject, FRAME_LIMIT, CANVAS_SIDE, FRAME_PIXELS, STILL_SIDE, FRAME_AREA, frameFits, frameAreaProblem, frameTotalProblem } from './core.js';
 
 const fail = message => { throw new PixelError('import', message); };
@@ -256,8 +257,33 @@ function nativeHeadings(atlas, frames, animations) {
   return headings;
 }
 
-export function importPNG(bytes, { name = 'imported', atlas, frame, padding, frames: count } = {}) {
-  const image = decodePNG(bytes), keyed = image.encoding.tRNS;
+// `pixelize` (with its `colors` and `pitch`) is the one lossy way in, for pixel art enlarged or generated at many
+// screen pixels to an art pixel: src/pixelize.js finds the grid, the palette and the sprites, and they import as the
+// frames of an ordinary sheet. It finds the frames itself, so `frames` is then how many sprites the sheet holds.
+// What to check after a pixelized import: the frames it found, and a grid it was not sure of.
+function pixelizeNotes({ grid, frames, frame }, given) {
+  const { pitch, canvas, colors, sure } = grid, size = Math.round(pitch * 1000) / 1000;
+  return [
+    `pixelize: ${size} pixels to an art pixel, a ${canvas[0]}×${canvas[1]} canvas; ${frames} frame${frames === 1 ? '' : 's'} of ${frame[0]}×${frame[1]}; ${colors.found} colours made ${colors.kept}. Look at the frames (inspect) before building on them`,
+    ...(sure !== undefined && sure < 1.5 ? [given
+      ? `the picture's edges fall on this grid only faintly (${sure}, where a clean enlargement scores its pitch): compare the frames with the picture`
+      : `the grid is faint (${sure}, where a clean enlargement scores its pitch): if pixels look doubled or smeared, give pitch`] : [])
+  ];
+}
+
+export function importPNG(bytes, { name = 'imported', atlas, frame, padding, frames: count, pixelize: reduce, colors: limit, pitch } = {}) {
+  const source = decodePNG(bytes);
+  if (reduce !== undefined && typeof reduce !== 'boolean') fail('pixelize: expected true or false');
+  let image = source, pixelized;
+  if (!reduce) for (const [key, value] of [['colors', limit], ['pitch', pitch]]) { if (value !== undefined) fail(`${key}: goes with pixelize, which turns enlarged pixel art into true pixels`); }
+  else {
+    for (const [key, value] of [['atlas', atlas], ['frame', frame], ['padding', padding]]) if (value !== undefined) fail(`${key}: pixelize finds the frames itself, at a size it reports; leave ${key} out (frames, their count, corrects it when it finds the wrong number)`);
+    pixelized = pixelize(source, { ...(limit !== undefined && { colors: limit }), ...(pitch !== undefined && { pitch }), ...(count !== undefined && { frames: count }) });
+    image = { ...pixelized.image, encoding: { ...source.encoding, tRNS: false } };
+    if (pixelized.frames > 1) atlas = gridFrames(image, name, pixelized.frame, 0);
+    count = undefined;
+  }
+  const keyed = image.encoding.tRNS;
   if (count !== undefined && atlas !== undefined) fail('frames: an atlas already says which frames to keep; give frame instead');
   if (frame !== undefined && atlas !== undefined) fail('frame: an atlas already says where the frames are; give one or the other');
   if (frame === undefined && padding !== undefined) fail('padding: goes with frame, the size of one frame in a sheet');
@@ -346,5 +372,5 @@ export function importPNG(bytes, { name = 'imported', atlas, frame, padding, fra
   renderProject(recipe);
   // How many cells `frames` can keep: a recipe's 256 frames, and fewer where frames this size pass the frame total.
   const most = Math.min(256, Math.floor(FRAME_AREA / (width * height)));
-  return { recipe, provenance: { format: 'pixelforge-raster-import', version: 1, sha256: createHash('sha256').update(bytes).digest('hex'), width: image.width, height: image.height, encoding: image.encoding, lossless: true, ...(keyed && { hiddenRGB: 'not kept: tRNS gives a fully transparent pixel its palette entry\'s or key\'s colour' }), representation: compact ? 'palette grids with hidden-RGB corrections' : 'exact RGBA pixels', authoritative: 'The imported recipe. Original drawing operations cannot be reconstructed; rebuild generators must explicitly incorporate it.', ...(grid && { grid }) }, ...(grid && count === undefined && { notes: [`${grid.empty} of ${grid.cells} cells are empty and were left out; frames N (--frames N) keeps the first N cells, empty ones included${grid.cells <= most ? ` (${grid.cells} keeps them all)` : `, up to ${most}`}`] }) };
+  return { recipe, provenance: { format: 'pixelforge-raster-import', version: 1, sha256: createHash('sha256').update(bytes).digest('hex'), width: source.width, height: source.height, encoding: source.encoding, lossless: !pixelized, ...(pixelized && { pixelize: { ...pixelized.grid, frames: pixelized.frames, frame: pixelized.frame } }), ...(keyed && { hiddenRGB: 'not kept: tRNS gives a fully transparent pixel its palette entry\'s or key\'s colour' }), representation: compact ? 'palette grids with hidden-RGB corrections' : 'exact RGBA pixels', authoritative: 'The imported recipe. Original drawing operations cannot be reconstructed; rebuild generators must explicitly incorporate it.', ...(grid && { grid }) }, ...(pixelized && { notes: pixelizeNotes(pixelized, pitch !== undefined) }), ...(grid && count === undefined && { notes: [`${grid.empty} of ${grid.cells} cells are empty and were left out; frames N (--frames N) keeps the first N cells, empty ones included${grid.cells <= most ? ` (${grid.cells} keeps them all)` : `, up to ${most}`}`] }) };
 }

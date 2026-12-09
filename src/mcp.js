@@ -650,7 +650,7 @@ export function createToolRunner({ directory, root, version, openExport, onCatal
           if (info.size > PNG_BYTES) throw new PixelError('path', `${args.path} exceeds ${PNG_BYTES} bytes`);
           bytes = await readFile(file).catch(unreadable);
         }
-        const imported = importAction(bytes, { name: args.name, file, atlas: args.atlas, frame: args.frame, padding: args.padding, frames: args.frames, cutout: args.cutout });
+        const imported = importAction(bytes, { name: args.name, file, atlas: args.atlas, frame: args.frame, padding: args.padding, frames: args.frames, cutout: args.cutout, pixelize: args.pixelize, colors: args.colors, pitch: args.pitch });
         const project = renderProject(imported.recipe), view = inspectProject(project, { maxCells: 256 });
         const inputs = args.path === undefined ? [] : [args.path];
         let cutout;
