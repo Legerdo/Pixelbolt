@@ -92,15 +92,19 @@ test('pixelize refuses a picture with no pixel grid and names the nearest pitch,
   const coin = await example('coin'), sheet = sheetOf(coin.frames, coin.width, coin.height);
   // Art at its own size has no grid coarser than its pixels, and a sprite 15 pixels tall is too small to look in.
   const shrine = await example('shrine');
-  assert.throws(() => pixelize({ data: shrine.frames[0].data, width: shrine.width, height: shrine.height }), /found no clear pixel grid \(the nearest, [\d.]+ pixels to an art pixel, scores [\d.]+, under 1\).*Give pitch \(--pitch\)/s);
-  assert.throws(() => pixelize(sheet), /what is drawn is 160×15 pixels, too small to find a pixel grid in \(it takes 16 each way\)\. Give pitch \(--pitch\)/);
+  assert.throws(() => pixelize({ data: shrine.frames[0].data, width: shrine.width, height: shrine.height }), /found no pixel grid: the picture is smooth, blurred or already at its own size.* To shrink it anyway give pitch \(--pitch\), the picture's width divided by the width of the canvas you want; 1 keeps every pixel/);
+  assert.throws(() => pixelize(sheet), /what is drawn is 160×15 pixels, too small to find a pixel grid in \(it takes 16 each way\)\. To import it anyway give pitch \(--pitch\)/);
+  // A big picture gets a worked example: a canvas 512 wide is the picture's 1344 over 2.625.
+  const smooth = { width: 1344, height: 64, data: new Uint8ClampedArray(1344 * 64 * 4) };
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 1344; x++) smooth.data.set([x >> 3, 255 - (x >> 3), y * 3, 255], (y * 1344 + x) * 4);
+  assert.throws(() => pixelize(smooth), /the canvas you want \(1344 ÷ 512 is 2\.625\)/);
   const kept = pixelize(sheet, { pitch: 1 });
   assert.deepEqual([kept.grid.pitch, kept.grid.canvas, kept.frames], [1, [sheet.width, sheet.height], coin.frames.length]);
   assert.equal(kept.grid.sure, undefined);
   // A smooth ramp steps one way only, and a blank picture has nothing to find.
   const ramp = { width: 240, height: 160, data: new Uint8ClampedArray(240 * 160 * 4) };
   for (let y = 0; y < 160; y++) for (let x = 0; x < 240; x++) ramp.data.set([x, y, 128, 255], (y * 240 + x) * 4);
-  assert.throws(() => pixelize(ramp), /found no clear pixel grid/);
+  assert.throws(() => pixelize(ramp), /found no pixel grid/);
   assert.throws(() => pixelize({ width: 8, height: 8, data: new Uint8ClampedArray(256) }), /nothing drawn/);
   // A given pitch is used as it is, and the grid's place is still found.
   const given = pixelize(enlarge(sheet, 6), { pitch: 6 });
@@ -124,11 +128,13 @@ test('pixelize cuts sprites apart by their gaps, joins a thin frame in pieces, a
   const block = (x0, y0, w, h, colour) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) canvas.data.set([...colour, 255], (y * canvas.width + x) * 4); };
   for (const x of [2, 20, 38]) { block(x, 2, 10, 10, [200, 60, 40]); block(x + 2, 4, 6, 6, [250, 220, 90]); }
   block(56, 3, 3, 3, [120, 120, 130]); block(63, 8, 3, 3, [120, 120, 130]);
-  const sheet = enlarge(canvas, 4), found = pixelize(sheet);
+  // Flat blocks have too few edges to find a grid by, so the pitch is given.
+  const sheet = enlarge(canvas, 4), cut = options => pixelize(sheet, { pitch: 4, ...options }), found = cut();
+  assert.throws(() => pixelize(sheet), /found no pixel grid/);
   assert.equal(found.frames, 4);
-  assert.equal(pixelize(sheet, { frames: 2 }).frames, 2);
-  assert.throws(() => pixelize(sheet, { frames: 6 }), /frames: expected at most 5; the picture has 5 separate sprites/);
-  assert.equal(pixelize(sheet, { frames: 5 }).frames, 5);
+  assert.equal(cut({ frames: 2 }).frames, 2);
+  assert.throws(() => cut({ frames: 6 }), /frames: expected at most 5; the picture has 5 separate sprites/);
+  assert.equal(cut({ frames: 5 }).frames, 5);
   // Two rows of sprites read left to right, top to bottom, and a count cannot join one row to the next.
   const rows = { width: 30, height: 30, data: new Uint8ClampedArray(30 * 30 * 4) };
   // Each a square with a darker checker inside: a flat block has no pixels to find a grid by.
@@ -162,4 +168,58 @@ golden.test('import with pixelize makes an ordinary recipe of an enlarged sheet 
     [{ colors: 8 }, /colors: goes with pixelize/], [{ pitch: 4 }, /pitch: goes with pixelize/], [{ pixelize: 'yes' }, /pixelize: expected true or false/],
     [{ pixelize: true, frame: [24, 24] }, /frame: pixelize finds the frames itself/], [{ pixelize: true, atlas: { frames: {} } }, /atlas: pixelize finds the frames itself/], [{ pixelize: true, padding: 1 }, /padding: pixelize finds the frames itself/]
   ]) assert.throws(() => importPNG(bytes, options), message);
+});
+
+test('pixelize stands sprites as the sheet has them, on one ground line, or centred', () => {
+  // Three checkered squares at uneven heights and one short bar off to the side of its cell.
+  const canvas = { width: 60, height: 20, data: new Uint8ClampedArray(60 * 20 * 4) };
+  const dot = (x0, y0, w, h, colour) => { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) canvas.data.set([...((x + y) % 2 ? colour.map(v => v >> 1) : colour), 255], ((y0 + y) * 60 + x0 + x) * 4); };
+  dot(2, 2, 8, 8, [255, 0, 0]); dot(18, 8, 8, 8, [0, 255, 0]); dot(34, 5, 8, 8, [0, 0, 255]); dot(50, 3, 4, 3, [255, 255, 0]);
+  const big = enlarge(canvas, 5);
+  const boxes = result => Array.from({ length: result.frames }, (_, n) => {
+    let left = Infinity, right = -1, top = Infinity, bottom = -1;
+    for (let y = 0; y < result.frame[1]; y++) for (let x = 0; x < result.frame[0]; x++) if (result.image.data[(y * result.image.width + n * result.frame[0] + x) * 4 + 3]) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); }
+    return { left, right, top, bottom };
+  });
+  const sheet = pixelize(big, { pitch: 5 }), ground = pixelize(big, { pitch: 5, align: 'ground' }), center = pixelize(big, { pitch: 5, align: 'center' });
+  // As the sheet has them: the squares keep their heights against each other, in a cell tall enough for the row.
+  assert.deepEqual([sheet.frames, sheet.frame], [4, [10, 16]]);
+  assert.deepEqual(boxes(sheet).map(box => box.top), [1, 7, 4, 2]);
+  assert.deepEqual(pixelize(big, { pitch: 5, align: 'sheet' }).image, sheet.image);
+  // On one ground line: every sprite's lowest pixel is on the cell's last drawn row, in a cell as tall as the tallest.
+  assert.deepEqual(ground.frame, [10, 10]);
+  assert.deepEqual(boxes(ground).map(box => box.bottom), [8, 8, 8, 8]);
+  assert.deepEqual(boxes(ground).map(box => box.top), [1, 1, 1, 6]);
+  // Centred: each sprite's outline in the middle of the cell both ways.
+  assert.deepEqual(center.frame, [10, 10]);
+  assert.deepEqual(boxes(center), [{ left: 1, right: 8, top: 1, bottom: 8 }, { left: 1, right: 8, top: 1, bottom: 8 }, { left: 1, right: 8, top: 1, bottom: 8 }, { left: 3, right: 6, top: 3, bottom: 5 }]);
+  assert.throws(() => pixelize(big, { pitch: 5, align: 'feet' }), /align: expected sheet, center or ground/);
+  const bytes = encodePNG(big.data, big.width, big.height);
+  assert.equal(importPNG(bytes, { pixelize: true, pitch: 5, align: 'ground' }).recipe.height, 10);
+  assert.throws(() => importPNG(bytes, { align: 'ground' }), /align: goes with pixelize/);
+});
+
+test('a given pitch is used, and the notes say when the picture has another grid or none there', async () => {
+  const spirit = await example('forest-spirit'), sheet = sheetOf(spirit.frames, spirit.width, spirit.height);
+  // Two rows of the sheet, so there is enough drawn to be sure of the grid.
+  const tall = { width: sheet.width, height: sheet.height * 2, data: new Uint8ClampedArray(sheet.data.length * 2) };
+  tall.data.set(sheet.data); tall.data.set(sheet.data, sheet.data.length);
+  const big = enlarge(tall, 4), bytes = encodePNG(big.data, big.width, big.height);
+  assert.equal(importPNG(bytes, { pixelize: true }).notes.length, 1);
+  assert.equal(importPNG(bytes, { pixelize: true, pitch: 4 }).notes.length, 1);
+  const coarse = importPNG(bytes, { pixelize: true, pitch: 8 });
+  assert.equal(coarse.provenance.pixelize.pitch, 8);
+  assert.match(coarse.notes[1], /^the picture has a clear pixel grid at 4 pixels to an art pixel: leave pitch out to use it$/);
+  // A smooth picture shrinks to the pitch asked for, and the notes say it had no grid to follow.
+  const smooth = { width: 240, height: 160, data: new Uint8ClampedArray(240 * 160 * 4) };
+  for (let y = 0; y < 160; y++) for (let x = 0; x < 240; x++) smooth.data.set([x, y, 128, 255], (y * 240 + x) * 4);
+  const shrunk = importPNG(encodePNG(smooth.data, 240, 160), { pixelize: true, pitch: 4, colors: 32 });
+  assert.deepEqual([shrunk.recipe.width, shrunk.recipe.height], [62, 42]);
+  assert.match(shrunk.notes[1], /^the picture has no pixel grid at this pitch, so each art pixel is the middle colour of its cell/);
+  // A fine, soft grid is still found: 2.625 screen pixels to an art pixel is a 512-wide canvas in a 1344-wide picture.
+  const soft = pixelize(enlarge(tall, 2.625, 3));
+  assert.ok(Math.abs(soft.grid.pitch - 2.625) < 0.01, `found ${soft.grid.pitch}`);
+  assert.deepEqual([soft.grid.canvas, soft.frames], [[tall.width, tall.height], 12]);
+  // A recipe handed over where a picture goes is told the way to a picture.
+  assert.throws(() => importPNG(Buffer.from('{"version":1}')), /expected a PNG, and this is JSON: to import a recipe’s drawing, write a frame of it with still <recipe\.json> --out <new\.png>/);
 });

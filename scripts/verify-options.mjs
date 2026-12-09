@@ -163,7 +163,7 @@ function exampleArguments(name, route, value) {
   }
   if (name === 'pixel_compile' && key === 'draftViews') args.preset = 'slime-idle';
   if (name === 'pixel_import' && ['frames', 'padding'].includes(key)) args.frame = '1x1';
-  if (name === 'pixel_import' && ['colors', 'pitch'].includes(key)) args.pixelize = true;
+  if (name === 'pixel_import' && ['colors', 'pitch', 'align'].includes(key)) args.pixelize = true;
   const defaults = {
     region: { x: 0, y: 0, w: 1, h: 1 }, sequence: { fps: 10 },
     rotate: { socket: 'hinge', heading: 0, degrees: 45 }, poseSheet: { poses: ['open'], headings: [0], focus: 'digit' }

@@ -115,7 +115,7 @@ const HELP = `Pixelbolt — text to pixels, without dependencies
                                            an image given neither is one frame (a still up to 4096 a side)
                     [--cutout cuts.json]  Save a pose source with named feet, optional arms and generated walks
                     [--embedded]         Recover the recipe carried inside the PNG instead of its pixels
-  pixelbolt import <enlarged.png> --out recipe.json --pixelize [--colors 16] [--pitch 3.5] [--frames N] [--name imported]
+  pixelbolt import <enlarged.png> --out recipe.json --pixelize [--colors 16] [--pitch 3.5] [--frames N] [--align sheet|center|ground] [--name imported]
                                            Pixel art at several screen pixels to an art pixel becomes its true pixels
   pixelbolt preview [file.json] [--port N] [--open]
                                            Studio for a recipe or scene; sources open as their compiled recipe.
@@ -138,6 +138,7 @@ import --pixelize takes pixel art that is not at its own size (an image model's 
 screen pixels to an art pixel, soft edges, thousands of colours) and imports the true pixels: it finds the grid,
 keeps at most --colors colours (16) and cuts the sprites into equal frames, reporting each in notes. Give --pitch,
 the width of one art pixel in the picture's pixels, when it finds no grid, and --frames when it counts them wrong.
+--align ground stands every sprite's lowest pixel on one line; --align center centres each one (icons).
 Palette references ({"$ref": "palette.json"}), scene asset files and a normals source's recipe resolve from the
 input file's folder.
 Inspect: --frames a,b or --animation name (one or the other) picks cells (* and ? in a name match frames: --frames 'flash-*');
@@ -226,7 +227,7 @@ const OPTIONS = {
   autotile: ['out', 'metadata', 'preview', 'force'],
   scene: ['out', 'force', 'image', 'time', 'view', 'scale', 'guides', 'list-files', 'embed-recipe'],
   overlay: ['changes', 'selections', 'out', 'force'],
-  import: ['out', 'name', 'atlas', 'frame', 'padding', 'frames', 'pixelize', 'colors', 'pitch', 'metadata', 'force', 'embedded', 'cutout'],
+  import: ['out', 'name', 'atlas', 'frame', 'padding', 'frames', 'pixelize', 'colors', 'pitch', 'align', 'metadata', 'force', 'embedded', 'cutout'],
   presets: ['full', 'find', 'out', 'force'],
   share: [],
   skill: ['project', 'dir', 'force']
@@ -663,7 +664,7 @@ try {
     } else if (command === 'import' && options.embedded) {
       if (!options.out || !/\.json$/i.test(options.out)) throw new Error('import requires --out <new.json>');
       if (!positional[0] || positional[0] === '-') throw new Error('import requires a PNG filename');
-      for (const key of ['name', 'atlas', 'frame', 'padding', 'frames', 'pixelize', 'colors', 'pitch', 'metadata', 'cutout']) if (options[key] !== undefined) throw new Error(`--${key} cannot be combined with --embedded`);
+      for (const key of ['name', 'atlas', 'frame', 'padding', 'frames', 'pixelize', 'colors', 'pitch', 'align', 'metadata', 'cutout']) if (options[key] !== undefined) throw new Error(`--${key} cannot be combined with --embedded`);
       const embedded = await readEmbeddedRecipe(await readInput(positional[0]));
       if (!embedded) throw new Error('This PNG carries no Pixelbolt recipe; drop --embedded to import its pixels.');
       const { version, kind, recipe } = embedded;
@@ -708,7 +709,8 @@ try {
           ...(options.frames !== undefined && { frames: Number(options.frames) }),
           ...(options.pixelize && { pixelize: true }),
           ...(options.colors !== undefined && { colors: Number(options.colors) }),
-          ...(options.pitch !== undefined && { pitch: Number(options.pitch) })
+          ...(options.pitch !== undefined && { pitch: Number(options.pitch) }),
+          ...(options.align !== undefined && { align: options.align })
         });
         value = imported.source ?? imported.recipe; metadata = imported.provenance; notes = imported.notes;
         if (imported.source) {

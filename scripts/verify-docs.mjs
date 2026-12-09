@@ -587,7 +587,7 @@ function optionFragments(page, line) {
     else if (span.startsWith('--normal ')) kind = 'normal';
     else if (/^--(?:expect|columns|gif-scale) /.test(span)) kind = 'render';
     else if (/^--(?:only|keep) /.test(span)) kind = 'build';
-    else if (span.startsWith('--pitch ') || span === '--frames N' && line.includes('pixelize')) kind = 'pixelize';
+    else if (/^--(?:pitch|align) /.test(span) || span === '--frames N' && line.includes('pixelize')) kind = 'pixelize';
     else if (/^--(?:frame|atlas|name) /.test(span) || span === '--frames N' && /(PNG|import|sheet takes)/.test(line)) kind = 'import';
     else if (/^--(?:loops|seconds|fit) /.test(span) || span === '--offset x,y' || (page === 'README.md' && span === '--step 2')) kind = 'sequence';
     else if (span.startsWith('--port ')) kind = 'preview';
