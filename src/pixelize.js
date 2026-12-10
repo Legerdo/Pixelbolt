@@ -197,11 +197,19 @@ function reduce(image, solid, grid, part) {
 // One palette of at most `limit` colours for the whole canvas. An enlarged picture carries each art colour as a
 // cloud of near-equal ones, so colours first gather round the commonest within NEAR of them: clean art comes back to
 // the palette it was drawn in, a one-pixel highlight included. Only when that leaves more than the limit do the two
-// closest groups join, again and again, a small group costing less to move than a large one. Each group takes the
-// mean of its pixels. With `given`, the colours a game already has, each group then takes the nearest of those: the
-// groups are gathered first so that an area of near-equal colours lands on one of them whole, not speckled between
-// two.
+// groups least unlike join, again and again, a small group costing less to move than a large one. Each group takes
+// the mean of its pixels. With `given`, the colours a game already has, each group then takes the nearest of those:
+// the groups are gathered first so that an area of near-equal colours lands on one of them whole, not speckled
+// between two.
 const NEAR = 192, GROUPS = 512; // 192 is eight levels on every channel, squared and summed.
+// How unlike two colours look, for choosing which to join. Red, green and blue alone put a leaf's green beside a
+// grey or a brown as bright as it, nearer than two steps of one ramp are, and the leaf was the first thing a small
+// palette gave up. So a change of hue counts again, as red against green and as yellow against blue: a ramp loses a
+// step before a detail loses its colour.
+function unlike(a, b) {
+  const red = a[0] - b[0], green = a[1] - b[1], blue = a[2] - b[2], warm = red - green, sunny = (red + green) / 2 - blue;
+  return red * red + green * green + blue * blue + warm * warm + sunny * sunny;
+}
 function quantize(canvas, limit, given) {
   const { data } = canvas, tally = new Map();
   for (let at = 0; at < data.length; at += 4) if (data[at + 3]) { const key = data[at] << 16 | data[at + 1] << 8 | data[at + 2]; tally.set(key, (tally.get(key) ?? 0) + 1); }
@@ -226,7 +234,7 @@ function quantize(canvas, limit, given) {
   while (groups.length > limit) {
     let pick, cheap = Infinity; const means = groups.map(mean);
     for (let a = 0; a < groups.length; a++) for (let b = a + 1; b < groups.length; b++) {
-      const cost = apart(means[a], means[b]) * Math.sqrt(groups[a].n * groups[b].n / (groups[a].n + groups[b].n));
+      const cost = unlike(means[a], means[b]) * Math.sqrt(groups[a].n * groups[b].n / (groups[a].n + groups[b].n));
       if (cost < cheap) { cheap = cost; pick = [a, b]; }
     }
     const [a, b] = pick, into = groups[a], from = groups[b];

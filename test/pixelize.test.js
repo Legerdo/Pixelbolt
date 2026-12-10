@@ -122,6 +122,28 @@ test('pixelize keeps at most the colours asked for, gathering the near-equal one
   assert.deepEqual([few.grid.colors.kept, colours(few.image)], [3, 3]);
 });
 
+test('a small palette gives up a step of a ramp before a detail of a hue of its own', () => {
+  // Two browns of one ramp, a grey, and a leaf's green on fewer pixels than any of them. In red, green and blue the
+  // green is nearer the grey than the browns are to each other, and it used to be the first colour to go.
+  const browns = [[131, 84, 48], [172, 118, 60]], grey = [78, 78, 82], green = [60, 107, 44], width = 12;
+  const rows = [[browns[0], 5], [browns[1], 5], [grey, 5], [green, 2]], picture = { width: width + 4, height: 21 };
+  picture.data = new Uint8ClampedArray(picture.width * picture.height * 4);
+  let y = 2;
+  for (const [colour, tall] of rows) for (let row = 0; row < tall; row++, y++) for (let x = 0; x < width; x++) picture.data.set([...colour, 255], (y * picture.width + x + 2) * 4);
+  const colours = limit => {
+    const result = pixelize(picture, { pitch: 1, colors: limit }), found = new Map();
+    for (const [, , ...colour] of drawn(result.image, 0, result.frame[0]).cells) found.set(colour.slice(0, 3).join(), (found.get(colour.slice(0, 3).join()) ?? 0) + 1);
+    return found;
+  };
+  assert.deepEqual([...colours(4)].sort(), [[browns[0].join(), 60], [browns[1].join(), 60], [grey.join(), 60], [green.join(), 24]].sort());
+  const three = colours(3);
+  assert.equal(three.get(green.join()), 24, 'the leaf keeps its green');
+  assert.equal(three.get(grey.join()), 60);
+  assert.equal(three.get(browns[0].map((v, k) => Math.round((v + browns[1][k]) / 2)).join()), 120, 'the two browns became the one between them');
+  // A hue is not kept at any price: with two colours left the leaf goes with the grey.
+  assert.equal(colours(2).size, 2);
+});
+
 test('pixelize cuts sprites apart by their gaps, joins a thin frame in pieces, and takes a count', () => {
   // Four frames at even steps, the last one two wisps four columns apart; 4 screen pixels to an art pixel.
   const canvas = { width: 72, height: 14, data: new Uint8ClampedArray(72 * 14 * 4) };
