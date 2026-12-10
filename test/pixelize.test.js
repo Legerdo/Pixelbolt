@@ -223,3 +223,76 @@ test('a given pitch is used, and the notes say when the picture has another grid
   // A recipe handed over where a picture goes is told the way to a picture.
   assert.throws(() => importPNG(Buffer.from('{"version":1}')), /expected a PNG, and this is JSON: to import a recipe’s drawing, write a frame of it with still <recipe\.json> --out <new\.png>/);
 });
+
+test('each sprite is read on the grid it was drawn on: one set down off the sheet’s grid, one at a pixel size of its own', async () => {
+  const spirit = await example('forest-spirit'), { width, height } = spirit;
+  const originals = spirit.frames.map(frame => drawn({ data: frame.data, width, height }, 0, width));
+  // A sheet as an image model lays out separate things: four frames enlarged four times on one grid, a fifth
+  // enlarged four times and set down one screen pixel off that grid each way, and a sixth enlarged five times.
+  const step = (width + 6) * 4, picture = { width: 16 + 5 * step + width * 5 + 16, height: 16 + height * 5 + 16 };
+  picture.data = new Uint8ClampedArray(picture.width * picture.height * 4);
+  spirit.frames.slice(0, 6).forEach((frame, n) => {
+    const big = enlarge({ data: frame.data, width, height }, n === 5 ? 5 : 4), off = n === 4 ? 1 : 0;
+    for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) {
+      const from = (y * big.width + x) * 4;
+      if (big.data[from + 3]) picture.data.set(big.data.subarray(from, from + 4), ((16 + off + y) * picture.width + 16 + off + n * step + x) * 4);
+    }
+  });
+  const result = pixelize(picture);
+  assert.equal(result.grid.pitch, 4);
+  assert.equal(result.frames, 6);
+  for (let n = 0; n < 6; n++) sameDrawing(drawn(result.image, n, result.frame[0]), originals[n], 0, `frame ${n}`);
+  // A sprite a dozen art pixels wide places its pitch to a few hundredths, which moves no pixel of it.
+  assert.ok(result.grid.own.sprites === 1 && result.grid.own.from === result.grid.own.to && Math.abs(result.grid.own.from - 5) < 0.05, JSON.stringify(result.grid.own));
+  const { notes } = importPNG(encodePNG(picture.data, picture.width, picture.height), { pixelize: true });
+  assert.match(notes[1], /^1 of the 6 sprites is drawn on a pixel grid of its own \(5(?:\.0\d*)? pixels to an art pixel\) and read on it/);
+  // A pitch that is given is every sprite's: none is read at another.
+  assert.equal(pixelize(picture, { pitch: 4 }).grid.own, undefined);
+});
+
+test('an outline thinner than an art pixel is kept: a cell on the silhouette is read from its outer side', () => {
+  // A square of sixteen art pixels a side, six screen pixels each, chequered in two colours, with a dark rim two
+  // screen pixels wide: a third of each cell on the silhouette, where the cell's middle value is the body behind it.
+  const side = 16, size = side * 6, rim = [40, 24, 48], body = [[208, 72, 56], [232, 160, 64]], picture = { width: size + 12, height: size + 12 };
+  picture.data = new Uint8ClampedArray(picture.width * picture.height * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const outer = x < 2 || y < 2 || x >= size - 2 || y >= size - 2;
+    picture.data.set([...(outer ? rim : body[((x / 6 | 0) + (y / 6 | 0)) % 2]), 255], ((y + 6) * picture.width + x + 6) * 4);
+  }
+  const result = pixelize(picture), found = drawn(result.image, 0, result.frame[0]);
+  assert.equal(result.grid.pitch, 6);
+  assert.equal(found.cells.length, side * side);
+  for (const [x, y, ...colour] of found.cells) assert.deepEqual(colour.slice(0, 3), x === 0 || y === 0 || x === side - 1 || y === side - 1 ? rim : body[(x + y) % 2], `the art pixel at ${x},${y}`);
+  // A sprite without an outline has the same colour along its edge, and keeps it.
+  for (let at = 0; at < picture.data.length; at += 4) if (picture.data[at + 3]) picture.data.set(body[0], at);
+  assert.equal(pixelize(picture, { pitch: 6 }).grid.colors.kept, 1);
+});
+
+test('pixelize snaps to the colours a game already has, and an import names its frames', async () => {
+  const spirit = await example('forest-spirit'), sheet = sheetOf(spirit.frames, spirit.width, spirit.height), big = enlarge(sheet, 4, 3);
+  const given = ['#101820', '#ffffff', '#3a7', '#804020'], rgb = new Set(['16,24,32', '255,255,255', '51,170,119', '128,64,32']);
+  const snapped = pixelize(big, { colors: given }), used = new Set();
+  for (let at = 0; at < snapped.image.data.length; at += 4) if (snapped.image.data[at + 3]) used.add(snapped.image.data.subarray(at, at + 3).join());
+  assert.ok(used.size > 1 && [...used].every(colour => rgb.has(colour)), `used ${[...used].join(' ')}`);
+  assert.deepEqual([snapped.grid.colors.kept, snapped.grid.colors.given], [used.size, 4]);
+  assert.deepEqual(snapped.grid.colors.spare, given.filter((colour, at) => !used.has([...rgb][at])));
+  // The drawing is the one a count of colours gives: only the colours differ.
+  const counted = pixelize(big);
+  for (let at = 3; at < counted.image.data.length; at += 4) assert.equal(snapped.image.data[at], counted.image.data[at]);
+  for (const colors of [[], ['red'], ['#12345'], Array(257).fill('#000000'), 1, 2.5]) assert.throws(() => pixelize(big, { colors }), /colors: expected the most colours to keep, a whole number from 2 to 256, or the colours to keep, 1 to 256 of them written like #1f5fa8/);
+  const bytes = encodePNG(big.data, big.width, big.height), names = ['rise', 'peak', 'fall', 'dip', 'turn', 'rest'].slice(0, spirit.frames.length);
+  const imported = importPNG(bytes, { pixelize: true, colors: given, names });
+  assert.deepEqual(imported.recipe.frames.map(frame => frame.name), names);
+  assert.match(imported.notes[0], snapped.grid.colors.spare.length ? / colours made \d of the 4 given \(nothing in the picture is nearest to #[0-9a-f#, ]+\)\. / : / colours made 4 of the 4 given\. /);
+  assert.ok(Object.values(imported.recipe.palette).every(colour => ['#101820', '#ffffff', '#33aa77', '#804020'].includes(colour.slice(0, 7))), JSON.stringify(imported.recipe.palette));
+  renderProject(imported.recipe);
+  assert.throws(() => importPNG(bytes, { pixelize: true, names: ['one'] }), new RegExp(`names: expected ${names.length} names, one for each frame in reading order, and got 1`));
+  assert.throws(() => importPNG(bytes, { pixelize: true, names: names.map(() => 'same') }), /names\[1\]: expected a name of its own that starts with a letter and holds letters, digits, - or _, at most 64; "same" would have to become "same-2"/);
+  assert.throws(() => importPNG(bytes, { pixelize: true, names: 'rise' }), /names: expected a name for each frame, in reading order/);
+  assert.throws(() => importPNG(bytes, { atlas: { frames: {} }, names }), /names: an atlas already names its frames/);
+  // A sheet at its own size takes names too.
+  const strip = { width: spirit.width * 2, height: spirit.height, data: new Uint8ClampedArray(spirit.width * 2 * spirit.height * 4) };
+  for (let n = 0; n < 2; n++) for (let y = 0; y < spirit.height; y++) strip.data.set(spirit.frames[n].data.subarray(y * spirit.width * 4, (y + 1) * spirit.width * 4), (y * strip.width + n * spirit.width) * 4);
+  const native = importPNG(encodePNG(strip.data, strip.width, strip.height), { frame: [spirit.width, spirit.height], names: ['left', 'right'] });
+  assert.deepEqual(native.recipe.frames.map(frame => frame.name), ['left', 'right']);
+});

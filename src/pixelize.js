@@ -3,7 +3,9 @@
 // colours) becomes that small canvas again, in one small palette, with its sprites cut apart into equal frames.
 // It is the one lossy step in importing and runs only when asked for. What must stay true: the same picture gives the
 // same result on every JavaScript engine (fixed scan orders, sums and comparisons only, no randomness); alpha comes
-// out fully on or off; every frame shares one palette; and a picture with no pixel grid is refused, not guessed at.
+// out fully on or off; every frame shares one palette; a picture with no pixel grid is refused, not guessed at; a
+// sheet enlarged whole on one grid comes back pixel for pixel; and a sprite's outline comes back unbroken, which is
+// why each sprite is read on the grid it was drawn on and its edge cells from their outer side.
 import { PixelError } from './core.js';
 
 const fail = message => { throw new PixelError('import', message); };
@@ -22,14 +24,15 @@ const SURE = 5.5, CLEAN = { sure: 3, share: 0.5 }, FAINT = 8;
 // the average boundary would have for as many drawn pixels: art pixels are flat inside and step at their edges, so
 // the boundaries with more than their share are the gridlines. Counting each boundary against its own length keeps
 // the layout of the sheet out of it (a line through six sprites is not a stronger line than one through two), and
-// `spread` is what a boundary differs from its share by, the scale chance works on.
-function boundaries(image, solid, across, from, to) {
-  const { data, width, height } = image, n = across ? width : height, m = across ? height : width, step = across ? 1 : width;
-  const sum = new Float64Array(n + 1), pairs = new Float64Array(n + 1);
+// `spread` is what a boundary differs from its share by, the scale chance works on. `from` and `to` are the
+// boundaries looked at, `low` and `high` how far along them: the whole picture, or one sprite.
+function boundaries(image, solid, across, from, to, low, high) {
+  const { data, width } = image, step = across ? 1 : width;
+  const sum = new Float64Array(to + 1), pairs = new Float64Array(to + 1);
   let total = 0, drawn = 0;
   for (let a = from + 1; a < to; a++) {
     let s = 0, p = 0;
-    for (let b = 0; b < m; b++) {
+    for (let b = low; b < high; b++) {
       const at = across ? b * width + a : a * width + b, here = solid[at], there = solid[at - step];
       if (!here && !there) continue;
       p++;
@@ -39,7 +42,7 @@ function boundaries(image, solid, across, from, to) {
     }
     sum[a] = s; pairs[a] = p; total += s; drawn += p;
   }
-  const level = drawn ? total / drawn : 0, over = new Float64Array(n + 1);
+  const level = drawn ? total / drawn : 0, over = new Float64Array(to + 1);
   let squares = 0;
   for (let a = from + 1; a < to; a++) { over[a] = sum[a] - level * pairs[a]; squares += over[a] * over[a]; }
   return { over, pairs, level, spread: to - from > 1 ? Math.sqrt(squares / (to - from - 1)) : 0, from, to };
@@ -84,23 +87,26 @@ function place({ over, from, to }, pitch) {
   return best;
 }
 
-// The pixel grid of a picture. `found` is the grid it shows best, { pitch, sure, clear } (pitch 0 when what is drawn
-// is too small to look in); `at(pitch)` is a grid of that pitch placed where it fits: { pitch, sure, clear, x, y }.
-// A grid shows across and down alike, so each score is the weaker axis's: stripes show one way only.
-function findGrid(image, solid, box) {
-  const x = boundaries(image, solid, true, box.x0, box.x1 + 1), y = boundaries(image, solid, false, box.y0, box.y1 + 1);
+// The pixel grid of what is drawn in `box`: the whole picture, or one sprite. `found` is the grid it shows best,
+// { pitch, sure, clear } (pitch 0 when what is drawn is too small to look in); `at(pitch)` is a grid of that pitch
+// placed where it fits: { pitch, sure, clear, x, y }. A grid shows across and down alike, so each score is the weaker
+// axis's: stripes show one way only. With `near`, a sprite's search stays within half as much again of the sheet's
+// pitch: an image model draws each icon at about one size of pixel, not at any size.
+function findGrid(image, solid, box, near) {
+  const x = boundaries(image, solid, true, box.x0, box.x1 + 1, box.y0, box.y1 + 1), y = boundaries(image, solid, false, box.y0, box.y1 + 1, box.x0, box.x1 + 1);
   const measure = pitch => {
     const a = comb(x, pitch), b = comb(y, pitch), sure = Math.min(a.sure, b.sure), share = Math.min(a.share, b.share);
     return { pitch, sure, clear: sure >= SURE || sure >= CLEAN.sure && share >= CLEAN.share };
   };
   const at = pitch => ({ ...measure(pitch), x: place(x, pitch), y: place(y, pitch) });
   // A comb with only a few lines fits by chance, so a pitch needs eight art pixels across what is drawn.
-  const most = Math.min(COARSEST, Math.floor(Math.min(box.x1 + 1 - box.x0, box.y1 + 1 - box.y0) / 8));
-  if (most < FINEST) return { found: { pitch: 0, sure: 0, clear: false }, at };
+  const widest = Math.min(COARSEST, Math.floor(Math.min(box.x1 + 1 - box.x0, box.y1 + 1 - box.y0) / 8));
+  const first = Math.ceil((near ? Math.max(FINEST, near / OWN.reach) : FINEST) * STEPS), last = Math.floor((near ? Math.min(widest, near * OWN.reach) : widest) * STEPS);
+  if (last < first) return { found: { pitch: 0, sure: 0, clear: false }, at };
   // Three and five times the pitch land on gridlines too, with a third and a fifth of the lines, and so score less:
   // the grid is the pitch that stands out most.
-  let found = measure(FINEST);
-  for (let k = FINEST * STEPS + 1; k <= most * STEPS; k++) { const next = measure(k / STEPS); if (next.sure > found.sure) found = next; }
+  let found = measure(first / STEPS);
+  for (let k = first + 1; k <= last; k++) { const next = measure(k / STEPS); if (next.sure > found.sure) found = next; }
   // Between the 64ths: 1344 / 480 is 2.8, and a pitch a 500th out drifts a whole art pixel across such a sheet.
   // A pitch a hair longer has a line fewer and scores a hair more for it, so a finer pitch has to win clearly.
   const coarse = found.pitch, clearly = found.sure * 1.02;
@@ -108,7 +114,7 @@ function findGrid(image, solid, box) {
   // A small canvas enlarged to fill the picture has a pitch that divides both its sides. Take that pitch when it
   // fits about as well: it is the likelier grid, and it gives the canvas its whole size.
   let exact = found;
-  for (const cells of [Math.floor(image.width / found.pitch), Math.ceil(image.width / found.pitch)]) {
+  if (!near) for (const cells of [Math.floor(image.width / found.pitch), Math.ceil(image.width / found.pitch)]) {
     const pitch = cells ? image.width / cells : 0, down = image.height / pitch;
     if (!cells || Math.abs(pitch - found.pitch) > found.pitch / 128 || Math.abs(down - Math.round(down)) > 1 / 64) continue;
     const fit = measure(pitch);
@@ -117,17 +123,37 @@ function findGrid(image, solid, box) {
   return { found: exact, at };
 }
 
+// The grid a sprite is read on. An image model that draws a sheet of separate things (eight icons) draws each on a
+// grid of its own, a little finer or coarser and somewhere else, and the sheet's one grid then falls between that
+// sprite's pixels: a one-pixel outline lands half in one cell and half in the next, and comes out broken or doubled.
+// So each sprite is asked for its grid. It keeps the sheet's unless its own shows clearly better (`better` times the
+// sheet's pitch here, and believed as a picture's grid is, or twice as sure as the sheet's pitch at `sure`), and
+// at the sheet's pitch it is moved only when the sprite shows where its lines are. A sheet enlarged whole has every
+// sprite on the sheet's grid, to the pixel, and is read exactly as that one grid reads it.
+const OWN = { reach: 1.5, better: 1.15, sure: 4, moved: 0.25 };
+function ownGrid(image, solid, box, sheet, given) {
+  const seen = findGrid(image, solid, box, sheet.pitch), mine = seen.found;
+  if (!mine.pitch) return sheet;
+  const here = seen.at(sheet.pitch), far = (a, b) => { const d = ((a - b) % sheet.pitch + sheet.pitch) % sheet.pitch; return Math.min(d, sheet.pitch - d); };
+  if (!given && mine.pitch !== sheet.pitch && mine.sure >= here.sure * OWN.better && (mine.clear || mine.sure >= OWN.sure && mine.sure >= 2 * here.sure)) return seen.at(mine.pitch);
+  return here.sure >= CLEAN.sure && (far(here.x, sheet.x) > OWN.moved || far(here.y, sheet.y) > OWN.moved) ? here : sheet;
+}
+
+// A grid's cells along one side of the picture, each [from, to) in the picture's pixels; with a span, only the cells
+// that reach into it.
+function cells(offset, pitch, size, from = 0, to = size) {
+  const out = []; let at = offset;
+  while (at >= pitch / 2) at -= pitch;
+  for (; at < to; at += pitch) { const a = Math.max(0, Math.round(at)), b = Math.min(size, Math.round(at + pitch)); if (b > a && b > from) out.push([a, b]); }
+  return out;
+}
 // The art pixel under each cell of the grid: the middle value of the cell's core, where its neighbours have bled
-// least, and drawn when most of the whole cell is.
-function reduce(image, solid, grid) {
+// least, and drawn when most of the whole cell is. `part` is the pixels to read, one sprite's; the whole picture
+// when left out.
+const OUTLINE = 3072; // 32 levels on every channel, squared and summed: an outline against the body it is round.
+function reduce(image, solid, grid, part) {
   const { data, width, height } = image, { pitch } = grid;
-  const lines = (offset, size) => {
-    const out = []; let at = offset;
-    while (at >= pitch / 2) at -= pitch;
-    for (; at < size; at += pitch) { const from = Math.max(0, Math.round(at)), to = Math.min(size, Math.round(at + pitch)); if (to > from) out.push([from, to]); }
-    return out;
-  };
-  const columns = lines(grid.x, width), rows = lines(grid.y, height), w = columns.length, h = rows.length;
+  const columns = cells(grid.x, pitch, width, part?.x0, part && part.x1 + 1), rows = cells(grid.y, pitch, height, part?.y0, part && part.y1 + 1), w = columns.length, h = rows.length;
   const out = new Uint8ClampedArray(w * h * 4), r = [], g = [], b = [], middle = list => list.sort((p, q) => p - q)[list.length >> 1];
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const [xa, xb] = columns[i], [ya, yb] = rows[j], inX = Math.floor((xb - xa - 1) / 4), inY = Math.floor((yb - ya - 1) / 4);
@@ -145,24 +171,46 @@ function reduce(image, solid, grid) {
     const at = (j * w + i) * 4;
     out[at] = middle(r); out[at + 1] = middle(g); out[at + 2] = middle(b); out[at + 3] = 255;
   }
-  return { data: out, width: w, height: h };
+  // The outline. A cell on the silhouette has an empty cell beside it, and what the picture drew along that side is
+  // the sprite's outline, when it has one. A model draws that line thinner than an art pixel in places (a third of
+  // one on a diagonal), and the cell's middle value is then the body colour behind it: the outline comes out with
+  // gaps. So such a cell is read again from its outer side, half a cell deep from where it starts being drawn, and
+  // takes that colour when it is clearly another: a sprite without an outline has the same colour there.
+  const empty = (i, j) => i < 0 || j < 0 || i >= w || j >= h || !out[(j * w + i) * 4 + 3], edge = out.slice();
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const at = (j * w + i) * 4, [xa, xb] = columns[i], [ya, yb] = rows[j], deepX = (xb - xa) >> 1, deepY = (yb - ya) >> 1;
+    if (!out[at + 3] || !deepX || !deepY) continue;
+    r.length = g.length = b.length = 0;
+    const take = (x, y) => { const from = (y * width + x) * 4; r.push(data[from]); g.push(data[from + 1]); b.push(data[from + 2]); };
+    for (const [di, dj] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      if (!empty(i + di, j + dj)) continue;
+      if (di) for (let y = ya; y < yb; y++) for (let x = di < 0 ? xa : xb - 1, left = deepX, seen = false; x >= xa && x < xb && left; x -= di) { if (solid[y * width + x]) { take(x, y); seen = true; } if (seen) left--; }
+      else for (let x = xa; x < xb; x++) for (let y = dj < 0 ? ya : yb - 1, left = deepY, seen = false; y >= ya && y < yb && left; y -= dj) { if (solid[y * width + x]) { take(x, y); seen = true; } if (seen) left--; }
+    }
+    if (!r.length) continue;
+    const outer = [middle(r), middle(g), middle(b)], far = (outer[0] - out[at]) * (outer[0] - out[at]) + (outer[1] - out[at + 1]) * (outer[1] - out[at + 1]) + (outer[2] - out[at + 2]) * (outer[2] - out[at + 2]);
+    if (far >= OUTLINE) edge.set(outer, at);
+  }
+  return { data: edge, width: w, height: h, columns, rows };
 }
 
 // One palette of at most `limit` colours for the whole canvas. An enlarged picture carries each art colour as a
 // cloud of near-equal ones, so colours first gather round the commonest within NEAR of them: clean art comes back to
 // the palette it was drawn in, a one-pixel highlight included. Only when that leaves more than the limit do the two
 // closest groups join, again and again, a small group costing less to move than a large one. Each group takes the
-// mean of its pixels.
+// mean of its pixels. With `given`, the colours a game already has, each group then takes the nearest of those: the
+// groups are gathered first so that an area of near-equal colours lands on one of them whole, not speckled between
+// two.
 const NEAR = 192, GROUPS = 512; // 192 is eight levels on every channel, squared and summed.
-function quantize(canvas, limit) {
+function quantize(canvas, limit, given) {
   const { data } = canvas, tally = new Map();
   for (let at = 0; at < data.length; at += 4) if (data[at + 3]) { const key = data[at] << 16 | data[at + 1] << 8 | data[at + 2]; tally.set(key, (tally.get(key) ?? 0) + 1); }
   // A clean enlargement comes back with the colours it was drawn in: there is nothing to gather.
-  if (tally.size <= limit) return { found: tally.size, kept: tally.size };
+  if (tally.size <= limit && !given) return { found: tally.size, kept: tally.size };
   const points = [...tally].sort((p, q) => q[1] - p[1] || p[0] - q[0]).map(([key, n]) => ({ key, c: [key >> 16, key >> 8 & 255, key & 255], n }));
   const apart = (a, b) => (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
-  let groups;
-  for (let near = NEAR; ; near *= 2) {
+  let groups = points.map(point => ({ n: point.n, sum: point.c.map(v => v * point.n), members: [point.key] }));
+  if (tally.size > limit) for (let near = NEAR; ; near *= 2) {
     groups = [];
     for (const point of points) {
       let pick = -1, far = near;
@@ -187,9 +235,15 @@ function quantize(canvas, limit) {
     groups.splice(b, 1);
   }
   const choice = new Map();
-  for (const group of groups) { const colour = mean(group).map(Math.round); for (const key of group.members) choice.set(key, colour); }
+  for (const group of groups) {
+    let colour = mean(group).map(Math.round);
+    if (given) colour = given.reduce((best, next) => apart(next, colour) < apart(best, colour) ? next : best);
+    for (const key of group.members) choice.set(key, colour);
+  }
   for (let at = 0; at < data.length; at += 4) if (data[at + 3]) { const c = choice.get(data[at] << 16 | data[at + 1] << 8 | data[at + 2]); data[at] = c[0]; data[at + 1] = c[1]; data[at + 2] = c[2]; }
-  return { found: tally.size, kept: new Set([...choice.values()].map(c => c.join())).size };
+  // `spare` is which of the given colours nothing came nearest to, by their place in the list.
+  const used = new Set(choice.values());
+  return { found: tally.size, kept: new Set([...used].map(c => c.join())).size, ...(given && { given: given.length, spare: given.flatMap((colour, at) => used.has(colour) ? [] : [at]) }) };
 }
 
 // The sprites on the canvas, in reading order: bands of drawn rows, and in each band runs of drawn columns, both
@@ -237,15 +291,18 @@ function sprites(canvas, count) {
   }));
 }
 
-// `image` is { data: straight RGBA, width, height }. Returns the small canvas's frames laid in one row, each sprite
-// in a cell of one size, with a transparent pixel round the largest: { image, frame: [w, h], frames, grid }.
+// `image` is { data: straight RGBA, width, height }. Returns the frames laid in one row, each sprite in a cell of
+// one size, with a transparent pixel round the largest: { image, frame: [w, h], frames, grid }. `colors` is the most
+// colours to keep, or the colours themselves ("#1f5fa8", …) for every pixel to take the nearest of.
 // `align` says where a sprite stands in its cell. `sheet` (the default) is for a character's frames: sprites on one
 // row of the sheet keep their heights against each other, so a jump still rises, and each is centred across on its
 // weight, not its outline, so a swinging tail or a thrust blade does not push the body aside. `ground` stands every
 // sprite's lowest pixel on one line, for a splash or a run whose frames the picture drew at uneven heights;
 // `center` centres each sprite's outline both ways, for icons.
 export function pixelize(image, { colors = PIXELIZE_COLORS, pitch, frames: count, align = 'sheet' } = {}) {
-  if (!Number.isInteger(colors) || colors < 2 || colors > 256) fail('colors: expected the most colours to keep, a whole number from 2 to 256');
+  const listed = Array.isArray(colors), hex = value => typeof value === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value);
+  if (listed ? !colors.length || colors.length > 256 || !colors.every(hex) : !Number.isInteger(colors) || colors < 2 || colors > 256) fail('colors: expected the most colours to keep, a whole number from 2 to 256, or the colours to keep, 1 to 256 of them written like #1f5fa8');
+  const given = listed ? colors.map(value => { const full = value.length === 4 ? value.replace(/[0-9a-f]/gi, digit => digit + digit) : value; return [1, 3, 5].map(at => parseInt(full.slice(at, at + 2), 16)); }) : undefined;
   if (pitch !== undefined && (typeof pitch !== 'number' || !(pitch >= 1 && pitch <= COARSEST))) fail(`pitch: expected the width of one art pixel in the picture's own pixels, a number from 1 to ${COARSEST}`);
   if (count !== undefined && (!Number.isInteger(count) || count < 1 || count > 256)) fail('frames: expected a whole number from 1 to 256');
   if (!PIXELIZE_ALIGN.includes(align)) fail(`align: expected ${PIXELIZE_ALIGN.join(', ').replace(/, (?=[^,]+$)/, ' or ')}`);
@@ -263,30 +320,57 @@ export function pixelize(image, { colors = PIXELIZE_COLORS, pitch, frames: count
     fail(`pixelize: found no pixel grid: the picture is smooth, blurred or already at its own size${found.sure >= CLEAN.sure + 1 ? ` (the nearest to one is ${size(found.pitch)} pixels to an art pixel, too faint to trust)` : ''}. To shrink it anyway ${advice}`);
   }
   const grid = pitch === 1 ? { pitch: 1, sure: 0, clear: true, x: 0, y: 0 } : seen.at(pitch ?? found.pitch);
-  const canvas = reduce(image, solid, grid), palette = quantize(canvas, colors), cut = sprites(canvas, count);
+  const canvas = reduce(image, solid, grid), cut = sprites(canvas, count), reach = Math.ceil(grid.pitch);
+  // Each sprite as the sheet's grid reads it, or read again on a grid of its own, from its pixels and a cell round
+  // them. `lead` is how far below the top of its row of the sheet it starts, in its own art pixels.
+  const parts = cut.map(sprite => {
+    const whole = { canvas, left: sprite.left, right: sprite.right, first: sprite.first, last: sprite.last, middle: sprite.middle, lead: sprite.first - sprite.top, pitch: grid.pitch };
+    if (grid.pitch === 1) return whole;
+    const part = { x0: Math.max(0, canvas.columns[sprite.left][0] - reach), x1: Math.min(width, canvas.columns[sprite.right][1] + reach) - 1, y0: Math.max(0, canvas.rows[sprite.first][0] - reach), y1: Math.min(height, canvas.rows[sprite.last][1] + reach) - 1 };
+    const drawn = { x0: part.x1, y0: part.y1, x1: part.x0, y1: part.y0 };
+    for (let y = part.y0; y <= part.y1; y++) for (let x = part.x0; x <= part.x1; x++) if (solid[y * width + x]) {
+      if (x < drawn.x0) drawn.x0 = x; if (x > drawn.x1) drawn.x1 = x; if (y < drawn.y0) drawn.y0 = y; if (y > drawn.y1) drawn.y1 = y;
+    }
+    const mine = ownGrid(image, solid, drawn, grid, pitch !== undefined);
+    if (mine === grid) return whole;
+    const read = reduce(image, solid, mine, part), own = { canvas: read, left: read.width, right: -1, first: read.height, last: -1, pitch: mine.pitch };
+    let weight = 0, area = 0;
+    for (let y = 0; y < read.height; y++) for (let x = 0; x < read.width; x++) if (read.data[(y * read.width + x) * 4 + 3]) {
+      weight += x; area++;
+      if (x < own.left) own.left = x; if (x > own.right) own.right = x; if (y < own.first) own.first = y; if (y > own.last) own.last = y;
+    }
+    return area ? { ...own, middle: Math.round(weight / area), lead: Math.round(whole.lead * grid.pitch / mine.pitch) } : whole;
+  });
   // Where each sprite stands: its column of weight (or its outline's middle) on one column of the cell, the cell
   // just wide enough for the widest reach each way; its rows as the sheet has them, or its own lowest on one line.
-  const own = align !== 'sheet';
-  for (const sprite of cut) {
-    if (align === 'center') sprite.middle = (sprite.left + sprite.right + 1) >> 1;
-    sprite.from = own ? sprite.first : sprite.top;
-    sprite.rows = (own ? sprite.last : sprite.bottom) - sprite.from + 1;
+  for (const part of parts) {
+    if (align === 'center') part.middle = (part.left + part.right + 1) >> 1;
+    if (align !== 'sheet') part.lead = 0;
+    part.rows = part.lead + part.last - part.first + 1;
   }
-  const before = Math.max(...cut.map(s => s.middle - s.left)), after = Math.max(...cut.map(s => s.right - s.middle));
-  const w = before + after + 3, tall = Math.max(...cut.map(s => s.rows)), h = tall + 2;
-  const sheet = new Uint8ClampedArray(w * cut.length * h * 4);
-  cut.forEach((sprite, n) => {
-    const dx = n * w + 1 + before - sprite.middle, dy = 1 + (align === 'ground' ? tall - sprite.rows : align === 'center' ? (tall - sprite.rows) >> 1 : 0) - sprite.from;
-    for (let y = sprite.from; y < sprite.from + sprite.rows; y++) for (let x = sprite.left; x <= sprite.right; x++) {
-      const from = (y * canvas.width + x) * 4;
-      if (canvas.data[from + 3]) sheet.set(canvas.data.subarray(from, from + 4), ((y + dy) * w * cut.length + x + dx) * 4);
+  const before = Math.max(...parts.map(s => s.middle - s.left)), after = Math.max(...parts.map(s => s.right - s.middle));
+  const w = before + after + 3, tall = Math.max(...parts.map(s => s.rows)), h = tall + 2;
+  const sheet = new Uint8ClampedArray(w * parts.length * h * 4);
+  parts.forEach((part, n) => {
+    const from = part.canvas, dx = n * w + 1 + before - part.middle, dy = 1 + part.lead + (align === 'ground' ? tall - part.rows : align === 'center' ? (tall - part.rows) >> 1 : 0) - part.first;
+    for (let y = part.first; y <= part.last; y++) for (let x = part.left; x <= part.right; x++) {
+      const at = (y * from.width + x) * 4;
+      if (from.data[at + 3]) sheet.set(from.data.subarray(at, at + 4), ((y + dy) * w * parts.length + x + dx) * 4);
     }
   });
-  // What the caller should know about the grid: how sure it is, and when a pitch was given, whether the picture
-  // has that grid, and the grid it does show when that is another.
+  const palette = quantize({ data: sheet }, given ? 256 : colors, given);
+  if (given) palette.spare = palette.spare.map(at => colors[at]);
+  // What the caller should know about the grid: how sure it is; when a pitch was given, whether the picture has
+  // that grid, and the grid it does show when that is another; and the sprites read at a pitch of their own.
   const other = pitch !== undefined && pitch !== 1 && found.clear && Math.abs(found.pitch - pitch) > pitch / 64;
+  const apart = parts.filter(part => part.pitch !== grid.pitch).map(part => part.pitch);
   return {
-    image: { data: sheet, width: w * cut.length, height: h }, frame: [w, h], frames: cut.length,
-    grid: { pitch: grid.pitch, canvas: [canvas.width, canvas.height], colors: palette, ...(grid.pitch !== 1 && { sure: Math.round(grid.sure * 10) / 10, clear: grid.clear, faint: grid.clear && grid.sure < FAINT }), ...(other && { found: size(found.pitch) }) }
+    image: { data: sheet, width: w * parts.length, height: h }, frame: [w, h], frames: parts.length,
+    grid: {
+      pitch: grid.pitch, canvas: [canvas.width, canvas.height], colors: palette,
+      ...(grid.pitch !== 1 && { sure: Math.round(grid.sure * 10) / 10, clear: grid.clear, faint: grid.clear && grid.sure < FAINT }),
+      ...(other && { found: size(found.pitch) }),
+      ...(apart.length && { own: { sprites: apart.length, from: size(Math.min(...apart)), to: size(Math.max(...apart)) } })
+    }
   };
 }

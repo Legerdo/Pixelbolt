@@ -208,7 +208,7 @@ export function sceneViewAction(document, { time = 0, lit = true, density = fals
 }
 
 // Imports a PNG buffer as an ordinary recipe or (with cutout) an editable pose source + compiled recipe.
-export function importAction(bytes, { name, file, atlas, frame, padding, frames, cutout, pixelize, colors, pitch, align, framePath = 'frame' } = {}) {
+export function importAction(bytes, { name, file, atlas, frame, padding, frames, cutout, pixelize, colors, pitch, align, names, framePath = 'frame' } = {}) {
   const readPNG = cutout === undefined ? importPNG : importCutoutPNG;
   const resolvedName = name ?? (file ? nameFromFile(file) : undefined);
   return readPNG(bytes, {
@@ -221,6 +221,7 @@ export function importAction(bytes, { name, file, atlas, frame, padding, frames,
     ...(colors !== undefined && { colors }),
     ...(pitch !== undefined && { pitch }),
     ...(align !== undefined && { align }),
+    ...(names !== undefined && { names }),
     ...(cutout !== undefined && { cutout })
   });
 }

@@ -587,7 +587,7 @@ function optionFragments(page, line) {
     else if (span.startsWith('--normal ')) kind = 'normal';
     else if (/^--(?:expect|columns|gif-scale) /.test(span)) kind = 'render';
     else if (/^--(?:only|keep) /.test(span)) kind = 'build';
-    else if (/^--(?:pitch|align) /.test(span) || span === '--frames N' && line.includes('pixelize')) kind = 'pixelize';
+    else if (/^--(?:pitch|align|names|colors) \S/.test(span) || span === '--frames N' && line.includes('pixelize')) kind = 'pixelize';
     else if (/^--(?:frame|atlas|name) /.test(span) || span === '--frames N' && /(PNG|import|sheet takes)/.test(line)) kind = 'import';
     else if (/^--(?:loops|seconds|fit) /.test(span) || span === '--offset x,y' || (page === 'README.md' && span === '--step 2')) kind = 'sequence';
     else if (span.startsWith('--port ')) kind = 'preview';
@@ -1870,6 +1870,7 @@ async function runOptionExample(item, cwd) {
     if (flags.includes('--frames')) argv.push('--frame', '24x24');
   } else if (kind === 'pixelize') {
     await writeFile(inside(cwd, 'sheet.png'), await enlargedSheet());
+    await write('palette.json', { palette: { a: '#1f5fa8', b: '#4aa3df', c: '#ffffff' } });
     argv = ['import', 'sheet.png', '--pixelize', '--out', 'sprite.json'];
     if (!flags.length) {
       const reply = call(argv);

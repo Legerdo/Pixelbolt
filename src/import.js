@@ -262,20 +262,26 @@ function nativeHeadings(atlas, frames, animations) {
 // `pixelize` (with its `colors` and `pitch`) is the one lossy way in, for pixel art enlarged or generated at many
 // screen pixels to an art pixel: src/pixelize.js finds the grid, the palette and the sprites, and they import as the
 // frames of an ordinary sheet. It finds the frames itself, so `frames` is then how many sprites the sheet holds.
-// What to check after a pixelized import: the frames it found, a grid it was not sure of, and what a given pitch
-// did to a picture that has another grid or none.
+// `colors` is then the most colours to keep or the colours themselves, and `names` names the frames it finds.
+// What to check after a pixelized import: the frames it found, a grid it was not sure of, what a given pitch did to
+// a picture that has another grid or none, and the sprites that turned out to be drawn at a pixel size of their own.
 function pixelizeNotes({ grid, frames, frame }) {
-  const { pitch, canvas, colors } = grid, size = Math.round(pitch * 1000) / 1000;
+  const { pitch, canvas, colors, own } = grid, size = Math.round(pitch * 1000) / 1000;
   return [
-    `pixelize: ${size} pixels to an art pixel, a ${canvas[0]}×${canvas[1]} canvas; ${frames} frame${frames === 1 ? '' : 's'} of ${frame[0]}×${frame[1]}; ${colors.found} colours made ${colors.kept}. Look at the frames (inspect) before building on them`,
+    `pixelize: ${size} pixels to an art pixel, a ${canvas[0]}×${canvas[1]} canvas; ${frames} frame${frames === 1 ? '' : 's'} of ${frame[0]}×${frame[1]}; ${colors.found} colours made ${colors.kept}${colors.given ? ` of the ${colors.given} given${colors.spare.length ? ` (nothing in the picture is nearest to ${colors.spare.slice(0, 4).join(', ')}${colors.spare.length > 4 ? ` and ${colors.spare.length - 4} more` : ''})` : ''}` : ''}. Look at the frames (inspect) before building on them`,
+    ...(own ? [`${own.sprites} of the ${frames} sprites ${own.sprites === 1 ? 'is' : 'are'} drawn on a pixel grid of ${own.sprites === 1 ? 'its' : 'their'} own (${own.from === own.to ? own.from : `${own.from} to ${own.to}`} pixels to an art pixel) and read on it, so sprites the picture shows at one size can come out at slightly different ones`] : []),
     ...(grid.found ? [`the picture has a clear pixel grid at ${grid.found} pixels to an art pixel: leave pitch out to use it`]
       : grid.clear === false ? ['the picture has no pixel grid at this pitch, so each art pixel is the middle colour of its cell: expect softer, less even pixels than drawn pixel art, and try a pitch a little either side if lines double or break']
         : grid.faint ? ['the grid is faint (soft or uneven pixels in the picture): compare the frames with the picture, and give pitch if pixels look doubled or smeared'] : [])
   ];
 }
 
-export function importPNG(bytes, { name = 'imported', atlas, frame, padding, frames: count, pixelize: reduce, colors: limit, pitch, align } = {}) {
+export function importPNG(bytes, { name = 'imported', atlas, frame, padding, frames: count, pixelize: reduce, colors: limit, pitch, align, names: called } = {}) {
   const source = decodePNG(bytes);
+  if (called !== undefined) {
+    if (atlas !== undefined) fail('names: an atlas already names its frames');
+    if (!Array.isArray(called) || !called.length || called.some(value => typeof value !== 'string')) fail('names: expected a name for each frame, in reading order');
+  }
   if (reduce !== undefined && typeof reduce !== 'boolean') fail('pixelize: expected true or false');
   let image = source, pixelized;
   if (!reduce) for (const [key, value] of [['colors', limit], ['pitch', pitch], ['align', align]]) { if (value !== undefined) fail(`${key}: goes with pixelize, which turns enlarged pixel art into true pixels`); }
@@ -299,6 +305,12 @@ export function importPNG(bytes, { name = 'imported', atlas, frame, padding, fra
     return [entry.filename, entry];
   }) : atlas?.frames ? Object.entries(atlas.frames) : [['idle', { frame: { x: 0, y: 0, w: image.width, h: image.height }, duration: 100 }]];
   if (!entries.length || entries.length > 256) fail('expected 1–256 atlas frames');
+  if (called !== undefined) {
+    if (called.length !== entries.length) fail(`names: expected ${entries.length} name${entries.length === 1 ? '' : 's'}, one for each frame in reading order, and got ${called.length}`);
+    const taken = importNames(called), odd = called.findIndex((value, i) => taken[i] !== value);
+    if (odd >= 0) fail(`names[${odd}]: expected a name of its own that starts with a letter and holds letters, digits, - or _, at most 64; "${called[odd]}" would have to become "${taken[odd]}"`);
+    entries.forEach((entry, i) => { entry[0] = called[i]; });
+  }
   const first = entries[0][1]?.frame, width = first?.w, height = first?.h, names = importNames(entries.map(([frameName]) => frameName)), renamed = new Map();
   entries.forEach(([frameName], i) => { if (!renamed.has(frameName)) renamed.set(frameName, names[i]); });
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) fail('atlas frames need a whole-number width and height');
