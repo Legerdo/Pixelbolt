@@ -118,7 +118,7 @@ test('sprites, +name and -name choose what follows the theme', async () => {
   const { recipe: made, recolored } = recolorRecipe(recipe, source, 'arcane -G');
   assert.equal(made.palette.G, recipe.palette.G);
   assert.ok(!recolored.changed.split(' ').includes('G'));
-  assert.match(recolorRecipe(recipe, source, 'arcane').recolored.hint, /^Kept as drawn: the colours only rock, ice use\. "arcane sprites" recolours what is drawn too, and "arcane \+rock" that one alone\. Left grey: z j\. "arcane greys" tints them too, and "arcane \+z" one alone\.$/);
+  assert.match(recolorRecipe(recipe, source, 'arcane').recolored.hint, /^Kept as drawn: the colours only rock, ice use\. "arcane sprites" recolours what is drawn too, and "arcane \+rock" that one alone\.$/);
   throwsAt(() => recolorRecipe(recipe, source, 'arcane +gem', '--recolor'), '--recolor', /\+gem names no palette key and nothing drawn: this effect's palette keys are K R r q .* and it draws rock, ice$/);
   throwsAt(() => recolorRecipe(recipe, source, 'arcane -gem'), 'recolor', /-gem names no palette key and nothing drawn/);
 });
@@ -167,6 +167,16 @@ test('greys stay grey, the reply names them, and "greys" or +key gives them the 
   assert.deepEqual(['s', 'g', 'l', 'k'].map(key => tinted.recipe.palette[key]), ['#714288', '#a16cb3', '#cc9fd4', '#4a275f']);
   assert.deepEqual(rgb(one.recipe.palette.l), rgb(tinted.recipe.palette.l));
   assert.deepEqual(rgb(one.recipe.palette.s), rgb(recipe.palette.s));
+  // The reply lists the greys the word would tint, and no other: white, black and a colour with no alpha have no
+  // cast to take, and most presets have one of them.
+  const lists = { 'coin-sparkle': [undefined, 'W'], 'electric-arc': [undefined, 'W z'], 'forest-waterfall': [undefined, 'W N'], 'campfire-stones': ['s S', 'z'] };
+  for (const [name, [expected, plainly]] of Object.entries(lists)) {
+    const made = await preset(name), asked = recolorRecipe(made.recipe, made.source, 'frost'), all = recolorRecipe(made.recipe, made.source, 'frost greys');
+    assert.equal(asked.recolored.grey, expected, name);
+    assert.equal(all.recolored.grey, undefined, name);
+    for (const key of expected?.split(' ') ?? []) assert.notEqual(all.recipe.palette[key], made.recipe.palette[key], `${name}.${key}`);
+    for (const key of plainly.split(' ')) assert.equal(all.recipe.palette[key], made.recipe.palette[key], `${name}.${key}`);
+  }
   // A coloured key is as it was without the word, and a tint goes no further than the theme's colour.
   for (const key of ['r', 'o', 'y']) assert.equal(tinted.recipe.palette[key], plain.recipe.palette[key], key);
   assert.deepEqual(recolorColor([128, 128, 128, 200], readRecolor('frost').stops), [128, 128, 128, 200]);
@@ -182,14 +192,19 @@ test('only effects take a theme, and a recolour that changes nothing says so', a
   const grey = { format: 'pixelforge-wave', version: 1, name: 'probe', width: 8, height: 4, palette: { a: '#fff', b: '#888', z: 'transparent' }, effects: { loop: { frames: 16, duration: 60,
     sources: [{ kind: 'directional', at: [0, 0], angle: 0, wavelength: 8, amplitude: 0.4, cycles: 1 }], look: { colors: ['a'], thresholds: [0.15], negative: ['b'] } } } };
   const made = compileAction(grey, { recolor: 'fire', call: 'cli' });
-  const hint = 'Left grey: a b. "fire greys" tints them too, and "fire +a" one alone.';
-  assert.deepEqual(made.recolored, { theme: 'fire', changed: '', grey: 'a b', hint });
+  const hint = 'Left grey: b. "fire greys" tints them too, and "fire +b" one alone.';
+  assert.deepEqual(made.recolored, { theme: 'fire', changed: '', grey: 'b', hint });
   assert.deepEqual(made.warnings, [`--recolor: no colour changed. ${hint}`]);
   // Asked to, greys take the theme's cast (white is white in every theme), and a theme the colours already are
   // changes nothing.
   assert.deepEqual([compileAction(grey, { recolor: 'fire greys' }).recolored, compileAction(grey, { recolor: 'fire greys' }).warnings], [{ theme: 'fire', changed: 'b' }, []]);
   const fiery = { ...grey, palette: { ...grey.palette, a: RECOLOR_THEMES.fire.at(-1), b: RECOLOR_THEMES.fire[0] } };
   assert.deepEqual(compileAction(fiery, { recolor: 'fire' }).warnings, ['recolor: no colour changed. Its colours are the theme\'s already.']);
+  const blank = { ...grey, palette: { a: '#fff', b: '#000', z: '#00000000' } };
+  assert.deepEqual(compileAction(blank, { recolor: 'fire greys' }).warnings, ['recolor: no colour changed. It has only the white and black every theme keeps.']);
+  // A shipped fire in fire: the reason first, then what else the request could take.
+  const blast = await preset('explosion');
+  assert.equal(recolorRecipe(blast.recipe, blast.source, 'fire', '--recolor').warning, '--recolor: no colour changed. Its colours are the theme\'s already. Left grey: s S k. "fire greys" tints them too, and "fire +s" one alone.');
   assert.equal(compileAction(grey, {}).recolored, undefined);
   // With size and frames, the theme is on the recipe those shape.
   const torch = await preset('wall-torch'), small = compileAction(torch.source, { recolor: 'frost', frames: 8, size: '48x64' });

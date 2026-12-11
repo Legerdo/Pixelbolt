@@ -238,14 +238,19 @@ export function recolorRecipe(recipe, source, request, path = 'recolor') {
     else fail(path, `-${name} names no palette key and nothing drawn: ${choices()}`);
   }
   // A grey has no hue to change and stays (smoke is smoke in any element), unless the request says greys, or names
-  // its key with +: then it is tinted, half way to the theme's colour of its own brightness.
+  // its key with +: then it is tinted, half way to the theme's colour of its own brightness. `grey` lists the keys
+  // that word would tint: white, black and a colour with no alpha have no cast to take, in any theme. `same` counts
+  // the colours that are the theme's as they stand.
   const changed = [], grey = [], next = {};
+  let same = 0;
   for (const [key, value] of Object.entries(palette)) {
     next[key] = value;
     if (kept.has(key) || typeof value !== 'string' || value === 'transparent') continue;
-    const from = parseColor(value, {}, `palette.${key}`), tint = plan.greys || plan.add.includes(key), to = recolorColor(from, plan.stops, tint);
-    if (to.some((channel, i) => channel !== from[i])) { next[key] = toHex(to); changed.push(key); }
-    else if (!tint && !pull(from)) grey.push(key);
+    const from = parseColor(value, {}, `palette.${key}`), tint = plan.greys || plan.add.includes(key);
+    const moved = to => to.some((channel, i) => channel !== from[i]), to = recolorColor(from, plan.stops, tint);
+    if (moved(to)) { next[key] = toHex(to); changed.push(key); }
+    else if (!tint && from[3] && moved(recolorColor(from, plan.stops, true))) grey.push(key);
+    else if (pull(from)) same++;
   }
   // A colour given by value has no key to keep it by, so it follows the theme.
   let values = 0;
@@ -271,7 +276,8 @@ export function recolorRecipe(recipe, source, request, path = 'recolor') {
     ...(grey.length && { grey: grey.join(' ') }),
     ...(hints.length && { hint: hints.join(' ') })
   };
-  // Asked for and nothing to show for it: say so, with the way on.
-  const unchanged = changed.length || values ? undefined : `${path}: no colour changed. ${recolored.hint ?? 'Its colours are the theme\'s already.'}`;
+  // Asked for and nothing to show for it: say so, with why and the way on.
+  const why = same ? 'Its colours are the theme\'s already.' : hints.length ? undefined : 'It has only the white and black every theme keeps.';
+  const unchanged = changed.length || values ? undefined : [`${path}: no colour changed.`, why, ...hints].filter(Boolean).join(' ');
   return { recipe: { ...recipe, palette: next, ...(values && { frames }) }, recolored, ...(unchanged && { warning: unchanged }) };
 }
