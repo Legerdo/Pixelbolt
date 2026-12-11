@@ -2,7 +2,7 @@
 // video's size. Editors read these directly and keep the alpha; nothing here encodes video. Timing is exact integer
 // arithmetic on the frame rate as a fraction, so 29.97 means 30000/1001 and a sequence is the same on every machine.
 // Separate powder poses own their encoded bytes, including when consecutive poses draw the same pixels.
-import { parseColor, fillColor, fail, stillsHaveNoAnimation } from './core.js';
+import { optionColor, fillColor, fail, stillsHaveNoAnimation } from './core.js';
 import { renderScene, SCENE_SIDE, SCENE_AREA } from './scene.js';
 import { bodiesFrames } from './bodies.js';
 import { powderFrames } from './powder.js';
@@ -143,7 +143,7 @@ function build(name, sourceWidth, sourceHeight, count, imageAt, options, describ
   const fps = options.rate, place = placeSprite(sourceWidth, sourceHeight, options);
   let background = options.background === undefined ? options.matte ?? null : null;
   if (options.background !== undefined && options.background !== 'transparent') {
-    background = parseColor(options.background, options.palette ?? {}, 'sequence.background');
+    background = optionColor(options.background, options.palette ?? {}, 'sequence.background');
     if (background[3] !== 255) fail('sequence.background', 'must be an opaque colour; omit it to keep the alpha');
   }
   const digits = Math.max(4, String(count).length), pattern = `${name}_%0${digits}d.png`, files = new Map(), encoded = new Map();

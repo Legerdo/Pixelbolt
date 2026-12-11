@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { renderProject, buildAtlas, parseColor, scalePixels, analyzeProject, inspectProject } from '../src/core.js';
+import { renderProject, buildAtlas, parseColor, optionColor, scalePixels, analyzeProject, inspectProject } from '../src/core.js';
 
 const make = (ops = [], extra = {}) => ({ version: 1, name: 'test', width: 4, height: 4, palette: { r: '#f00', b: '#00f', g: '#0f0' }, frames: [{ name: 'a', ops }], ...extra });
 const pixel = (frame, x, y, width = 4) => [...frame.data.slice((y * width + x) * 4, (y * width + x) * 4 + 4)];
@@ -11,6 +11,21 @@ test('hex shorthand, alpha and named colors', () => {
   assert.deepEqual(parseColor('blue', { blue: '#11223344' }), [17, 34, 51, 68]);
   assert.deepEqual(parseColor('transparent'), [0, 0, 0, 0]);
   assert.throws(() => parseColor('missing'), /unknown color/);
+});
+// Three of eight agents in a trial gave a shell --background 202030: a shell reads # as a comment, so they left it out.
+test('a colour given as an option may leave out its #, where it is no palette name', () => {
+  assert.deepEqual(optionColor('202030'), [32, 32, 48, 255]);
+  assert.deepEqual(optionColor('2A2a2a80'), [42, 42, 42, 128]);
+  assert.deepEqual(optionColor('#202030'), parseColor('#202030'));
+  // A palette name comes first, whatever it spells.
+  assert.deepEqual(optionColor('facade', { facade: '#ff0000' }), [255, 0, 0, 255]);
+  assert.deepEqual(optionColor('facade'), [250, 202, 222, 255]);
+  for (const value of ['fff', '2a2a', 'zzzzzz', '2020300', 'toString']) assert.throws(() => optionColor(value, {}, 'gif.background'), { path: 'gif.background', message: /unknown color/ });
+  // An inspection's background is such an option; a recipe's own colours keep their #.
+  const project = renderProject(make([{ op: 'pixel', color: 'r' }]));
+  assert.deepEqual(inspectProject(project, { background: '202030' }).sheet.data, inspectProject(project, { background: '#202030' }).sheet.data);
+  assert.throws(() => parseColor('202030'), /unknown color/);
+  assert.throws(() => renderProject(make([{ op: 'pixel', color: '202030' }])), /unknown color "202030"/);
 });
 test('grid dots skip existing pixels, with exact palette colors', () => {
   const { frames: [f] } = renderProject(make([{ op: 'rect', w: 4, h: 4, color: 'b' }, { op: 'grid', rows: ['r.', '.g'] }]));

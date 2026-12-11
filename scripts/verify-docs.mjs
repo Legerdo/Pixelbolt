@@ -114,7 +114,7 @@ function readmeValidation(line) {
 function remainingCli(page, text, found) {
   const commands = /^(?:autotile|build|compile|gif|gif-frames|help|import|init|inspect|mcp|overlay|patch|presets|preview|render|scene|schema|sequence|share|skill|still|validate)(?:\s|$)/;
   const attachments = [
-    [/^render --(?:scale \d+|columns \d+ --expect .+|expect '.+'|gif)$/, 'sample-for-options.json', '--out rendered'],
+    [/^render --(?:scale \d+|columns \d+ --expect .+|expect '.+'|gif|name \w+)$/, 'sample-for-options.json', '--out rendered'],
     [/^compile --(?:expand|metadata \S+)$/, 'examples/hero.poses.json', ''],
     [/^compile --frames \d+$/, 'examples/campfire.fluid.json', '--out compiled.json'],
     [/^compile --slices$/, 'examples/copper-rally.stack.json', '--out compiled.json'],
@@ -1232,6 +1232,12 @@ async function executeCommand(page, item, cwd, argv, script) {
       return reply;
     }
     await checkReply(argv, reply, cwd, item.command);
+    if (argv[0] === 'render' && argv.includes('--name')) {
+      // The export takes the name: its sheet, and the atlas that names the sheet.
+      const folder = inside(cwd, atFlag(argv, '--out')), name = atFlag(argv, '--name');
+      await checkOutput(inside(folder, name + '.png'));
+      assert.equal((await jsonFile(path.join(folder, name + '.atlas.json'))).meta.image, name + '.png', item.command);
+    }
     if (page === 'docs/agent-craft.md' && argv[0] === 'scene' && argv.includes('--out')) {
       const folder = inside(cwd, atFlag(argv, '--out'));
       const godot = await readFile(path.join(folder, 'scene.tscn'), 'utf8');

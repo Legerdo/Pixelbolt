@@ -1,5 +1,5 @@
 // Advisory motion measurements at displayed-frame onsets. Never changes the artwork.
-import { PixelError, parseColor, fillColor, stillsHaveNoAnimation } from './core.js';
+import { PixelError, optionColor, fillColor, stillsHaveNoAnimation } from './core.js';
 import { inspectCutoutWalk } from './cutout-review.js';
 import { angleDelta } from './pose-geometry.js';
 import { sinDeg, cosDeg, traceLine } from './craft.js';
@@ -464,7 +464,7 @@ function motionStrip(project, entries, motion, requestedScale, background, metad
     ?? fail('image', `motion strip exceeds 4,194,304 pixels: one ${w}×${h} frame takes ${w + 8}×${h + 8} with its border; review the motion of an animation (frames up to 1024 a side always fit), or inspect a region of this frame instead`);
   const { columns, timingHeight, magnification, arcsWidth, key, lanes, panel: panelWidth, width, height } = layout, arcs = magnification > 0, trajectory = lanes > 0;
   const actualScale = Math.max(1, Math.min(requestedScale, Math.floor(Math.sqrt(STRIP_PIXELS / (width * height)))));
-  const data = new Uint8ClampedArray(width * height * 4), bg = parseColor(background ?? '#18212b', project.palette, 'motion.background');
+  const data = new Uint8ClampedArray(width * height * 4), bg = optionColor(background ?? '#18212b', project.palette, 'motion.background');
   fillColor(data, bg);
   const pixel = (x, y, color) => { if (x >= 0 && y >= 0 && x < width && y < height) data.set(color, (y * width + x) * 4); };
   const draw = (entry, x, y) => {

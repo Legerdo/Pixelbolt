@@ -180,6 +180,12 @@ export function parseColor(value, palette = {}, path = 'color') {
   return [hex >>> 24, hex >>> 16 & 255, hex >>> 8 & 255, hex & 255];
 }
 
+// A colour given as an option, not written in a document. A shell reads # as a comment, so the six or eight hex digits
+// of a colour may come without it, where they are no palette name.
+export function optionColor(value, palette = {}, path = 'color') {
+  return parseColor(typeof value === 'string' && /^(?:[\da-f]{6}|[\da-f]{8})$/i.test(value) && !own(palette, value) ? `#${value}` : value, palette, path);
+}
+
 // Moves an exact colour (a pixel id) along the ramp that lists it, clamped at the ramp's ends: shift(id, -1) is one
 // step darker. Ramps are lists of palette keys; a colour shared by keys in two ramps follows the first. Returns null
 // for colours on no ramp.

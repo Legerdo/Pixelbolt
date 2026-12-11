@@ -1,7 +1,7 @@
 // Browser-compatible GIF89a export for sharing an animation where APNG or CSS scaling is not an option. Colours are
 // exact: nothing is quantized or dithered, so a frame that needs more than 256 colours is refused rather than
 // approximated. GIF has no partial transparency and times frames in 10 ms steps; both conversions are reported.
-import { PixelError, parseColor, stillsHaveNoAnimation, largestScale } from './core.js';
+import { PixelError, optionColor, stillsHaveNoAnimation, largestScale } from './core.js';
 
 const MAX_PIXELS = 67108864;
 // Integer arithmetic only, so table sizes never depend on an engine's logarithm.
@@ -47,9 +47,9 @@ function compress(indices, minimum, state) {
 // name in `palette`, that must be opaque. With no palette (a scene's or a frame folder's GIF) only hex is offered.
 export function gifBackground(value, palette = {}) {
   if (value === undefined || value === 'transparent') return null;
-  // parseColor with no palette reads only hex, so its refusal's palette names would point at nothing.
+  // With no palette only hex is read, so the refusal's palette names would point at nothing.
   let color;
-  try { color = parseColor(value, palette, 'gif.background'); } catch (error) { if (Object.keys(palette).length) throw error; throw new PixelError('gif.background', `expected a hex colour such as #14213d, not ${JSON.stringify(value)}`); }
+  try { color = optionColor(value, palette, 'gif.background'); } catch (error) { if (Object.keys(palette).length) throw error; throw new PixelError('gif.background', `expected a hex colour such as #14213d, not ${JSON.stringify(value)}`); }
   if (color[3] !== 255) throw new PixelError('gif.background', 'must be an opaque colour; omit it to keep 1-bit transparency');
   return color;
 }

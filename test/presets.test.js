@@ -76,6 +76,9 @@ test('a search finds what its words mean, and a colour beside them is how to com
   assert.deepEqual([names('shockwave'), names('comet'), names('barrier'), names('tornado'), names('candle'), names('thunder')],
     [['frost-nova', 'dust-wave', 'fluid-blast', 'quarry-blast'], ['meteor'], ['shield'], ['vortex', 'magic-swirl'], ['torch', 'wall-torch'], ['lightning', 'lightning-pond', 'lightning-spells', 'lightning-strike', 'electric-arc']]);
   assert.deepEqual(names('ring'), ['ring-escape', 'frost-nova', 'shield', 'healing-circle']);
+  // A ground zone is what the spell sets call an area: the set of that element, and the animation in it.
+  assert.deepEqual([names('poison zone'), find('poison zone').animations], [['poison-spells'], 'Animations by that name: area in poison-spells. "animation": "<name>" on the compile (--animation <name>) keeps one alone.']);
+  assert.ok(names('zone').includes('healing-circle') && names('aoe').includes('fire-spells') && names('hazard').length === names('zone').length);
   // Such a word is in a name only whole: light is not lightning, wind no windmill or window, and ash no splash.
   assert.deepEqual([names('light'), names('wind'), names('ash')], [['wall-torch', 'campfire-stones', 'lantern', 'teleport-in'], ['vortex', 'dust-wave', 'effects', 'flag'], ['quarry-blast']]);
   // A word that says nothing of which preset is left out: "level up" is no chimney smoke curling up.

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { renderProject, PixelError } from '../src/core.js';
-import { compileAction } from '../src/actions.js';
+import { compileAction, renderAction } from '../src/actions.js';
 import { findPreset, loadPreset, presetEntries } from '../src/presets.js';
 import { build } from '../src/build.js';
 
@@ -79,6 +79,48 @@ test('compile --name names every file a render writes', async t => {
     assert.equal(refused.status, 1);
     assert.match(JSON.parse(refused.stderr).error, pattern);
   }
+});
+
+// Asked for land_dust_sheet.png with land_dust_sheet.json beside it, all 13 agents in two rounds of trials rendered the
+// recipe under its own name and renamed the files by hand. Nine edited the atlas's image to match; four delivered an
+// atlas that named a PNG no longer there. A render had no name to take.
+test('render --name names the export\'s own files, and frames and animations keep theirs', async t => {
+  const dir = await temp(t);
+  const drawn = { version: 1, name: 'lava-bubble', width: 4, height: 4, palette: { r: '#d6402b', y: '#ffd34d' },
+    frames: [
+      { name: 'f00', ops: [{ op: 'pixel', x: 1, y: 1, color: 'r' }] },
+      { name: 'lava-bubble-rise', from: 'f00', ops: [{ op: 'pixel', x: 2, y: 1, color: 'y' }] },
+      { name: 'pop', ops: [{ op: 'copy', from: 'lava-bubble-rise' }] }
+    ],
+    animations: { 'lava-bubble': { frames: ['f00', 'lava-bubble-rise', 'pop'], loop: false } } };
+  await writeFile(path.join(dir, 'lava.json'), JSON.stringify(drawn));
+  const plain = cli(dir, 'render', 'lava.json', '--out', 'plain', '--gif'), named = cli(dir, 'render', 'lava.json', '--out', 'named', '--name', 'lava_bubble_sheet', '--gif');
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.equal(named.status, 0, named.stderr);
+  assert.equal(JSON.parse(named.stdout).name, 'lava_bubble_sheet');
+  const listed = async folder => (await readdir(path.join(dir, folder), { recursive: true })).map(file => file.replaceAll('\\', '/')).sort();
+  const files = await listed('named');
+  // What was named for the recipe takes the name; a frame or an animation keeps its own, even one that starts like it.
+  for (const file of ['lava_bubble_sheet.png', 'lava_bubble_sheet.atlas.json', 'lava_bubble_sheet.tres', 'gifs/lava-bubble.gif', 'frames/f00.png', 'frames/lava-bubble-rise.png', 'frames/pop.png']) assert.ok(files.includes(file), `${file} of ${files.join(', ')}`);
+  assert.deepEqual(files, (await listed('plain')).map(file => (file.includes('/') ? file : file.replace(/^lava-bubble(?=\.)/, 'lava_bubble_sheet'))).sort());
+  // The atlas names its sheet, and is otherwise the one the recipe's own name gives; the sheet has the same bytes.
+  const atlas = async (folder, name) => JSON.parse(await readFile(path.join(dir, folder, `${name}.atlas.json`), 'utf8'));
+  const mine = await atlas('named', 'lava_bubble_sheet'), theirs = await atlas('plain', 'lava-bubble');
+  assert.deepEqual([mine.meta.image, theirs.meta.image, Object.keys(mine.frames)], ['lava_bubble_sheet.png', 'lava-bubble.png', ['f00', 'lava-bubble-rise', 'pop']]);
+  assert.deepEqual({ ...mine, meta: { ...mine.meta, image: theirs.meta.image } }, theirs);
+  assert.deepEqual(await readFile(path.join(dir, 'named', 'lava_bubble_sheet.png')), await readFile(path.join(dir, 'plain', 'lava-bubble.png')));
+  // A compiled effect keeps the animation and the frames its compiler named, which compile --name is for.
+  const nova = (await renderAction(await compiled('frost-nova'), { name: 'nova_sheet', call: 'cli' })).bundle;
+  assert.equal(nova.project.name, 'nova_sheet');
+  for (const file of ['nova_sheet.png', 'nova_sheet.atlas.json', 'animations/frost-nova.png', 'frames/frost-nova-0.png']) assert.ok(nova.files.has(file), file);
+  assert.deepEqual([...nova.files.keys()].filter(file => /^frost-nova\b/.test(file)), []);
+  // A name that is none is refused as the option, and a recipe that is none as it is without the option.
+  await writeFile(path.join(dir, 'bad.json'), JSON.stringify({ ...drawn, frames: [null, { name: 7, ops: 'x', layers: [1] }], animations: [] }));
+  const refusal = (...args) => { const refused = cli(dir, 'render', ...args); assert.equal(refused.status, 1); return JSON.parse(refused.stderr).error; };
+  assert.match(refusal('lava.json', '--out', 'no', '--name', 'lava bubble'), /^--name: use 1–64 letters, digits, underscores or hyphens, starting with a letter/);
+  assert.match(refusal('bad.json', '--out', 'no'), /^project\.\w+(\[0\])?: expected an object/);
+  assert.equal(refusal('bad.json', '--out', 'no', '--name', 'fine'), refusal('bad.json', '--out', 'no'));
+  await assert.rejects(renderAction(drawn, { name: '9lives' }), error => error instanceof PixelError && error.path === 'name');
 });
 
 test('a build entry compiles under a name, and its bundle is named for it', async t => {

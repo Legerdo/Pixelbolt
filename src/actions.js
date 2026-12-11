@@ -162,7 +162,10 @@ export function inspectAction(recipe, { layers, walks = false, poseSheet, motion
 
 // Prepares an export bundle, optional normal pass, optional GIFs (checking the 64 MP per-render GIF budget
 // before encoding any), optional contact-sheet view and delivery check — all in memory before writing files.
-export async function renderAction(sourceRecipe, { scale, columns, normal: normalDocument, animation, gif, gifScalePath, expect: rawExpect, call = 'mcp', checkStillsAnimation = false, previewView = false, reportGrid = false } = {}) {
+export async function renderAction(givenRecipe, { scale, columns, name, normal: normalDocument, animation, gif, gifScalePath, expect: rawExpect, call = 'mcp', checkStillsAnimation = false, previewView = false, reportGrid = false } = {}) {
+  // name: the export's own files under another name than the recipe's, so the sheet is <name>.png and its atlas says
+  // so. Frames and animations keep their names: a game plays them by those, whatever the sheet's file is called.
+  const sourceRecipe = name !== undefined && isObject(givenRecipe) ? { ...givenRecipe, name: portableName(name, optionName(call, 'name')) } : givenRecipe;
   const expect = rawExpect === undefined ? undefined : readExpect(rawExpect, sourceRecipe);
   if (columns !== undefined && sourceRecipe?.sheet?.trim === true) {
     refuse(call, 'columns', `${optionName(call, 'columns')} lays the sheet out as a grid, and this recipe's sheet.trim packs each frame by its visible bounds, which ignores columns; ${call === 'cli' ? 'set sheet.trim to false in the input recipe' : 'pixel_patch {"set": "sheet.trim", "value": false}'} first`);

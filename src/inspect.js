@@ -4,7 +4,7 @@ import { idsOf, cleanupIds } from './craft.js';
 import { layoutText, FONT_HEIGHT, hasGlyph } from './font.js';
 import {
   PixelError, fail, own, object, integer, boolean, list, name,
-  parseColor, fillColor, blend, BlendOrigins, frameColours, grouped, PNG_PIXELS,
+  parseColor, optionColor, fillColor, blend, BlendOrigins, frameColours, grouped, PNG_PIXELS,
   stillsHaveNoAnimation, scalePixels, readGuides, drawGuides, toHex
 } from './recipe.js';
 
@@ -691,7 +691,7 @@ export function inspectProject(project, options = {}, { sheets = 1, share, measu
   }
   const grid = boolean(options.grid ?? false, 'inspect.grid');
   const scale = options.scale === undefined ? undefined : integer(options.scale, 'inspect.scale', 1, 16);
-  const background = (options.background ?? 'checker') === 'checker' ? null : parseColor(options.background, project.palette, 'inspect.background');
+  const background = (options.background ?? 'checker') === 'checker' ? null : optionColor(options.background, project.palette, 'inspect.background');
   const native = boolean(options.native ?? false, 'inspect.native'), diagnostics = boolean(options.diagnostics ?? false, 'inspect.diagnostics');
   const total = cells.length, methods = [];
   let positions = cells.map((_, i) => i);

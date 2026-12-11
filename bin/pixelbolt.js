@@ -40,7 +40,7 @@ const HELP = `Pixelbolt — text to pixels, without dependencies
                                            See every frame; writes only --out
   pixelbolt patch <file.json|-> --changes <changes.json|-> [--out new.json] [--image diff.png]
                                            Preview edits; writes only --out and --image
-  pixelbolt render <file.json|-> --out dir [--scale 1-16] [--columns n] [--look] [--gif | --gif-scale 1-16]
+  pixelbolt render <file.json|-> --out dir [--scale 1-16] [--columns n] [--look] [--gif | --gif-scale 1-16] [--name hero_sheet]
                     [--normal <file>]      Export a complete asset bundle. --scale enlarges every exported pixel that
                                            many times (the recipe's sheet.scale, for this export; the largest depends
                                            on frame size and count); --columns n lays the sheet out n frames across,
@@ -51,8 +51,8 @@ const HELP = `Pixelbolt — text to pixels, without dependencies
                                            frames' own size or --gif-scale times it; --normal a normal recipe or a
                                            pixelforge-normals source of this recipe, exported beside the sheet with a
                                            Godot CanvasTexture that lights it
-                                           --expect '{"width":32,"height":32,"frames":8}' (or a .json file) checks it
-                                           against the request; --animation <name> checks only that animation
+                                           --expect '{"width":32,"height":32,"frames":8}' (or a .json file) checks it against the request;
+                                           --animation <name> checks only that animation; --name <name> names the sheet and its atlas
   pixelbolt share <file.json|->           Print a playground link for the resolved source recipe
   pixelbolt gif <file.json|-> --out anim.gif [--animation name] [--scale 1-16] [--background color]
                                            Share one animation as a GIF; writes only --out
@@ -199,6 +199,8 @@ A cleanup change ({"cleanup": "frames[run-2]", "value": {"corners": true, "stray
 proposed fixes for doubled corners and stray pixels. Use inspect --diagnostics to count both per frame.
 GIF keeps up to 256 exact colours per frame with 1-bit transparency and 10 ms timing steps. Use gif --background
 to blend onto a colour. The notes list what changed. Default scale: 1, the frames' own size.
+--background takes a palette name or a hex colour. A shell reads # as a comment, so quote it or leave it out: six
+or eight hex digits that are no palette name are read as the colour (--background 17191d).
 gif-frames reads the folder's numbered PNGs in number order, one GIF frame each, by the same rules; frames whose
 colours differ get colour tables of their own. --loops is the number of plays (0, the default, loops for ever).
 still writes the first frame unless --frame names one exactly, with the bytes render writes to frames/<frame>.png.
@@ -230,7 +232,7 @@ const OPTIONS = {
   validate: ['fps'],
   inspect: ['pin', 'rotate', 'pose-sheet', 'frames', 'animation', 'region', 'grid', 'scale', 'background', 'out', 'force', 'view', 'native', 'diagnostics', 'full', 'max-cells', 'step', 'offset', 'every', 'layers', 'reference', 'beside', 'palette', 'guides', 'motion', 'speed', 'ground', 'metadata', 'track', 'stack', 'under'],
   patch: ['changes', 'out', 'image', 'force'],
-  render: ['out', 'force', 'expect', 'animation', 'list-files', 'embed-recipe', 'gif', 'gif-scale', 'look', 'scale', 'columns', 'normal'],
+  render: ['out', 'force', 'expect', 'animation', 'list-files', 'embed-recipe', 'gif', 'gif-scale', 'look', 'scale', 'columns', 'normal', 'name'],
   gif: ['out', 'animation', 'scale', 'background', 'force', 'preset', 'size', 'frames', 'recolor', 'sheet', 'fps'],
   'gif-frames': ['out', 'fps', 'loops', 'background', 'prefix', 'force'],
   still: ['out', 'frame', 'scale', 'force'],
@@ -270,7 +272,7 @@ function asksForHelp(args) {
 // The notes under the usage list, by the words each starts with, and the commands each is about (null: every one).
 const NOTES = [['Options:', null], ['--force allows', Object.keys(OPTIONS).filter(command => OPTIONS[command].includes('force'))],
 ['--embed-recipe on render', ['render', 'scene']], ['render and scene reply', ['render', 'scene']], ['compile, autotile and import save', ['compile', 'autotile', 'import']], ['import --pixelize takes', ['import']],
-['Palette references', null], ['Inspect:', ['inspect']], ['Patch accepts', ['patch']], ['GIF keeps', ['gif', 'render']], ['gif-frames reads', ['gif-frames']], ['still writes', ['still']],
+['Palette references', null], ['Inspect:', ['inspect']], ['Patch accepts', ['patch']], ['GIF keeps', ['gif', 'render']], ['--background takes', Object.keys(OPTIONS).filter(command => OPTIONS[command].includes('background'))], ['gif-frames reads', ['gif-frames']], ['still writes', ['still']],
 ['Sequence writes', ['sequence']], ['Command results', null], ['Patch: --changes', ['patch']], ['Build reads', ['build']]];
 function unknownCommand(command) {
   const guess = meant(command, Object.keys(OPTIONS));
@@ -1039,6 +1041,7 @@ try {
           reportGrid: true,
           ...(options.scale !== undefined && { scale: Number(options.scale) }),
           ...(options.columns !== undefined && { columns: Number(options.columns) }),
+          name: options.name,
           normal: lit?.document,
           animation: options.animation,
           ...(askedGif && { gif: gifScale === undefined ? {} : { scale: gifScale }, gifScalePath: gifScale === undefined ? '--gif' : '--gif-scale' }),

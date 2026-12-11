@@ -275,6 +275,11 @@ test('CLI gif writes only the requested file and refuses to replace it', async t
   const out = path.join(dir, 'spirit.gif'), run = (...args) => spawnSync(process.execPath, ['bin/pixelbolt.js', 'gif', 'examples/forest-spirit.json', ...args], { cwd: root, encoding: 'utf8' });
   const written = run('--out', out, '--animation', 'bob', '--scale', '4', '--background', '#17191d');
   assert.equal(written.status, 0, written.stderr);
+  // A shell reads # as a comment, so the colour may come without it: the same file.
+  const bare = run('--out', path.join(dir, 'bare.gif'), '--animation', 'bob', '--scale', '4', '--background', '17191d');
+  assert.equal(bare.status, 0, bare.stderr);
+  assert.deepEqual(await readFile(path.join(dir, 'bare.gif')), await readFile(out));
+  await rm(path.join(dir, 'bare.gif'));
   const report = JSON.parse(written.stdout);
   // Without --scale the GIF keeps the recipe's 24x24 frames (P-012).
   const native = run('--out', path.join(dir, 'native.gif')), nativeReport = JSON.parse(native.stdout);

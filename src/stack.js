@@ -9,7 +9,7 @@
 // into the part's space and walked there, and the height of a hit is its depth, so parts, the stack and facets cover
 // one another pixel by pixel. An animation keys sockets and poses by frame and is baked for every heading it is given:
 // its frames follow the headings', which keep their indices, so a stack without animations compiles as it always has.
-import { fail, frameFits, frameTotalProblem, isObject, pictureSheet, parseColor, portableName, readRows, renderProject, FRAME_AREA, sourceVersion } from './core.js';
+import { fail, frameFits, frameTotalProblem, isObject, pictureSheet, parseColor, optionColor, portableName, readRows, renderProject, FRAME_AREA, sourceVersion } from './core.js';
 import { boolean, fields, integer, number, point } from './authoring.js';
 import { cosDeg, sinDeg } from './craft.js';
 import { stackGeometry, triple, placed, spun, socketKeys, projectPoint, projectFacets, groundAxes, socketPose, includeRotationBounds, stackFragments, drawFacets } from './stack-facets.js';
@@ -769,7 +769,7 @@ export function inspectPoseSheet(project, request, options = {}) {
     width,height,anchor:[0,0],data:frames[r*request.headings.length+c].data
   }))}));
   const background=options.background===undefined || options.background==='checker' ? null
-    : parseColor(options.background,project.palette,'poseSheet.background');
+    : optionColor(options.background,project.palette,'poseSheet.background');
   const sheet=pictureSheet({rows,headings:request.headings.map(h=>h+' deg'),scale:options.scale??2,
     exactScale:options.scale!==undefined,background});
   return {cells:frames.map(({name,duration})=>({frame:name,duration})),poses:request.poses,headings:request.headings,

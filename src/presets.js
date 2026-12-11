@@ -479,6 +479,7 @@ const MEANS = [
   ['coin sparkle|sparks', 'spark glitter twinkle star confetti firework'],
   ['teleport|portal|healing circle', 'summon spawn warp'],
   ['portal', 'gate gateway rift'],
+  ['area|healing circle', 'zone aoe hazard'],
   ['aura|buff|shield', 'aura'],
   ['buff|aura|healing circle', 'charge level powerup'],
   ['plasma globe|aura|buff', 'energy power'],
