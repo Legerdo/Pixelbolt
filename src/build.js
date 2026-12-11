@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compileAction, renderAction } from './actions.js';
+import { readRecolor } from './recolor.js';
 import { errorReply, exportsStill, fail, isObject, isStills, meant, paletteOverride, parseColor, PixelError, portableName } from './core.js';
 import { formatJSON, sameFiles } from './export.js';
 import { withFileGroups, writeFailure, writeFileGroup } from './write-group.js';
@@ -151,8 +152,8 @@ function outputSpec(value, where) {
 }
 function compileOptions(value, where) {
   if (value === undefined) return;
-  checkFields(value, ['size', 'frames', 'animation'], where);
-  const { size, frames } = value;
+  checkFields(value, ['size', 'frames', 'animation', 'recolor', 'name'], where);
+  const { size, frames, recolor, name } = value;
   if (size !== undefined) {
     if (typeof size !== 'string') fail(`${where}.size`, 'expected a canvas size such as "32x32"');
     readSize(size, `${where}.size`);
@@ -160,7 +161,9 @@ function compileOptions(value, where) {
   if (frames !== undefined && (!Number.isInteger(frames) || frames < 1 || frames > 256)) fail(`${where}.frames`, 'expected how many frames each animation keeps, a whole number from 1 to 256');
   const animation = typeof value.animation === 'string' ? value.animation.split(',') : value.animation;
   if (animation !== undefined && (!Array.isArray(animation) || !animation.length || animation.some(name => typeof name !== 'string' || !name.trim()))) fail(`${where}.animation`, 'expected one or more animation names');
-  return { size, frames, animation };
+  if (recolor !== undefined) readRecolor(recolor, `${where}.recolor`);
+  if (name !== undefined) portableName(name, `${where}.name`);
+  return { size, frames, animation, recolor, name };
 }
 function readEntries(manifest) {
   const seen = new Set();
@@ -331,7 +334,7 @@ async function loadInput(entry, directory, inputs) {
     throw error;
   });
   for (const file of resolution.files) inputs.add(file);
-  let document = resolution.document;
+  let document = resolution.document, set = [];
   if (scene) return { document, scene, resolution, baseDir };
   if (entry.palette) {
     const where = entry.where + '.palette';
@@ -341,17 +344,18 @@ async function loadInput(entry, directory, inputs) {
     const overrides = paletteOverride(resolved.document.palette, document.palette ?? {}, where,
       'choose a colour key declared by this input: ' + Object.keys(document.palette ?? {}).slice(0, 20).join(', '));
     document = { ...document, palette: { ...document.palette, ...overrides } };
+    set = Object.keys(overrides);
   }
   const source = entry.kind === 'preset' || Object.hasOwn(COMPILERS, document.format);
   if (!source && entry.compile) fail(`${entry.where}.compile`, 'compile options require a compiler source or a preset; this input is already a recipe');
-  const name = portableName(outputName(document), `${entry.field}.name`);
-  return { document, name, source, baseDir, resolution };
+  const name = entry.compile?.name ?? portableName(outputName(document), `${entry.field}.name`);
+  return { document, name, source, baseDir, resolution, set };
 }
 function makeRecipe(entry, directory, stats) {
   return entry.recipe ??= compileRecipe(entry, directory, stats);
 }
 async function compileRecipe(entry, directory, stats) {
-  const { document, source, baseDir, resolution } = entry.loaded;
+  const { document, source, baseDir, resolution, set } = entry.loaded;
   if (!source) return withMetadata(document, entry);
   let input = document;
   if (document.recipe?.[compileNested]) {
@@ -359,7 +363,9 @@ async function compileRecipe(entry, directory, stats) {
     input = { ...document, recipe: document.recipe[compileNested](document.recipe).recipe };
   }
   stats.compiled++;
-  let { recipe } = compileAction(input, { ...entry.compile, ...(entry.kind === 'preset' && { preset: entry.input }), call: 'cli' });
+  // A colour the entry's palette sets is the colour asked for, so a theme leaves that key as set.
+  const recolor = entry.compile?.recolor !== undefined && set.length ? `${entry.compile.recolor} ${set.map(key => `-${key}`).join(' ')}` : entry.compile?.recolor;
+  let { recipe } = compileAction(input, { ...entry.compile, recolor, ...(entry.kind === 'preset' && { preset: entry.input }), call: 'cli' });
   if (resolution.palettes.length && !(document.format === 'pixelforge-stack' && !entry.compile && entry.kind !== 'preset')) {
     recipe = linkPalette(recipe, { baseDir, resolution }, path.join(directory, MANIFEST));
     recipe = (await resolveReferences(recipe, { baseDir: directory, compilers: COMPILERS })).document;

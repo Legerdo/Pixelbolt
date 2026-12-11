@@ -5,7 +5,7 @@
 // names in error messages and check fixes so both interfaces stay identical in behavior while keeping their own wording.
 import path from 'node:path';
 export { projectSummary, validateAction } from './validate.js';
-import { PixelError, isObject, renderProject, inspectProject, stackViews, paletteUse, compareProjects, briefDiagnostics, briefComparison, stillsHaveNoAnimation, largestScale, columnsOfCall } from './core.js';
+import { PixelError, isObject, portableName, renderProject, inspectProject, stackViews, paletteUse, compareProjects, briefDiagnostics, briefComparison, stillsHaveNoAnimation, largestScale, columnsOfCall } from './core.js';
 import { patchRecipe } from './patch.js';
 import { applyOverlay } from './overlays.js';
 import { compilePoses, compileAutotile } from './authoring.js';
@@ -24,6 +24,7 @@ import { prepareScene, renderScene, sceneImage, sceneColors } from './scene.js';
 import { importPNG } from './import.js';
 import { importCutoutPNG } from './cutout-import.js';
 import { compilePreset, COMPILERS } from './presets.js';
+import { recolorRecipe } from './recolor.js';
 
 // One render's GIFs hold 67,108,864 pixels in all, a GIF frame per played frame: checked before any is encoded,
 // so the scale named fits every animation of the export.
@@ -37,9 +38,25 @@ const refuse = (call, key, message) => { throw call === 'cli' ? new Error(messag
 // What an imported PNG is named when no explicit name is given, if its basename is a valid recipe name.
 export const nameFromFile = file => path.basename(file).replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[^A-Za-z]+/, '').slice(0, 64) || undefined;
 
-// Compiles a source format (or shipped preset) to a recipe, applying optional animation filter, frame thinning,
-// canvas resize and autotile test-map rendering.
-export function compileAction(document, { preset, slices, frames, animation, size, compiler, call = 'mcp', formatCheck = false, withTestMap = false } = {}) {
+// Compiles a source format (or shipped preset) to a recipe, applying optional theme recolour, animation filter, frame
+// thinning, canvas resize and autotile test-map rendering.
+// A compiled recipe under another name, for what it now is: a frost nova in poison's colours is a poison nova. What
+// the compiler named for the recipe takes the name too (an animation of the old name, frames "<old>-<n>"), so the
+// sheet, its atlas and each GIF say the same thing. They keep their names where a new one would be taken or too long,
+// and in a sprite stack, whose headings list them.
+function renameRecipe(recipe, name) {
+  const old = recipe.name, mine = text => typeof text === 'string' && (text === old || text.startsWith(`${old}-`)), to = text => (mine(text) ? name + text.slice(old.length) : text);
+  const clear = names => { const moved = names.map(to), lower = moved.map(text => text.toLowerCase()); return moved.every(text => text.length <= 64) && new Set(lower).size === lower.length; };
+  if (recipe.headings || !clear(recipe.frames.map(frame => frame.name)) || !clear(Object.keys(recipe.animations ?? {}))) return { ...recipe, name };
+  const copied = op => (op.op === 'copy' && op.from !== undefined ? { ...op, from: to(op.from) } : op);
+  return {
+    ...recipe, name,
+    frames: recipe.frames.map(frame => ({ ...frame, name: to(frame.name), ...(frame.from !== undefined && { from: to(frame.from) }), ...(frame.ops && { ops: frame.ops.map(copied) }),
+      ...(frame.layers && { layers: frame.layers.map(layer => (layer.ops ? { ...layer, ops: layer.ops.map(copied) } : layer)) }) })),
+    ...(recipe.animations && { animations: Object.fromEntries(Object.entries(recipe.animations).map(([key, value]) => [to(key), Array.isArray(value?.frames) ? { ...value, frames: value.frames.map(to) } : value])) })
+  };
+}
+export function compileAction(document, { preset, slices, frames, animation, size, recolor, name, compiler, call = 'mcp', formatCheck = false, withTestMap = false } = {}) {
   const format = document?.format;
   if (formatCheck && preset === undefined && !Object.hasOwn(COMPILERS, format ?? '')) throw new PixelError('source.format', `expected ${FORMAT_LIST}`);
   if (slices !== undefined && typeof slices !== 'boolean') throw new PixelError('slices', 'expected true or false');
@@ -59,6 +76,13 @@ export function compileAction(document, { preset, slices, frames, animation, siz
       : compile(document);
   let recipe = made.recipe, metadata = made.metadata, kept, resized, cut;
   const warnings = [...(made.warnings ?? [])], preview = made.preview;
+  let recolored;
+  if (recolor !== undefined) {
+    // Only palette colours change, so everything after it (the frames kept, the canvas) sees the same drawing.
+    const themed = recolorRecipe(recipe, document, recolor, optionName(call, 'recolor'));
+    recipe = themed.recipe; recolored = themed.recolored;
+    if (themed.warning) warnings.push(themed.warning);
+  }
   if (animation !== undefined) {
     if (tileSet) refuse(call, 'animation', `${optionName(call, 'animation')} keeps animations, and a tile set has none to choose from`);
     recipe = keepAnimations(recipe, animation, optionName(call, 'animation')).recipe;
@@ -76,13 +100,14 @@ export function compileAction(document, { preset, slices, frames, animation, siz
     if (cut) warnings.push(cut);
     if (metadata) metadata = { ...metadata, resized };
   }
+  if (name !== undefined) recipe = renameRecipe(recipe, portableName(name, optionName(call, 'name')));
   const project = renderProject(recipe);
   const madeSummary = { name: project.name, width: project.width, height: project.height, frames: project.frames.length, ...describeAnimations(project, recipe) };
   const margins = resized && resizeMargins(resized, [project.width, project.height]);
   const testMap = withTestMap && preview ? inspectProject(renderProject(preview), { scale: testMapScale(preview) }) : null;
   const tilemap = preview ? tilemapOf(recipe, metadata) : null;
   const projectWarnings = project.warnings.filter(text => !(cut && text.startsWith('Some drawing falls outside the canvas')));
-  return { recipe, project, made: madeSummary, metadata, preview, testMap, tilemap, resized, margins, kept, warnings, projectWarnings, cut };
+  return { recipe, project, made: madeSummary, metadata, preview, testMap, tilemap, resized, margins, kept, recolored, warnings, projectWarnings, cut };
 }
 
 // Applies targeted edits or a saved overlay to a resolved recipe, renders before and after, and compares them.

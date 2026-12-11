@@ -123,7 +123,7 @@ function remainingCli(page, text, found) {
     [/^inspect --view parts --animation <name>$/, 'examples/hero.poses.json', ''],
     [/^inspect --(?:scale \d+|diagnostics)$/, 'sample-for-options.json', '']
   ];
-  const incomplete = /^(?:inspect --(?:pin|rotate|region|reference|motion)|compile --(?:size|preset|draft-views)|import --(?:cutout|pixelize)|gif --sheet|patch --(?:image|out)|scene --(?:out|image)|sequence --size|presets --find)$/;
+  const incomplete = /^(?:inspect --(?:pin|rotate|region|reference|motion)|compile --(?:size|preset|draft-views)|import --(?:cutout|pixelize)|gif --(?:sheet|preset)|patch --(?:image|out)|scene --(?:out|image)|sequence --size|presets --find)$/;
   let fenced = false;
   for (const [i, line] of text.split('\n').entries()) {
     if (line.startsWith('\x60\x60\x60')) { fenced = !fenced; continue; }
@@ -593,6 +593,7 @@ function optionFragments(page, line) {
     else if (span.startsWith('--port ')) kind = 'preview';
     else if (span.startsWith('--time-limit ')) kind = 'server';
     else if (span.startsWith('--dir ')) kind = 'skill';
+    else if (span.startsWith('--recolor ')) kind = 'recolor';
     else if (span.startsWith('--preset ') || span.startsWith('--sheet ') || span.startsWith('--background ') || span === '--scale <1-16>') kind = 'gif';
     else if (span.startsWith('--metadata ') || span.startsWith('--draft-views ') || span.startsWith('--size ') || /^--frames (?:8|N)$/.test(span)) kind = 'compile';
     else if (span.startsWith('--animation <name>') && (line.includes('--gif') || line.includes('gif --preset '))) kind = 'gif';
@@ -703,7 +704,8 @@ function examples(page, text) {
           help({ topic, name: 'all' }, { fullSchema: true });
         } else if (topic === 'presets') {
           const find = JSON.parse(spans.find(s => s.startsWith('"')));
-          help({ topic, find }, { check(_parts, answer) { assert.ok(answer.toLowerCase().includes(find)); } });
+          // The words find presets, and a colour among them is answered with the call that recolours one.
+          help({ topic, find }, { check(_parts, answer) { const reply = JSON.parse(answer); assert.ok(Object.keys(reply.presets).length); for (const word of find.split(' ')) assert.ok(JSON.stringify(reply).toLowerCase().includes(word), word); } });
           help({ topic: 'preset', name: 'smoke-puff' }, { check(_parts, answer) { assert.equal(JSON.parse(answer).source.format, 'pixelforge-fluid'); } });
         } else if (topic === 'example') {
           help({ topic }, { check(_parts, answer) { assert.ok(renderProject(JSON.parse(answer)).frames.length > 1); } });
@@ -1857,7 +1859,8 @@ async function runOptionExample(item, cwd) {
     argv = ['compile', rig];
     if (kind === 'expand') argv.push('--expand');
     else if (!flags.includes('--draft-views')) argv.push('--out', 'compiled.json');
-  } else if (kind === 'autotile') argv = ['autotile', path.join(root, 'examples/meadow.autotile.json'), '--out', 'tiles.json'];
+  } else if (kind === 'recolor') argv = ['compile', '--preset', 'wall-torch', '--out', 'themed.json'];
+  else if (kind === 'autotile') argv = ['autotile', path.join(root, 'examples/meadow.autotile.json'), '--out', 'tiles.json'];
   else if (kind === 'review-metadata' || kind === 'motion') {
     if (kind === 'review-metadata') call(['compile', rig, '--out', 'compiled.json', ...flags]);
     argv = ['inspect', kind === 'motion' ? rig : 'compiled.json', '--motion', 'run'];
@@ -1905,6 +1908,7 @@ async function runOptionExample(item, cwd) {
   argv.push(...flags);
   const reply = call(argv, stdin);
   assert.equal(reply.ok, true, item.command);
+  if (kind === 'recolor') assert.ok(reply.recolored.changed, item.command);
   for (const flag of outputFlags.filter(flag => argv.includes(flag))) await checkOutput(inside(cwd, atFlag(argv, flag)));
   if (flags.includes('--expect')) assert.equal(reply.check.ok, true);
   if (flags.includes('--native') && flags.includes('--out')) await checkOutput(inside(cwd, 'review.native.png'));

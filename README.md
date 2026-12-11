@@ -318,8 +318,11 @@ APNG keeps full alpha and exact timing, but many chat, forum and store pages onl
 ```sh
 node bin/pixelbolt.js gif hero.pixel.json --out hero.gif
 node bin/pixelbolt.js gif --preset campfire --size 32x32 --scale 8 --out campfire.gif --sheet campfire-frames.png
+node bin/pixelbolt.js gif --preset wall-torch --recolor frost --scale 4 --out frost-torch.gif
 node bin/pixelbolt.js gif hero.pixel.json --animation blink --scale 8 --background "#17191d" --out hero-blink.gif
 ```
+
+`--recolor` (on `compile` as well) puts a shipped particle, fluid, wave or crystal effect in another element's colours and leaves every pixel, frame and light where it was: a theme such as `frost`, `poison` or `arcane`, one colour, or colours from dark to light. Greys stay grey and what is drawn, such as the torch's bracket, keeps its colours.
 
 Colours are exact: nothing is quantized or dithered, and a frame that needs more than 256 colours is refused with an error instead of being approximated. GIF has no partial transparency, so pixels below 50% alpha become transparent and the rest opaque; `--background` (a palette name or opaque hex colour) blends every pixel onto one colour instead, which keeps soft shadows. Frame times are rounded to GIF's 10 ms steps with the remainder carried to the next frame, and raised to 20 ms where shorter. Transparent pixels stay clear in every viewer, including ffmpeg and Pillow, which fill a cleared frame with the background colour unless it names a transparent index (the notes report the rare frame with 256 colours of its own that has none to name). The JSON result's `notes` say which of these happened. The studio's **GIF** button downloads the current animation at the current zoom, and MCP `pixel_render` takes `"gif": {}` (the frames' own size) or `"gif": { "scale": 8 }`. Every render also reports a `check` of what it wrote; give `pixel_render` an `expect` (or `render` an `--expect`) with the size, frames, colours, background or loop the user asked for, and the check names each file that misses it and how to fix it. The export bundle itself is unchanged.
 

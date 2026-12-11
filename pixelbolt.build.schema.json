@@ -76,6 +76,16 @@
                   }
                 }
               ]
+            },
+            "recolor": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "An effect source or preset in a theme's colours, pixel for pixel: fire, frost, water, lightning, earth, wind, poison, nature, holy, arcane, shadow, blood, spirit, rose, ash, one colour such as \"#7a3fd6\", or colours from dark to light, \"#24123d,#7a3fd6,#f0d8ff\". What is drawn keeps its colours unless \"sprites\" follows the theme, or +<name>; greys stay grey unless \"greys\" does; a key the entry's palette sets stays as set."
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$",
+              "description": "Name the compiled recipe, and so the files a bundle or folder output writes: a frost-nova preset in poison's colours as \"poison-nova\"."
             }
           },
           "required": [],

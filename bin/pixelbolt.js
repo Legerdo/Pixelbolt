@@ -56,10 +56,11 @@ const HELP = `Pixelbolt — text to pixels, without dependencies
   pixelbolt share <file.json|->           Print a playground link for the resolved source recipe
   pixelbolt gif <file.json|-> --out anim.gif [--animation name] [--scale 1-16] [--background color]
                                            Share one animation as a GIF; writes only --out
-  pixelbolt gif --preset <name> --out anim.gif [--size 32x32] [--frames 8] [--scale 8] [--sheet frames.png]
-                                           A shipped preset straight to its GIF, in one call: --size and --frames as
-                                           in compile, --sheet also writes the frames as a contact sheet to look at,
-                                           as the GIF shows them (all three work with a recipe file too)
+  pixelbolt gif --preset <name> --out anim.gif [--size 32x32] [--frames 8] [--recolor frost] [--scale 8] [--sheet frames.png]
+                                           A shipped preset straight to its GIF, in one call: --size, --frames and
+                                           --recolor as in compile, --sheet also writes the frames as a contact sheet
+                                           to look at, as the GIF shows them (--size, --frames and --sheet work with
+                                           a recipe file too)
   pixelbolt gif <scene.json> --out scene.gif [--scale 1-16] [--fps 25] [--background color] [--sheet frames.png]
                                            A whole scene as one looping GIF, through its duration once; --background
                                            and --sheet as for a recipe (a long scene's sheet is evenly sampled)
@@ -86,7 +87,7 @@ const HELP = `Pixelbolt — text to pixels, without dependencies
   pixelbolt compile <source.json> --draft-views boot:30,330[,hand:45] [--preview drafts.png] [--out drafts.json]
                                            Draft turned views of small grid parts to correct and paste into
                                            parts.<name>.views; --preview draws flat, today's turn, draft and drawn
-  pixelbolt compile --preset <name> --out recipe.json [--metadata meta.json] [--size 32x32] [--frames 8]
+  pixelbolt compile --preset <name> --out recipe.json [--metadata meta.json] [--size 32x32] [--frames 8] [--recolor frost] [--name ice-nova]
                                            Compile a shipped preset (smoke-puff, campfire, fire-spells, hero...) as
                                            its examples/ file compiles; --expand for a poses preset. --size (any
                                            compile) puts the drawing on a canvas of that size: cut to the window
@@ -98,11 +99,24 @@ const HELP = `Pixelbolt — text to pixels, without dependencies
                                            loop's frames keeps its step even): the way to fewer frames (lowering
                                            frames in a source cuts the effect short instead);
                                            --animation <name> keeps only that animation of a source that makes
-                                           several (a,b for more than one)
+                                           several (a,b for more than one);
+                                           --recolor <theme> (an effect source or preset: particles, fluids, waves,
+                                           crystals) puts it in another element's colours, pixel for pixel: fire,
+                                           frost, water, lightning, earth, wind, poison, nature, holy, arcane,
+                                           shadow, blood, spirit, rose or ash, one colour (7a3fd6) or colours from
+                                           dark to light (24123d,7a3fd6,f0d8ff). Greys stay grey and what is drawn
+                                           (a torch's bracket, a portal's arch) keeps its colours: the reply names
+                                           it, and "frost sprites" or "frost +<name>" recolours it too, as
+                                           "arcane greys" gives smoke and other greys the theme's cast;
+                                           --name <name> names the recipe, and so every file it exports (a frost
+                                           nova in poison's colours as poison-nova)
   pixelbolt presets [name] [--full]        List the presets, a line each (size, frames, loop, colours, what each is
                                            for; --full adds every animation and file), or print one preset's source
                                            (--out <new.json> saves the source alone, to edit and compile)
-  pixelbolt presets --find "water splash"  Only the presets those words match: by name, else by description
+  pixelbolt presets --find "water splash"  Only the presets those words match: by name and by what they mean (a
+                                           shockwave finds the nova, a comet the meteor), else by description. A
+                                           colour or an element beside them ("poison nova", "blue torch") finds the
+                                           effect and says how to compile it in those colours
   pixelbolt autotile <template.json> --out recipe.json [--metadata masks.json] [--preview map.png]
                                            Build a 47-tile blob or 16-tile cardinal set from template rows or a
                                            terrain description; --preview draws every tile over a test map
@@ -217,7 +231,7 @@ const OPTIONS = {
   inspect: ['pin', 'rotate', 'pose-sheet', 'frames', 'animation', 'region', 'grid', 'scale', 'background', 'out', 'force', 'view', 'native', 'diagnostics', 'full', 'max-cells', 'step', 'offset', 'every', 'layers', 'reference', 'beside', 'palette', 'guides', 'motion', 'speed', 'ground', 'metadata', 'track', 'stack', 'under'],
   patch: ['changes', 'out', 'image', 'force'],
   render: ['out', 'force', 'expect', 'animation', 'list-files', 'embed-recipe', 'gif', 'gif-scale', 'look', 'scale', 'columns', 'normal'],
-  gif: ['out', 'animation', 'scale', 'background', 'force', 'preset', 'size', 'frames', 'sheet', 'fps'],
+  gif: ['out', 'animation', 'scale', 'background', 'force', 'preset', 'size', 'frames', 'recolor', 'sheet', 'fps'],
   'gif-frames': ['out', 'fps', 'loops', 'background', 'prefix', 'force'],
   still: ['out', 'frame', 'scale', 'force'],
   sequence: ['out', 'fps', 'animation', 'size', 'scale', 'fit', 'align', 'offset', 'background', 'loops', 'seconds', 'step', 'force'],
@@ -225,7 +239,7 @@ const OPTIONS = {
   mcp: ['out', 'root', 'time-limit', 'no-skill'],
   schema: [],
   version: [],
-  compile: ['out', 'metadata', 'preview', 'force', 'expand', 'preset', 'draft-views', 'size', 'frames', 'animation', 'slices'],
+  compile: ['out', 'metadata', 'preview', 'force', 'expand', 'preset', 'draft-views', 'size', 'frames', 'animation', 'slices', 'recolor', 'name'],
   autotile: ['out', 'metadata', 'preview', 'force'],
   scene: ['out', 'force', 'image', 'time', 'view', 'scale', 'guides', 'list-files', 'embed-recipe'],
   overlay: ['changes', 'selections', 'out', 'force'],
@@ -633,8 +647,8 @@ try {
       if (options.open && !await openBrowser(`http://127.0.0.1:${server.address().port}/`)) console.log('No browser was opened. Copy the address above into your browser.');
     } else if (command === 'compile' && (options.size !== undefined || options.frames !== undefined) && (options['draft-views'] !== undefined || options.expand)) {
       throw new Error('--size and --frames go with a compile that writes a recipe; leave out --draft-views and --expand');
-    } else if (command === 'compile' && (options.animation !== undefined || options.slices) && (options['draft-views'] !== undefined || options.expand)) {
-      throw new Error('--animation and --slices go with a compile that writes a recipe; leave out --draft-views and --expand');
+    } else if (command === 'compile' && (options.animation !== undefined || options.slices || options.recolor !== undefined || options.name !== undefined) && (options['draft-views'] !== undefined || options.expand)) {
+      throw new Error('--animation, --slices, --recolor and --name go with a compile that writes a recipe; leave out --draft-views and --expand');
     } else if (command === 'compile' && options['draft-views'] !== undefined) {
       // Drafts are printed (or saved with --out) for the author to correct and paste; the source is never touched.
       for (const key of ['metadata', 'expand']) if (options[key] !== undefined) throw new Error(`--${key} cannot be combined with --draft-views`);
@@ -673,7 +687,7 @@ try {
       print({ ok: true, ...await writeOutputs({ recipe: [options.out, formatJSON(recipe), '--out'] }, options.force, filesRead(positional[0])), embedded: { version, kind } });
     } else if (['compile', 'autotile', 'overlay', 'import'].includes(command)) {
       if (!options.out || !/\.json$/i.test(options.out)) throw new Error(`${command} requires --out <new.json>`);
-      let value, metadata, input, warnings, preview, testMap, tilemap, margins, kept, made, notes;
+      let value, metadata, input, warnings, preview, testMap, tilemap, margins, kept, recolored, made, notes;
       if (command === 'compile' || command === 'autotile') {
         input = await readResolved(positional[0]);
         if (options.metadata && !/\.json$/i.test(options.metadata)) throw new Error('--metadata must name a .json file');
@@ -685,13 +699,15 @@ try {
           frames: options.frames === undefined ? undefined : frameCount(options.frames),
           animation: options.animation?.split(','),
           size: options.size,
+          recolor: options.recolor,
+          name: options.name,
           compiler: command === 'autotile' ? (await import('../src/authoring.js')).compileAutotile : undefined,
           call: 'cli',
           withTestMap: options.preview !== undefined
         });
         // A plain recipe preset compiles to itself and has no metadata to save.
         if (options.metadata && compiled.metadata === undefined) throw new Error(`${options.preset} is a plain recipe preset, which has no metadata; omit --metadata`);
-        ({ metadata, warnings, preview, testMap, tilemap, margins, kept, made } = compiled);
+        ({ metadata, warnings, preview, testMap, tilemap, margins, kept, recolored, made } = compiled);
         value = linkPalette(compiled.recipe, input, options.out);
       } else if (command === 'overlay') {
         if (!options.changes) throw new Error('overlay requires --changes <edits.json>');
@@ -743,7 +759,7 @@ try {
       // The hint to save metadata is for what a next step reads from it; a tile set whose reply carries its tilemap has
       // said what a map needs.
       const unsaved = metadata && !options.metadata && reviewed && !tilemap;
-      print({ ok: true, ...written, ...made, ...(margins && { margins }), ...(kept && { kept }), ...(tilemap && { tilemap }), ...(warnings && { warnings }), ...(notes && { notes }), ...((unsaved || (preview && !options.preview)) && { hint: [unsaved && `The metadata (what review tools read: pose contacts, joints, loop seams, tile masks) was not saved; pass --metadata <new.json> to keep it.`, preview && !options.preview && 'Pass --preview <new.png> to see every tile in a test map.'].filter(Boolean).join(' ') }), ...(input && referenced(input)) });
+      print({ ok: true, ...written, ...made, ...(margins && { margins }), ...(kept && { kept }), ...(recolored && { recolored }), ...(tilemap && { tilemap }), ...(warnings && { warnings }), ...(notes && { notes }), ...((unsaved || (preview && !options.preview)) && { hint: [unsaved && `The metadata (what review tools read: pose contacts, joints, loop seams, tile masks) was not saved; pass --metadata <new.json> to keep it.`, preview && !options.preview && 'Pass --preview <new.png> to see every tile in a test map.'].filter(Boolean).join(' ') }), ...(input && referenced(input)) });
     } else if (command === 'scene' && options.image !== undefined) {
       // One image at one time, as MCP pixel_scene returns it: color, grayscale or depth, with optional guides.
       if (options['list-files']) throw new Error('--list-files lists a scene bundle; use --out for a bundle or omit --list-files with --image');
@@ -912,7 +928,14 @@ try {
       } else {
         recipeOnly('gif', input);
       }
-      let recipe = compiled ? compiled.recipe : input.document, resized, kept;
+      let recipe = compiled ? compiled.recipe : input.document, resized, kept, recolored;
+      if (options.recolor !== undefined) {
+        // The compiled preset in a theme's colours, as compile --recolor makes it.
+        const { recolorRecipe } = await import('../src/recolor.js');
+        const themed = recolorRecipe(recipe, input.document, options.recolor, '--recolor');
+        ({ recipe, recolored } = themed);
+        if (themed.warning) warnings.push(themed.warning);
+      }
       // The recipe's animations, named in the reply even when --size keeps one of them. An empty list (stills) names none,
       // so it reaches the GIF's stills refusal.
       const listed = isObject(recipe?.animations) && Object.keys(recipe.animations).length ? Object.keys(recipe.animations) : null;
@@ -946,7 +969,7 @@ try {
       const written = await writeOutputs({ file: [options.out, data, '--out'], ...(sheet && { sheet: [options.sheet, encodePNG(sheet.data, sheet.width, sheet.height), '--sheet'] }) }, options.force, inputsOf(input));
       // The cut is already said once: the clipping it causes is not a second problem.
       const margins = resized && resizeMargins(resized, [project.width, project.height]);
-      print({ ok: true, name: project.name, ...gif, ...(names.length > 1 && { animations: names }), ...(margins && { margins }), ...(kept && { kept }), ...written, ...sheetShows('sheetShows', view), warnings: [...warnings, ...project.warnings.filter(text => !(resized?.cut && text.startsWith('Some drawing falls outside the canvas')))], ...(options.preset === undefined && referenced(input)) });
+      print({ ok: true, name: project.name, ...gif, ...(names.length > 1 && { animations: names }), ...(margins && { margins }), ...(kept && { kept }), ...(recolored && { recolored }), ...written, ...sheetShows('sheetShows', view), warnings: [...warnings, ...project.warnings.filter(text => !(resized?.cut && text.startsWith('Some drawing falls outside the canvas')))], ...(options.preset === undefined && referenced(input)) });
     } else if (command === 'gif-frames') {
       if (!positional[0] || positional[0] === '-') throw new Error('gif-frames requires a folder of numbered PNG frames');
       if (!options.out || !/\.gif$/i.test(options.out)) throw new Error('gif-frames requires --out <new.gif>');

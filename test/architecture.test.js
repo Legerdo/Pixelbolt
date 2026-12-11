@@ -209,7 +209,7 @@ function browserViolations(seeds, read = readModule) {
 
 test('browser-compatible modules reachable from studio/ or scene player/ import no Node APIs', () => {
   const studioPages = readdirSync(path.join(root, 'studio')).filter(f => f.endsWith('.html'));
-  const seeds = ['src/scene.js', 'src/share.js', 'src/runtime.js', 'src/crystal.js', 'src/patch.js', 'src/resize.js', 'src/godot.js', 'src/tiled.js'];
+  const seeds = ['src/scene.js', 'src/share.js', 'src/runtime.js', 'src/crystal.js', 'src/patch.js', 'src/resize.js', 'src/recolor.js', 'src/godot.js', 'src/tiled.js'];
   for (const page of studioPages) {
     const html = readFileSync(path.join(root, 'studio', page), 'utf8');
     for (const m of html.matchAll(/<script\b[^>]*\bsrc="([^"]+\.js)"/g)) {

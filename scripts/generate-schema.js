@@ -1112,7 +1112,9 @@ function manifestSchema() {
   });
   const entry = { ...object({ name: entryName, file: file('json'), module: file('m?js'), preset: word,
     compile: object({ size: { type: 'string', pattern: '^\\s*[0-9]{1,4}[xX×][0-9]{1,4}\\s*$' },
-      frames: int(1, 256), animation: { oneOf: [word, list(word)] } }),
+      frames: int(1, 256), animation: { oneOf: [word, list(word)] },
+      recolor: { ...word, description: 'An effect source or preset in a theme\'s colours, pixel for pixel: fire, frost, water, lightning, earth, wind, poison, nature, holy, arcane, shadow, blood, spirit, rose, ash, one colour such as "#7a3fd6", or colours from dark to light, "#24123d,#7a3fd6,#f0d8ff". What is drawn keeps its colours unless "sprites" follows the theme, or +<name>; greys stay grey unless "greys" does; a key the entry\'s palette sets stays as set.' },
+      name: { type: 'string', pattern: '^[a-zA-Z][a-zA-Z0-9_-]{0,63}$', description: 'Name the compiled recipe, and so the files a bundle or folder output writes: a frost-nova preset in poison\'s colours as "poison-nova".' } }),
     palette: { type: 'object', minProperties: 1, properties: { $ref: relative }, additionalProperties: word },
     layerGroups: { type: 'object', minProperties: 1, propertyNames: fileId, additionalProperties: ref('names') },
     metadata: { ...object({ anchor: point, points: { type: 'object', propertyNames: fileId,

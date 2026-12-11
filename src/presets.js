@@ -13,6 +13,7 @@ import { availableParallelism } from 'node:os';
 import { measurePresets } from './preset-pool.js';
 import { PixelError, isObject, renderProject } from './core.js';
 import { resolveReferences } from './resolve.js';
+import { RECOLOR_FORMATS, themeOf, namesColour } from './recolor.js';
 import { compilePoses, compileAutotile, compileNormals } from './authoring.js';
 import { compileEffects } from './fx.js';
 import { compileFluid } from './fluid.js';
@@ -36,7 +37,7 @@ const TITLES = new Map([...FLUID_PRESETS.map(entry => [`fluid:${entry.file}`, en
 
 // How to use the listing. Fewer frames come from compiling with `frames`: a source's own `frames` is its simulation
 // or timeline length, so lowering it cuts the effect off before it ends instead of sampling it.
-export const PRESET_GUIDE = 'Start fire, smoke, explosions, splashes, spells and other effects from one of these rather than drawing them: pixel_compile {"preset": "<name>"} compiles one as it ships (pixelbolt compile --preset <name> --out <new.json> from a shell), with "size": "32x32" and "frames": 8 (--size, --frames) for the canvas and frame count asked for, and pixel_help {"topic": "preset", "name": "<name>"} returns its source to edit and compile (a recipe preset is already a recipe: edit it and send it as project). Fluid presets are simulations: a liquid preset (honey, slime, water) is liquid falling, pouring or splashing, not a character; for a character that squashes, stretches or breathes, compile a pixelforge-poses source with one mass body and motions.idle (example: slime-idle).';
+export const PRESET_GUIDE = 'Start fire, smoke, explosions, splashes, spells and other effects from one of these rather than drawing them: pixel_compile {"preset": "<name>"} compiles one as it ships (pixelbolt compile --preset <name> --out <new.json> from a shell), with "size": "32x32", "frames": 8 and, for an effect, "recolor": "frost" (--size, --frames, --recolor) for the canvas, frame count and colours asked for, and pixel_help {"topic": "preset", "name": "<name>"} returns its source to edit and compile (a recipe preset is already a recipe: edit it and send it as project). Fluid presets are simulations: a liquid preset (honey, slime, water) is liquid falling, pouring or splashing, not a character; for a character that squashes, stretches or breathes, compile a pixelforge-poses source with one mass body and motions.idle (example: slime-idle).';
 
 // What to do with a preset's source: a source compiles; a plain recipe already is one.
 export const presetNext = (entry, shell = false) => entry.kind === 'scene'
@@ -428,9 +429,12 @@ export function briefListing({ guide, presets, note }) {
 }
 
 // The presets a few words mean, so an agent reads the lines it can use and not the whole listing (8 KB for 73 presets,
-// read for one line): the presets whose names hold the most of the words, or, when no name holds any, those whose
-// lines do. Words are matched as written, ignoring case.
-export const FIND_NOTE = 'Matched by name, or by description when no name matches. Each reads: kind, size, frames, loop or one-shot, colours, what it is for. pixel_compile {"preset": "<name>"} (pixelbolt compile --preset <name> --out <new.json>) compiles one as it ships, with size and frames (--size, --frames) for the canvas and frame count asked for; pixel_help {"topic": "preset", "name": "<name>"} (pixelbolt presets <name>) returns its source to edit. A colour is changed after compiling, with a patch of the palette: pixel_inspect with palette: true (inspect --palette) says which keys colour what.';
+// read for one line). In order: the presets whose names hold the most of the words, with those the words mean by
+// another name (a shockwave is a nova, a comet a meteor); else those whose lines or animation names hold the most;
+// else those named for the element a word names. A colour or an element beside something to find (a poison nova, a
+// blue torch) is how to compile what was found, and the reply says so. A word matches as written or without a plural
+// or -ing ending, ignoring case, and in a name as the start or the end of a compound too (campfire, fireball).
+export const FIND_NOTE = 'Matched by name or meaning, else by description. Each reads: kind, size, frames, loop or one-shot, colours, what it is for. pixel_compile {"preset": "<name>"} (pixelbolt compile --preset <name> --out <new.json>) compiles one as it ships, with size, frames and recolor (--size, --frames, --recolor frost) for the canvas, frame count and, in an effect, the element\'s colours asked for; pixel_help {"topic": "preset", "name": "<name>"} (pixelbolt presets <name>) returns its source to edit. Other art changes colour by a palette patch: pixel_inspect with palette: true (inspect --palette) says which keys colour what.';
 export function presetWords(query, where = 'find') {
   const words = typeof query === 'string' ? query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean) : [];
   if (!words.length) throw new PixelError(where, 'expected words to look for, such as "fire" or "water splash"');
@@ -452,31 +456,171 @@ const STACK_SHOW = {
   'copper-rally': 'A rally car: the vehicle to start a car, truck or tank from',
   'lodekeeper-faceted': 'A crane with a turning reel and a glass grab: sockets, facets and moving parts'
 };
-const closest = (items, text, words) => {
-  const scored = items.map(item => ({ item, score: words.filter(word => text(item).toLowerCase().includes(word)).length })), top = Math.max(0, ...scored.map(entry => entry.score));
-  return top ? scored.filter(entry => entry.score === top).map(entry => entry.item) : [];
-};
 const NOT_A_CHARACTER = /,? not a character/g;
-export const namedLike = (entries, words) => closest(entries, entry => entry.name, words);
 // What each kind of preset is called, for a search word that names a kind rather than a preset.
 const KIND_WORDS = { powder: 'sand powder sandbox grains falling', bodies: 'bodies body rigid physics ball balls box boxes crate crates rope ropes chain chains joint joints hinge hinges pendulum swinging hanging cloth', wave: 'wave waves ripple ripples portal', autotile: 'tile tiles tileset tilesets terrain terrains autotile ground floor platform', crystal: 'crystal crystals gem gems', fluid: 'fluid liquid gas smoke', fx: 'particles particle spell spells', poses: 'character rig' };
+// Words that say nothing about which preset: left out of a search that has others.
+const STOP = new Set(['a', 'an', 'the', 'of', 'for', 'with', 'and', 'in', 'on', 'to', 'up', 'effect', 'effects', 'animation', 'animated', 'pixel', 'art', 'sprite', 'loop', 'looping']);
+// Other words for what presets show: the searches to make instead, then the words that mean them. A search is a
+// preset's name or part of one, or a word of its line or of an animation's name ("projectile" is in every spell
+// set). A word listed here finds a name only as a whole word, so light is not lightning and wind is not a windmill.
+// A test holds that every search still finds a shipped preset.
+const MEANS = [
+  ['nova|dust wave|blast', 'shockwave'],
+  ['nova|shield|healing circle', 'ring halo'],
+  ['shield', 'barrier ward forcefield protection'],
+  ['explosion|blast', 'boom bomb explode exploding detonation burst'],
+  ['meteor', 'comet asteroid'],
+  ['lightning strike|fireball|projectile', 'bolt'],
+  ['projectile|fireball', 'arrow bullet missile shot'],
+  ['plasma globe|fireball|projectile', 'orb'],
+  ['teleport|lightning strike|healing circle', 'beam laser ray pillar'],
+  ['lightning|electric', 'thunder zap shock electricity'],
+  ['coin sparkle|sparks', 'spark glitter twinkle star confetti firework'],
+  ['teleport|portal|healing circle', 'summon spawn warp'],
+  ['portal', 'gate gateway rift'],
+  ['aura|buff|shield', 'aura'],
+  ['buff|aura|healing circle', 'charge level powerup'],
+  ['plasma globe|aura|buff', 'energy power'],
+  ['healing circle', 'heal cure regen'],
+  ['slash|swing trail', 'cut swipe melee'],
+  ['impact|slash', 'hit punch damage'],
+  ['splash|slime burst|drip', 'blood gore bleed'],
+  ['shadow', 'dark darkness curse hex void necrotic'],
+  ['holy|healing circle', 'bless blessing divine'],
+  ['frost|ice|freeze', 'frozen cold chill'],
+  ['fire', 'blaze inferno'],
+  ['dry ice|steam|smoke puff|boiling pot', 'mist fog haze vapor vapour'],
+  ['smoke puff|dust wave|dry ice', 'cloud poof'],
+  ['dust wave|swing trail|smoke puff', 'dash'],
+  ['wall torch|campfire stones|lantern|teleport', 'light glow lamp'],
+  ['torch', 'candle'],
+  ['campfire', 'bonfire'],
+  ['geyser|waterfall', 'fountain'],
+  ['waterfall|dam break', 'river stream'],
+  ['vortex|magic swirl', 'tornado whirlwind cyclone twister whirlpool spiral'],
+  ['vortex|dust wave|leaves|flag', 'wind gust breeze'],
+  ['leaves', 'leaf'],
+  ['shards|crate smash|quarry blast', 'debris rubble shatter'],
+  ['cannon', 'gun gunshot'],
+  ['effects|dust wave|smoke puff', 'dust'],
+  ['ember|effects|campfire stones', 'ember'],
+  ['coin|chest', 'pickup loot treasure collectible'],
+  ['geode|quartz cluster|pyrite|ice crystal', 'jewel diamond ruby emerald amethyst'],
+  ['slime', 'jelly blob goo ooze']
+];
+export const PRESET_MEANINGS = new Map(MEANS.flatMap(([to, from]) => from.split(' ').map(word => [word, to.split('|').map(search => search.split(' '))])));
+// The kinds of preset a theme recolours.
+const RECOLORED = new Set(RECOLOR_FORMATS.map(format => format.slice('pixelforge-'.length)));
+
+const wordsOf = text => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+// A word as it may be written: itself, and without a plural or -ing ending (flames is flame, burning burn, blazing blaze).
+const forms = word => [word, ...[[/(?<=[sxz]|ch|sh)es$/, ''], [/(?<!s)s$/, ''], [/ing$/, ''], [/ing$/, 'e']].map(([end, to]) => word.replace(end, to)).filter(form => form !== word && form.length >= 3)];
+// Whether a text has the word among its own. A name may hold it as one half of a compound too (campfire, fireball,
+// waterfall): four letters or more beside three or more, so a wheel holds no heel and a knight no night.
+const holds = (text, word, compound = false) => {
+  const mine = forms(word), halves = mine.filter(form => compound && form.length >= 4);
+  return text.some(each => forms(each).some(form => mine.includes(form) || halves.some(half => form.length >= half.length + 3 && (form.startsWith(half) || form.endsWith(half)))));
+};
+const meanings = word => forms(word).map(form => PRESET_MEANINGS.get(form)).find(Boolean);
+// The items that score highest, in their order; none when nothing scores.
+const most = (items, score) => {
+  const scored = items.map(item => [item, score(item)]), top = Math.max(0, ...scored.map(([, value]) => value));
+  return top ? scored.filter(([, value]) => value === top).map(([item]) => item) : [];
+};
+
+// What words find among `all` (each a name and a kind). `texts` maps a measured preset's name to its line and
+// animation names; without it only names are read, and `settled` is false when a line would have been needed.
+// `hint` is a word of the search that asks for a colour, with the found presets a theme recolours (none: any effect),
+// and `sought` is every word looked for.
+function search(all, words, texts) {
+  const content = words.filter(word => !STOP.has(word)), asked = content.length ? content : words;
+  const names = new Map(all.map(entry => [entry.name, wordsOf(entry.name)])), lines = new Map([...texts ?? []].map(([name, text]) => [name, wordsOf(text)]));
+  const inName = (entry, word, whole = false) => holds(names.get(entry.name), word, !whole);
+  const inLine = (entry, word) => lines.has(entry.name) && holds(lines.get(entry.name), word);
+  const direct = word => all.filter(entry => inName(entry, word, Boolean(meanings(word))));
+  let settled = true;
+  const byLine = list => {
+    if (!texts) { settled = false; return []; }
+    return most(all, entry => list.filter(word => inLine(entry, word)).length);
+  };
+  const sought = [];
+  const reach = word => {
+    const out = direct(word);
+    for (const other of meanings(word) ?? []) {
+      sought.push(...other);
+      const named = most(all, entry => other.filter(each => inName(entry, each, true)).length);
+      out.push(...(named.length ? named : byLine(other)));
+    }
+    return [...new Set(out)];
+  };
+  const seek = list => {
+    sought.push(...list);
+    const reached = list.map(reach), named = most([...new Set(reached.flat())], entry => reached.filter(each => each.includes(entry)).length);
+    return named.length ? named : byLine(list);
+  };
+  // A colour or an element beside something to find is how to compile it (a poison nova, a blue torch). With only
+  // such words, the thing is the last that is in a name, else the last (a green fire, a blue flame).
+  const themed = asked.filter(word => themeOf(word) !== undefined), plain = asked.filter(word => themeOf(word) === undefined);
+  const thing = plain.length ? undefined : themed.findLast(word => direct(word).length) ?? themed.at(-1);
+  const subject = plain.length ? plain : [thing];
+  let colour = plain.length ? themed[0] : themed.find(word => word !== thing), found = seek(subject);
+  // Nothing by the other words: every word is one to find, as an ice wizard finds what is of ice.
+  if (!found.length && plain.length && colour) { found = seek(asked); colour = undefined; }
+  // Nothing by a word that names an element: the presets named for the element, as acid finds poison's.
+  const element = !found.length && settled;
+  if (element) found = all.filter(entry => asked.some(word => themeOf(word) !== undefined && inName(entry, themeOf(word))));
+  const effects = () => found.filter(entry => RECOLORED.has(entry.kind));
+  let hint;
+  if (colour && found.length && settled) {
+    // Made in that element already: those are the ones asked for. A line that says so asks for no other colour.
+    const own = [colour, themeOf(colour)], same = found.filter(entry => own.some(each => inName(entry, each)));
+    if (same.length) found = same;
+    else if (effects().length && !found.some(entry => own.some(each => inLine(entry, each)))) hint = { word: colour, entries: effects() };
+  } else if (!plain.length && settled) {
+    // A word alone that is in a name is the thing. Otherwise a theme's or a colour's name is a colour to compile
+    // in, and so is a word only a theme knows: for what the word means (blood: a splash), else for any effect.
+    const word = colour ?? thing;
+    if (!direct(word).length && (namesColour(word) || element)) hint = { word, entries: meanings(word) ? effects() : [] };
+  }
+  return { found, hint, sought, settled };
+}
+// The presets to measure for a search that names alone settle; none when lines are needed, or nothing is found.
+export const namedLike = (entries, words) => { const { found, settled } = search(entries, words); return settled ? found : []; };
+
 // `all` is every preset by name and kind, where the listing holds only those measured for this search.
 export function findListing(listing, query, where = 'find', all = listing.presets) {
   const words = presetWords(query, where), lines = briefListing(listing).presets;
-  // A liquid's line says it is not a character, which is no reason to list it for "character".
-  const named = namedLike(listing.presets, words), found = named.length ? named : closest(listing.presets, entry => lines[entry.name].replace(NOT_A_CHARACTER, ''), words);
+  // A liquid's line says it is not a character, which is no reason to list it for "character"; an animation is found
+  // by its name as a preset is by its line.
+  const texts = new Map(listing.presets.map(entry => [entry.name, `${lines[entry.name].replace(NOT_A_CHARACTER, '')} ${Object.keys(entry.animations ?? {}).join(' ')}`]));
+  const { found: hits, hint, sought } = search(all, words, texts), found = hits.map(entry => listing.presets.find(each => each.name === entry.name)).filter(Boolean);
+  const one = hint?.entries.length === 1 ? hint.entries[0].name : '<name>';
+  const recolor = !hint ? undefined
+    : `${!hint.entries.length ? `Any effect preset compiles in ${hint.word} colours` : `In ${hint.word} colours${hint.entries.length < found.length ? ` (${hint.entries.map(entry => entry.name).join(', ')}: a theme recolours effects)` : ''}`}: pixel_compile {"preset": "${one}", "recolor": "${hint.word}"} (pixelbolt compile --preset ${one} --recolor ${hint.word} --out <new.json>), the same effect pixel for pixel in that theme.`;
+  // The animations the words name inside a found preset that holds others too.
+  const inside = new Map();
+  for (const entry of found) {
+    const each = Object.keys(entry.animations ?? {}), hit = each.filter(name => sought.some(word => holds(wordsOf(name), word)));
+    if (!hit.length || hit.length === each.length) continue;
+    const key = hit.length > 3 ? `${hit[0]} to ${hit.at(-1)}` : hit.join(', ');
+    inside.set(key, [...(inside.get(key) ?? []), entry.name]);
+  }
+  const animations = inside.size ? `Animations by that name: ${[...inside].map(([key, names]) => `${key} in ${names.join(', ')}`).join('; ')}. "animation": "<name>" on the compile (--animation <name>) keeps one alone.` : undefined;
   // Names come first, and a kind of preset the words also stand for is named with its presets: "sand" is three
   // liquids by name, and falling sand is a kind of its own with five; "chain" is in no name, and bodies hang on ropes.
   const kinds = new Set(found.map(entry => entry.kind));
   const also = Object.entries(KIND_WORDS).filter(([kind, text]) => !kinds.has(kind) && words.some(word => text.split(' ').includes(word)))
     .map(([kind]) => [kind, all.filter(entry => entry.kind === kind).map(entry => entry.name)]).filter(([, names]) => names.length).map(([kind, names]) => `${kind}: ${names.join(', ')}`).join('; ');
-  if (!found.length && also) return { guide: `No preset is named or described by "${query}". Kinds of preset those words name: ${also}. pixel_help {"topic": "presets", "find": "<a name>"} (pixelbolt presets --find <a name>) says what one is.` };
+  if (!found.length && also) return { guide: `No preset is named or described by "${query}". Kinds of preset those words name: ${also}. pixel_help {"topic": "presets", "find": "<a name>"} (pixelbolt presets --find <a name>) says what one is.`, ...(recolor && { recolor }) };
+  // A colour alone, which no preset is named for or described by: any effect is compiled in it.
+  if (!found.length && recolor) return { guide: `No preset is named or described by "${query}", a colour to compile an effect in. Find the effect by what it shows (pixel_help {"topic": "presets", "find": "explosion"}, pixelbolt presets --find explosion), or list them all (pixel_help {"topic": "presets"}, pixelbolt presets).`, recolor };
   if (!found.length) {
     // Nothing ships for most characters, and the way to one is a rig redrawn, so the reply names the rigs.
     const rigs = listing.presets.filter(entry => entry.kind === 'poses' && /rig whose/.test(entry.for ?? '')).map(entry => entry.name);
     return { guide: `No preset matches "${query}". Presets are effects, simulations, tile sets and character rigs; an icon, a prop or a piece of UI is drawn by hand (the quick start says how).${rigs.length ? ` For a character or creature, start from a rig and redraw it (${rigs.join(', ')}; pixel_help {"topic": "craft", "name": "Characters"}, pixelbolt help craft "Characters").` : ''} Every preset by name:`, names: listing.presets.map(entry => entry.name).join(', ') };
   }
-  return { guide: FIND_NOTE, presets: Object.fromEntries(found.map(entry => [entry.name, lines[entry.name]])), ...(also && { also: `Kinds of preset those words also name: ${also}.` }), ...(listing.note && { note: listing.note }) };
+  return { guide: FIND_NOTE, presets: Object.fromEntries(found.map(entry => [entry.name, lines[entry.name]])), ...(recolor && { recolor }), ...(animations && { animations }), ...(also && { also: `Kinds of preset those words also name: ${also}.` }), ...(listing.note && { note: listing.note }) };
 }
 
 async function parallelSummaries(entries, store, deadline, concurrency, onCatalog, shipped) {
